@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { getRunLifecycle, getRunStatusLabel } from '@/lib/runLifecycle';
 import { Button } from '@/components/ui/button';
+import { HostedMcpCredentials } from '@/components/agents/HostedMcpCredentials';
 import {
   ArrowLeft, Bot, Clock, Activity, FileText, Zap, CheckCircle, AlertCircle, Loader2,
   Link2, RefreshCw, Edit2, Save, X, Pencil, Trash2, Power, Settings, BookOpen,
@@ -1884,8 +1885,8 @@ export default function AgentDetailPage() {
               </div>
               <p className="text-xs text-slate-400 mt-1">
                 Limits which tools each assigned MCP server exposes to this agent. Separate from the Agent HQ
-                capability policy above, which governs Agent HQ&apos;s own MCP routes. One tool name per line;
-                leave blank to allow every tool on that server.
+                capability policy above, which governs Agent HQ&apos;s own MCP routes. One tool name per line.
+                A blank list allows no tools, except on the Agent HQ server, where it allows all of them.
               </p>
             </div>
           </div>
@@ -1914,7 +1915,9 @@ export default function AgentDetailPage() {
                       <div className="flex items-center gap-2 text-xs">
                         {!server.enabled ? <Badge variant="warn">Disabled</Badge> : null}
                         <Badge variant={draftCount === 0 ? 'warn' : 'info'}>
-                          {draftCount === 0 ? 'All tools allowed' : `${draftCount} tool${draftCount === 1 ? '' : 's'}`}
+                          {draftCount === 0
+                            ? (server.server_slug === 'agent-hq' ? 'All tools allowed' : 'No tools allowed')
+                            : `${draftCount} tool${draftCount === 1 ? '' : 's'}`}
                         </Badge>
                       </div>
                     </div>
@@ -1926,7 +1929,7 @@ export default function AgentDetailPage() {
                       }))}
                       rows={Math.min(14, Math.max(4, draftCount + 1))}
                       spellCheck={false}
-                      placeholder="Leave blank to allow every tool on this server"
+                      placeholder={server.server_slug === 'agent-hq' ? 'Leave blank to allow every Agent HQ tool' : 'One tool name per line; blank allows no tools'}
                       className="w-full rounded-md border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs font-mono text-slate-200 focus:border-slate-600 focus:outline-none"
                     />
                     <div className="flex items-center gap-2">
@@ -2272,6 +2275,13 @@ export default function AgentDetailPage() {
           ) : (
             <p className="text-slate-600 text-xs">No MCP servers assigned</p>
           )}
+          <HostedMcpCredentials
+            agentId={id}
+            assignments={agentMcpServers}
+            onChanged={(mcpServerId, headerNames) => setAgentMcpServers(prev => prev.map(item => (
+              item.mcp_server_id === mcpServerId ? { ...item, credential_header_names: headerNames } : item
+            )))}
+          />
         </div>
       </Card>
 
