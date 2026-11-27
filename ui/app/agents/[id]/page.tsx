@@ -228,7 +228,7 @@ function agentToForm(agent: Agent, providers: ProviderRecord[] = []): EditFormSt
     raw_json_expanded: false,
     job_instructions: agent.job_instructions ?? '',
     skill_names: (agent.skill_names ?? []).join(', '),
-    timeout_seconds: agent.timeout_seconds ? String(agent.timeout_seconds) : '900',
+    timeout_seconds: agent.timeout_seconds ? String(agent.timeout_seconds) : '86400',
     startup_grace_seconds: agent.startup_grace_seconds ? String(agent.startup_grace_seconds) : '',
     heartbeat_stale_seconds: agent.heartbeat_stale_seconds ? String(agent.heartbeat_stale_seconds) : '',
   };
@@ -409,7 +409,7 @@ export default function AgentDetailPage() {
       skill_names: form.skill_names
         ? form.skill_names.split(',').map(s => s.trim()).filter(Boolean)
         : [],
-      timeout_seconds: form.timeout_seconds ? Number(form.timeout_seconds) : 900,
+      timeout_seconds: form.timeout_seconds ? Number(form.timeout_seconds) : 86400,
       startup_grace_seconds: form.startup_grace_seconds ? Number(form.startup_grace_seconds) : null,
       heartbeat_stale_seconds: form.heartbeat_stale_seconds ? Number(form.heartbeat_stale_seconds) : null,
     };
@@ -1335,8 +1335,8 @@ export default function AgentDetailPage() {
                 </label>
                 <label className="block">
                   <span className="text-slate-400 text-xs mb-1 block">
-                    Heartbeat stale (seconds)
-                    <span className="text-slate-600 ml-1">(default: 600 = 10 min)</span>
+                    Idle timeout (seconds)
+                    <span className="text-slate-600 ml-1">(default: 900 = 15 min)</span>
                   </span>
                   <input
                     type="number"
@@ -1344,17 +1344,17 @@ export default function AgentDetailPage() {
                     className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
                     value={editForm.heartbeat_stale_seconds}
                     onChange={e => setF({ heartbeat_stale_seconds: e.target.value })}
-                    placeholder="600"
+                    placeholder="900"
                   />
                   {editForm.heartbeat_stale_seconds && Number(editForm.heartbeat_stale_seconds) >= 60 && (
                     <p className="text-slate-600 text-xs mt-1">≈ {Math.round(Number(editForm.heartbeat_stale_seconds) / 60)} min</p>
                   )}
-                  <p className="text-slate-600 text-xs mt-1">How long a running agent can go silent (no heartbeat or output) before being auto-failed. Leave blank to use global default.</p>
+                  <p className="text-slate-600 text-xs mt-1">A run is stopped after this long without an Agent HQ call from it (task reads, notes, check-ins). Model output alone does not count. Leave blank to use the default.</p>
                 </label>
                 <label className="block">
                   <span className="text-slate-400 text-xs mb-1 block">
-                    Execution timeout (seconds)
-                    <span className="text-slate-600 ml-1">(default: 900 = 15 min)</span>
+                    Maximum run time (seconds)
+                    <span className="text-slate-600 ml-1">(default: 86400 = 24 h)</span>
                   </span>
                   <input
                     type="number"
@@ -1362,12 +1362,12 @@ export default function AgentDetailPage() {
                     className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
                     value={editForm.timeout_seconds}
                     onChange={e => setF({ timeout_seconds: e.target.value })}
-                    placeholder="900"
+                    placeholder="86400"
                   />
                   {editForm.timeout_seconds && Number(editForm.timeout_seconds) >= 60 && (
                     <p className="text-slate-600 text-xs mt-1">≈ {Math.round(Number(editForm.timeout_seconds) / 60)} min</p>
                   )}
-                  <p className="text-slate-600 text-xs mt-1">Maximum total run time for a single agent session. The agent is killed if it exceeds this limit.</p>
+                  <p className="text-slate-600 text-xs mt-1">The longest a single run can last, even while it is active. The run is stopped when it reaches this limit.</p>
                 </label>
               </div>
             </div>
@@ -1702,20 +1702,22 @@ export default function AgentDetailPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500 mb-0.5">Heartbeat stale</p>
+                    <p className="text-slate-500 mb-0.5">Idle timeout</p>
                     <p className="text-slate-300">
                       {agent.heartbeat_stale_seconds
                         ? `${agent.heartbeat_stale_seconds}s (${Math.round(agent.heartbeat_stale_seconds / 60)}m)`
-                        : <span className="text-slate-500">Global default (10 min)</span>
+                        : <span className="text-slate-500">Default (15 min)</span>
                       }
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500 mb-0.5">Execution timeout</p>
+                    <p className="text-slate-500 mb-0.5">Maximum run time</p>
                     <p className="text-slate-300">
                       {agent.timeout_seconds
-                        ? `${agent.timeout_seconds}s (${Math.round(agent.timeout_seconds / 60)}m)`
-                        : <span className="text-slate-500">Default (15 min)</span>
+                        ? agent.timeout_seconds >= 3600 && agent.timeout_seconds % 3600 === 0
+                          ? `${agent.timeout_seconds}s (${agent.timeout_seconds / 3600}h)`
+                          : `${agent.timeout_seconds}s (${Math.round(agent.timeout_seconds / 60)}m)`
+                        : <span className="text-slate-500">Default (24 h)</span>
                       }
                     </p>
                   </div>

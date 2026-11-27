@@ -39,6 +39,7 @@ import type {
   RuntimeEndEvent,
 } from '../types';
 import { applyRuntimeEndToJobInstance } from '../../domains/runs/runtimeEnd';
+import { runLimitTimerDelayMs } from '../../domains/runs/runLimits';
 import { validateAndLogViolation } from '../../lib/workspaceBoundary';
 import { nowTimestamp } from '../../lib/timestamps';
 import { type Db } from '../../db/adapter/types';
@@ -453,7 +454,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         ? setTimeout(() => {
             state.timedOut = true;
             localProcessSupervisor.terminate(runId, 'claude-code');
-          }, params.timeoutSeconds * 1000)
+          }, runLimitTimerDelayMs(params.timeoutSeconds))
         : null;
 
     void this.monitorRun({

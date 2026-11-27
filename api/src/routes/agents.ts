@@ -58,6 +58,7 @@ import { tableExists as sharedTableExists, columnExists as sharedColumnExists, t
 
 import { requireNumericId } from '../lib/routeParams';
 import { OperatorApproval } from '../domains/execution/operatorApproval';
+import { DEFAULT_RUN_MAX_DURATION_SECONDS } from '../domains/runs/runLimits';
 
 const router = Router();
 // Rejects a non-numeric :id with a 404 before it reaches the database. Must be per-router:
@@ -1006,7 +1007,7 @@ router.post('/provision-full', async (req: Request, res: Response) => {
                 jobTitle: '',
                 jobInstructions: requestedJobInstructions,
                 skillNames: normalizeJsonArray(body.skill_names),
-                timeoutSeconds: body.timeout_seconds ?? 900,
+                timeoutSeconds: body.timeout_seconds ?? DEFAULT_RUN_MAX_DURATION_SECONDS,
                 startupGraceSeconds: body.startup_grace_seconds ?? null,
                 heartbeatStaleSeconds: body.heartbeat_stale_seconds ?? null,
                 stallThresholdMin: body.stall_threshold_min ?? 30,
@@ -1677,7 +1678,7 @@ router.post('/', async (req: Request, res: Response) => {
           jobTitle: '',
           jobInstructions: requestedJobInstructions,
           skillNames: normalizeJsonArray(skill_names),
-          timeoutSeconds: timeout_seconds ?? 900,
+          timeoutSeconds: timeout_seconds ?? DEFAULT_RUN_MAX_DURATION_SECONDS,
           startupGraceSeconds: startup_grace_seconds ?? null,
           heartbeatStaleSeconds: heartbeat_stale_seconds ?? null,
           stallThresholdMin: stall_threshold_min ?? 30,
@@ -1948,7 +1949,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       github_identity_id !== undefined ? github_identity_id : (agent.github_identity_id ?? null),
       resolvedJobInstructions,
       resolvedSkillNames,
-      timeout_seconds !== undefined ? timeout_seconds : (agent.timeout_seconds as number | null) ?? 900,
+      timeout_seconds !== undefined ? timeout_seconds : (agent.timeout_seconds as number | null) ?? DEFAULT_RUN_MAX_DURATION_SECONDS,
       startup_grace_seconds !== undefined ? startup_grace_seconds : (agent.startup_grace_seconds as number | null) ?? null,
       heartbeat_stale_seconds !== undefined ? heartbeat_stale_seconds : (agent.heartbeat_stale_seconds as number | null) ?? null,
       stall_threshold_min !== undefined ? stall_threshold_min : (agent.stall_threshold_min as number | null) ?? 30,

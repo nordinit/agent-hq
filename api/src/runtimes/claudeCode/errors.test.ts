@@ -145,7 +145,7 @@ describe('classifyClaudeRun precedence', () => {
       input({ timedOut: true, timeoutSeconds: 900, exitCode: null, signal: 'SIGKILL' }),
     );
     expect(verdict).toMatchObject({ code: 'timeout', family: 'runtime' });
-    expect(verdict.summary).toContain('900s');
+    expect(verdict.summary).toContain('maximum duration of 15 minutes');
     expect(verdict.summary).toContain('SIGKILL');
   });
 

@@ -6,6 +6,7 @@ import { hostname } from 'os';
 import path from 'path';
 import type { Db } from '../../db/adapter/types';
 import { applyRuntimeEndToJobInstance } from '../../domains/runs/runtimeEnd';
+import { runLimitTimerDelayMs } from '../../domains/runs/runLimits';
 import { nowTimestamp } from '../../lib/timestamps';
 import { validateAndLogViolation } from '../../lib/workspaceBoundary';
 import {
@@ -577,7 +578,7 @@ export class CodexRuntime implements AgentRuntime {
       ? setTimeout(() => {
           state.timedOut = true;
           localProcessSupervisor.terminate(runId, 'codex');
-        }, params.timeoutSeconds * 1000)
+        }, runLimitTimerDelayMs(params.timeoutSeconds))
       : null;
 
     void this.monitorRun({

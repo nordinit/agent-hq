@@ -24,6 +24,7 @@
 
 import { detectProviderLimitFailureText } from '../providerLimitFailure';
 import { timestampFromEpochMs } from '../../lib/timestamps';
+import { describeRunLimit } from '../../domains/runs/runLimits';
 import { type ClaudeRateLimitInfo, type ClaudeStreamAccumulator } from './streamJson';
 import { type ClaudeErrorCode, type ClaudeFailureClassification } from './types';
 
@@ -305,7 +306,7 @@ export function classifyClaudeRun(input: ClassifyClaudeRunInput): ClaudeFailureC
       code: 'timeout',
       family: 'runtime',
       summary:
-        `Run exceeded its ${input.timeoutSeconds}s limit and was terminated` +
+        `Run reached its maximum duration of ${describeRunLimit(input.timeoutSeconds)} and was terminated` +
         `${signalSuffix(input.signal)}.`,
     };
   }

@@ -9,6 +9,7 @@ import { tableExists as sharedTableExists, columnExists as sharedColumnExists, t
 import { resolveUploadsRoot } from '../config';
 import { exportTelemetry, importTelemetry } from '../domains/telemetry/portability';
 import { getTelemetryCatalog } from '../domains/telemetry/catalog';
+import { DEFAULT_RUN_MAX_DURATION_SECONDS } from '../domains/runs/runLimits';
 
 function getProjectUploadsBase(): string {
   return process.env.AGENT_HQ_PROJECT_UPLOADS_DIR ?? path.join(resolveUploadsRoot(), 'projects');
@@ -152,7 +153,7 @@ function portableAgent(row: Row): ProjectManifest['agents'][number] {
     preferred_provider: (row.preferred_provider as string | null) ?? null,
     skill_names: parseJson(row.skill_names, []),
     dispatch_mode: String(row.dispatch_mode ?? 'agentTurn'),
-    timeout_seconds: Number(row.timeout_seconds ?? 900),
+    timeout_seconds: Number(row.timeout_seconds ?? DEFAULT_RUN_MAX_DURATION_SECONDS),
     startup_grace_seconds: row.startup_grace_seconds == null ? null : Number(row.startup_grace_seconds),
     heartbeat_stale_seconds: row.heartbeat_stale_seconds == null ? null : Number(row.heartbeat_stale_seconds),
     stall_threshold_min: Number(row.stall_threshold_min ?? 30),
@@ -622,7 +623,7 @@ export async function importProjectManifest(
               system_role: agent.system_role ?? null,
               skill_names: stringifyStable(agent.skill_names ?? []),
               dispatch_mode: agent.dispatch_mode ?? 'agentTurn',
-              timeout_seconds: agent.timeout_seconds ?? 900,
+              timeout_seconds: agent.timeout_seconds ?? DEFAULT_RUN_MAX_DURATION_SECONDS,
               startup_grace_seconds: agent.startup_grace_seconds ?? null,
               heartbeat_stale_seconds: agent.heartbeat_stale_seconds ?? null,
               stall_threshold_min: agent.stall_threshold_min ?? 30,

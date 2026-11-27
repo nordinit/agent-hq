@@ -11,6 +11,7 @@ import { getCanonicalChatSessionKey, buildDerivedDirectSessionKey } from '../../
 import { getChatSessionStartedAt, getResumableChatSessionId } from '../../domains/chat/sessions';
 import { resolveAgentRowById } from '../../domains/chat/sessions';
 import { nowTimestamp } from '../../lib/timestamps';
+import { DEFAULT_RUN_MAX_DURATION_SECONDS } from '../../domains/runs/runLimits';
 import {requirePublishedProfile} from '../../domains/execution/authority';
 import {gatewayWsPatchSession} from '../../runtimes/openclaw/gatewayClient';
 
@@ -105,7 +106,7 @@ async function dispatchRuntimeChatTurn(
       resumeSessionId,
       jobTitle: instance.job_title || instance.agent_name || 'Agent',
       message,
-      timeoutSeconds: instance.timeout_seconds ?? 900,
+      timeoutSeconds: instance.timeout_seconds ?? DEFAULT_RUN_MAX_DURATION_SECONDS,
       runtimeType: instance.runtime_type,
       runtimeConfig: instance.runtime_config,
       openclawAgentId: instance.openclaw_agent_id,

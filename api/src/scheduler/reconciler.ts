@@ -12,6 +12,7 @@ import { resolveRequiredStatusOwner } from '../services/dispatch/routing/keepSam
 import { runRecurringTaskSchedulerTick, type RecurringTaskSchedulerSummary } from './recurringTaskScheduler';
 import { syncTaskActiveAgentFromInstance } from '../domains/tasks/ownership';
 import { type Db } from '../db/adapter/types';
+import { resolveRunLimits } from '../domains/runs/runLimits';
 import { reconcileRuntimeExecutions } from '../runtimes/runtimeExecutionReconciler';
 
 const POLL_INTERVAL_MS = 12_000; // ~12 seconds
@@ -127,6 +128,7 @@ interface AgentRow {
   /** Agent workspace directory — the authoritative repo root when no worktree exists. */
   workspace_path: string | null;
   timeout_seconds: number;
+  heartbeat_stale_seconds?: number | null;
   workflow_id: number | null;
   enabled: number;
 }
@@ -312,7 +314,12 @@ async function reconcileInProgressRecovery(db: Db): Promise<void> {
     const withZ = normalized.endsWith('Z') ? normalized : normalized + 'Z';
     const updatedMs = new Date(withZ).getTime();
     const elapsedMs = now - updatedMs;
-    const timeoutMs = (agent.timeout_seconds || 900) * 1000;
+    // Judged by the idle limit: the maximum run duration (up to 24 hours) is far
+    // too long to wait before reporting a task that has no run at all.
+    const timeoutMs = resolveRunLimits({
+      timeoutSeconds: agent.timeout_seconds,
+      idleTimeoutSeconds: agent.heartbeat_stale_seconds,
+    }).idleTimeoutSeconds * 1000;
 
     if (elapsedMs >= timeoutMs) {
       const elapsedMin = Math.floor(elapsedMs / 60000);

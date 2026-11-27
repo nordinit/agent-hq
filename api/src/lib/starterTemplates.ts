@@ -25,6 +25,7 @@ import { buildCanonicalAgentMainSessionKey, slugifySessionKeyPart } from './sess
 import { grantAgentMcpCapabilities } from './mcpApiAuth';
 import { OperatorApproval, type ApprovalResult } from '../domains/execution/operatorApproval';
 import { type Db } from "../db/adapter/types";
+import { DEFAULT_RUN_MAX_DURATION_SECONDS } from '../domains/runs/runLimits';
 import { tableExists as sharedTableExists, columnExists as sharedColumnExists, tableColumns as sharedTableColumns, indexExists as sharedIndexExists } from "../db/introspection";
 
 export type StarterTemplateKey = 'development' | 'ops' | 'lead-generation' | 'blank';
@@ -837,8 +838,8 @@ async function insertAgent(db: Db, tenantId: number, projectId: number, projectN
       job_instructions, skill_names, timeout_seconds, stall_threshold_min, max_retries, sort_rules,
       provider_connection_id
     )
-    VALUES (?, ?, ?, ?, '', 'idle', ?, NULL, ?, ?, ?, NULL, 1, ?, ?, ?, 900, 30, 3, '[]', ?)
-  `, tenantId, agent.name, agent.role, sessionKey, agent.runtime_type, projectId, agent.preferred_provider, agent.model, agent.job_title, `Starter owner role: ${agent.owner_role}`, JSON.stringify(agent.skill_names), providerConnectionId);
+    VALUES (?, ?, ?, ?, '', 'idle', ?, NULL, ?, ?, ?, NULL, 1, ?, ?, ?, ?, 30, 3, '[]', ?)
+  `, tenantId, agent.name, agent.role, sessionKey, agent.runtime_type, projectId, agent.preferred_provider, agent.model, agent.job_title, `Starter owner role: ${agent.owner_role}`, JSON.stringify(agent.skill_names), DEFAULT_RUN_MAX_DURATION_SECONDS, providerConnectionId);
   return Number(result.lastInsertId);
 }
 

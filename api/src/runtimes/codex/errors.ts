@@ -1,6 +1,7 @@
 import { detectProviderLimitFailureText } from '../providerLimitFailure';
 import type { CodexStreamAccumulator } from './streamJson';
 import type { CodexFailureClassification } from './types';
+import { describeRunLimit } from '../../domains/runs/runLimits';
 
 export interface ClassifyCodexRunInput {
   accumulator: CodexStreamAccumulator;
@@ -67,7 +68,7 @@ export function classifyCodexRun(input: ClassifyCodexRunInput): CodexFailureClas
     return {
       code: 'timeout',
       family: 'runtime',
-      summary: `Codex run exceeded its ${input.timeoutSeconds}s limit and was terminated.`,
+      summary: `Codex run reached its maximum duration of ${describeRunLimit(input.timeoutSeconds)} and was terminated.`,
     };
   }
 
