@@ -255,7 +255,7 @@ export function formatActorLabel(inst: Pick<WatchdogRow, 'agent_name' | 'job_tit
 
 export function evaluateWatchdogDecision(inst: WatchdogRow, now = new Date()): WatchdogDecision {
   // timeout_seconds is the maximum run duration and heartbeat_stale_seconds the
-  // idle limit; both fall back to the run-limit defaults (24 hours, 15 minutes).
+  // idle limit; both fall back to the run-limit defaults (24 hours, 1 hour).
   const limits = resolveRunLimits({
     timeoutSeconds: inst.timeout_seconds,
     idleTimeoutSeconds: inst.heartbeat_stale_seconds,
@@ -399,7 +399,7 @@ export async function runWatchdogPass(db: Db, now = new Date()): Promise<void> {
 }
 
 export function startWatchdog(): void {
-  console.log('[watchdog] Starting — will auto-fail runs idle past heartbeat_stale_seconds (default 15m) or running past timeout_seconds (default 24h)');
+  console.log('[watchdog] Starting — will auto-fail runs idle past heartbeat_stale_seconds (default 60m) or running past timeout_seconds (default 24h)');
 
   setInterval(async () => {
     const db = getDb();

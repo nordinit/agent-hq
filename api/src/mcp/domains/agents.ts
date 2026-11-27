@@ -78,7 +78,7 @@ export function registerAgentsTools(ctx: McpDomainContext) {
       skill_names: z.array(z.string()).optional().describe('Assigned skills'),
       timeout_seconds: z.number().int().positive().nullable().optional().describe('Maximum run time in seconds, even while the run is active (default 86400 = 24 hours)'),
       startup_grace_seconds: z.number().int().positive().nullable().optional().describe('Startup grace override'),
-      heartbeat_stale_seconds: z.number().int().positive().nullable().optional().describe('Idle timeout in seconds: a run that makes no authenticated Agent HQ call (reads, notes, check-ins) for this long is stopped (default 900 = 15 minutes)'),
+      heartbeat_stale_seconds: z.number().int().positive().nullable().optional().describe('Idle timeout in seconds: a run that makes no authenticated Agent HQ call (reads, notes, check-ins) for this long is stopped (default 3600 = 1 hour)'),
       stall_threshold_min: z.number().int().min(1).optional().describe('Stall threshold in minutes'),
       max_retries: z.number().int().min(0).optional().describe('Max retries'),
       sort_rules: z.array(z.string()).optional().describe('Routing sort rules'),

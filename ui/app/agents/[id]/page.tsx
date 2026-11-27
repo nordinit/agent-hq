@@ -1337,7 +1337,7 @@ export default function AgentDetailPage() {
                 <label className="block">
                   <span className="text-slate-400 text-xs mb-1 block">
                     Idle timeout (seconds)
-                    <span className="text-slate-600 ml-1">(default: 900 = 15 min)</span>
+                    <span className="text-slate-600 ml-1">(default: 3600 = 60 min)</span>
                   </span>
                   <input
                     type="number"
@@ -1345,7 +1345,7 @@ export default function AgentDetailPage() {
                     className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
                     value={editForm.heartbeat_stale_seconds}
                     onChange={e => setF({ heartbeat_stale_seconds: e.target.value })}
-                    placeholder="900"
+                    placeholder="3600"
                   />
                   {editForm.heartbeat_stale_seconds && Number(editForm.heartbeat_stale_seconds) >= 60 && (
                     <p className="text-slate-600 text-xs mt-1">≈ {Math.round(Number(editForm.heartbeat_stale_seconds) / 60)} min</p>
@@ -1707,7 +1707,7 @@ export default function AgentDetailPage() {
                     <p className="text-slate-300">
                       {agent.heartbeat_stale_seconds
                         ? `${agent.heartbeat_stale_seconds}s (${Math.round(agent.heartbeat_stale_seconds / 60)}m)`
-                        : <span className="text-slate-500">Default (15 min)</span>
+                        : <span className="text-slate-500">Default (60 min)</span>
                       }
                     </p>
                   </div>
