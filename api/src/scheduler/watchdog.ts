@@ -1,6 +1,7 @@
 import { getDb } from '../db/client';
 import { notifyTelegram } from '../integrations/telegram';
-import { HEARTBEAT_STALE_MS, START_CHECKIN_GRACE_MS } from '../domains/runs/observability';
+import { START_CHECKIN_GRACE_MS } from '../domains/runs/observability';
+import { describeRunLimit, resolveRunLimits } from '../domains/runs/runLimits';
 import { listConfiguredTerminalStatuses } from '../domains/tasks/terminality';
 import { writeTaskHistory } from '../domains/tasks/history';
 import { cleanupTerminalTaskWorkspaces } from '../lib/taskLifecycle';
@@ -14,8 +15,12 @@ import { nowTimestamp, timestampFromDate } from '../lib/timestamps';
 import { type Db } from "../db/adapter/types";
 import { columnExists as sharedColumnExists } from "../db/introspection";
 
-const DEFAULT_TIMEOUT_MINUTES = 20;
-const DEFAULT_TIMEOUT_MS = DEFAULT_TIMEOUT_MINUTES * 60_000;
+/**
+ * Extra time the watchdog allows past the maximum run duration. The local
+ * runtimes stop their own process at the exact limit and record the precise
+ * reason; the watchdog is the backstop for runtimes that cannot.
+ */
+export const WATCHDOG_MAX_DURATION_GRACE_MS = 2 * 60_000;
 const POLL_INTERVAL_MS = 60_000; // check every 60s
 const WORKTREE_PRUNE_INTERVAL_MS = 30 * 60_000; // prune orphaned worktrees every 30 min
 
@@ -249,17 +254,19 @@ export function formatActorLabel(inst: Pick<WatchdogRow, 'agent_name' | 'job_tit
 }
 
 export function evaluateWatchdogDecision(inst: WatchdogRow, now = new Date()): WatchdogDecision {
-  const timeoutMs = inst.timeout_seconds && inst.timeout_seconds > 0
-    ? inst.timeout_seconds * 1000
-    : DEFAULT_TIMEOUT_MS;
+  // timeout_seconds is the maximum run duration and heartbeat_stale_seconds the
+  // idle limit; both fall back to the run-limit defaults (24 hours, 15 minutes).
+  const limits = resolveRunLimits({
+    timeoutSeconds: inst.timeout_seconds,
+    idleTimeoutSeconds: inst.heartbeat_stale_seconds,
+  });
+  const maxDurationMs = limits.maxDurationSeconds * 1000 + WATCHDOG_MAX_DURATION_GRACE_MS;
+  const idleTimeoutMs = limits.idleTimeoutSeconds * 1000;
 
-  // Per-agent overrides for startup grace and heartbeat stale; fall back to global defaults.
+  // Per-agent override for startup grace; falls back to the global default.
   const effectiveStartCheckinGraceMs = inst.startup_grace_seconds && inst.startup_grace_seconds > 0
     ? inst.startup_grace_seconds * 1000
     : START_CHECKIN_GRACE_MS;
-  const effectiveHeartbeatStaleMs = inst.heartbeat_stale_seconds && inst.heartbeat_stale_seconds > 0
-    ? inst.heartbeat_stale_seconds * 1000
-    : HEARTBEAT_STALE_MS;
 
   const queuedAtMs = pickLatestTimestamp(inst.dispatched_at, inst.created_at);
   // Old rows may have a start timestamp, but runtime telemetry never renews it.
@@ -281,17 +288,17 @@ export function evaluateWatchdogDecision(inst: WatchdogRow, now = new Date()): W
   }
 
   const executionElapsedMs = now.getTime() - startedAtMs;
-  if (executionElapsedMs >= timeoutMs) {
+  if (executionElapsedMs >= maxDurationMs) {
     return {
       shouldFail: true,
-      reason: `execution timeout: exceeded ${Math.ceil(timeoutMs / 60000)}m from real start`,
+      reason: `execution timeout: reached the maximum run time of ${describeRunLimit(limits.maxDurationSeconds)} from real start`,
       elapsedMs: executionElapsedMs,
     };
   }
 
   const lastLiveSignalMs = normalizeTimestamp(inst.last_agent_call_at) ?? startedAtMs;
   const staleElapsedMs = now.getTime() - lastLiveSignalMs;
-  if (staleElapsedMs >= effectiveHeartbeatStaleMs) {
+  if (staleElapsedMs >= idleTimeoutMs) {
     return {
       shouldFail: true,
       reason: `stale run: no authenticated Agent HQ call for ${Math.floor(staleElapsedMs / 60000)}m`,
@@ -392,7 +399,7 @@ export async function runWatchdogPass(db: Db, now = new Date()): Promise<void> {
 }
 
 export function startWatchdog(): void {
-  console.log(`[watchdog] Starting — will auto-fail instances based on per-job timeout_seconds (default ${DEFAULT_TIMEOUT_MINUTES}m)`);
+  console.log('[watchdog] Starting — will auto-fail runs idle past heartbeat_stale_seconds (default 15m) or running past timeout_seconds (default 24h)');
 
   setInterval(async () => {
     const db = getDb();

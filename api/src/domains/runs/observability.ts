@@ -5,7 +5,6 @@ import { nowTimestamp } from '../../lib/timestamps';
 import { resolveRuntimeTenantId, tenantInsertColumns } from '../../lib/runtimeTenantScope';
 import { type Db } from "../../db/adapter/types";
 export const START_CHECKIN_GRACE_MS = 5 * 60 * 1000;
-export const HEARTBEAT_STALE_MS = 10 * 60 * 1000;
 export const HEARTBEAT_NOTE_MIN_MS = 15 * 60 * 1000;
 
 export type CheckInStage = 'dispatch' | 'start' | 'heartbeat' | 'progress' | 'blocker' | 'completion';

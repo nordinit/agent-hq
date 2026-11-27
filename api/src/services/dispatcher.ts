@@ -84,6 +84,7 @@ import {
 import { persistDispatchContextBundle } from './dispatch/contextBundleStore';
 import { afterCommit, type Db } from "../db/adapter/types";
 import { resolveTeamContextForDispatch } from '../domains/teams/context';
+import { DEFAULT_RUN_MAX_DURATION_SECONDS } from '../domains/runs/runLimits';
 import { tableExists as sharedTableExists, columnExists as sharedColumnExists } from "../db/introspection";
 
 /**
@@ -1226,7 +1227,7 @@ async function fireAgentRun(
   },
   modelScope?: { projectId?: number | null; workflowId?: number | null; workflowType?: string | null; tenantId?: number | null },
 ): Promise<void> {
-  const timeoutSec = job.timeout_seconds || 900;
+  const timeoutSec = job.timeout_seconds || DEFAULT_RUN_MAX_DURATION_SECONDS;
   const durableRunId = await ensureJobInstanceDurableRunId(db, instanceId);
   const boundaryDurableRunId = durableRunId?.trim() || `legacy-instance:${instanceId}`;
   const sessionKey = buildSessionKey(instanceId, durableRunId);
@@ -2597,7 +2598,7 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
       model: providerDispatch.model,
       reasoning: effectiveThinking,
       fastMode: effectiveFastMode,
-      timeoutSeconds: params.timeoutSeconds ?? 900,
+      timeoutSeconds: params.timeoutSeconds ?? DEFAULT_RUN_MAX_DURATION_SECONDS,
       prompt: params.message,
       workspaceRoot: repoWorkspacePath,
       activeRepoRoot: repoWorkspacePath,
@@ -2619,7 +2620,7 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
       message: params.message,
       agentSlug,
       sessionKey: runSessionKey,
-      timeoutSeconds: params.timeoutSeconds ?? 900,
+      timeoutSeconds: params.timeoutSeconds ?? DEFAULT_RUN_MAX_DURATION_SECONDS,
       name: `Agent HQ: ${params.jobTitle}`,
       model: providerDispatch.model,
       preferredProvider: providerDispatch.provider || preferredProvider,
