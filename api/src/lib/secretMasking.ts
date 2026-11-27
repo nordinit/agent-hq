@@ -44,13 +44,15 @@ export function maskEnvRecord(env: unknown): Record<string, string> {
 }
 
 /**
- * MCP server rows carry launch credentials in `env`, and assignment rows can override them in
- * `overrides.env`. Both keep their keys, so the operator can still see what is configured.
+ * MCP server rows carry launch credentials in `env` (stdio) or `headers` (hosted), and assignment
+ * rows can override env in `overrides.env`. All keep their keys, so the operator can still see what
+ * is configured.
  */
 export function redactMcpServerRow<T extends Record<string, unknown> | undefined>(row: T): T {
   if (!row) return row;
   const redacted: Record<string, unknown> = { ...row };
   if ('env' in redacted) redacted.env = JSON.stringify(maskEnvRecord(redacted.env));
+  if ('headers' in redacted) redacted.headers = JSON.stringify(maskEnvRecord(redacted.headers));
   if ('overrides' in redacted) {
     const overrides = parseRecord(redacted.overrides);
     if (overrides && 'env' in overrides) {

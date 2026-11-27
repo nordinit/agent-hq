@@ -12,6 +12,7 @@ When a document and the code disagree, the code is right; please open an issue o
 - [database-migration-runbook.md](database-migration-runbook.md) — schema install, migration, and status commands, and upgrade order.
 - [workflow-terminology-migration.md](workflow-terminology-migration.md) — upgrade notes for migration 32, which renamed the schema and API to workflow terminology.
 - [operations/workflow-environment-setup.md](operations/workflow-environment-setup.md) — per-workflow dependency preparation and cleanup for task workspaces.
+- [operations/hosted-mcp-servers.md](operations/hosted-mcp-servers.md) — MCP servers reached by URL (Streamable HTTP or SSE), per-agent credentials, and how they are approved.
 
 ## Architecture
 

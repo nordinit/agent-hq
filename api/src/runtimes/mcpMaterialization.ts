@@ -1,4 +1,4 @@
-import {resolvePublishedRows} from '../domains/execution/authority';
+import {isHostedMcpTransport, resolvePublishedRows} from '../domains/execution/authority';
 import { stableJson } from './openclaw/stableJson';
 import {
   pinMcpRunIdentity, pinMcpRunIdentityFile, runIdentityFromEnv, writeRunIdentityFile, type AgentRunIdentity,
@@ -63,10 +63,15 @@ function writeJsonIfChanged(filePath: string, value: unknown): boolean {
 interface AgentMcpRow {
   assignment_id: number;
   slug: string;
+  transport?: string | null;
   command: string | null;
   args: string | null;
   env: string | null;
   cwd: string | null;
+  /** Hosted servers only: the endpoint, its headers (credential merged in), and run-identity forwarding. */
+  url?: string | null;
+  headers?: string | null;
+  forward_run_identity?: number | boolean | null;
   overrides: string | null;
 }
 
@@ -642,6 +647,17 @@ async function buildDesiredServerConfig(
     resolveAgentApiKey?: (existingApiKey: string | null, name: string) => Promise<string>;
   },
 ): Promise<Record<string, unknown> | null> {
+  if (isHostedMcpTransport(row.transport)) {
+    if (!row.url || !row.url.trim()) return null;
+    const rawOverrides = parseJsonRecord(row.overrides);
+    const hosted: Record<string, unknown> = {
+      transport: row.transport,
+      url: row.url.trim(),
+      headers: parseJsonStringMap(row.headers ?? null) ?? {},
+      forwardRunIdentity: row.forward_run_identity === true || Number(row.forward_run_identity) === 1,
+    };
+    return applyAssignmentToolAllowlist(hosted, row, readAssignmentToolAllowlist(rawOverrides));
+  }
   if (!row.command || !row.command.trim()) return null;
 
   const baseConfig: Record<string, unknown> = {
@@ -738,9 +754,15 @@ export async function fetchAssignedMcpServers(
       resolveAgentApiKey,
     });
     if (config !== null) {
-      if(typeof config.command!=='string')throw new Error('Only approved stdio MCP launches are supported.');
       const filter=isRecord(config.toolFilter)&&Array.isArray(config.toolFilter.include)?config.toolFilter.include:null;
-      const upstream={command:config.command,args:config.args??[],cwd:config.cwd,env:config.env??{},allowedTools:filter};
+      // The runtime always launches the gateway over stdio; the gateway reaches the server either by
+      // spawning its command or by connecting to its URL.
+      const upstream=typeof config.url==='string'
+        ?{transport:config.transport,url:config.url,headers:config.headers??{},forwardRunIdentity:config.forwardRunIdentity===true,allowedTools:filter}
+        :typeof config.command==='string'
+          ?{command:config.command,args:config.args??[],cwd:config.cwd,env:config.env??{},allowedTools:filter}
+          :null;
+      if(!upstream)throw new Error('Only approved stdio or hosted MCP launches are supported.');
       entries.push([scopedName,{
         command:process.execPath,args:[path.resolve(__dirname,'../bin/mcp-tool-gateway.js')],
         toolFilter:config.toolFilter,

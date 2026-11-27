@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { api, McpServer, SkillEntry, Tool } from '@/lib/api';
+import { api, McpServer, McpTransport, SkillEntry, Tool } from '@/lib/api';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -553,7 +553,7 @@ function McpSection() {
                 <tr className="border-b border-slate-700/60 bg-slate-800/40">
                   <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wide">Name</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wide hidden md:table-cell">Slug</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wide hidden lg:table-cell">Command</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wide hidden lg:table-cell">Command or URL</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wide hidden md:table-cell">Transport</th>
                   <th className="text-center px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wide">Enabled</th>
                   <th className="px-4 py-3"></th>
@@ -583,7 +583,7 @@ function McpSection() {
                       <code className="text-xs text-slate-400 bg-slate-700/60 px-1.5 py-0.5 rounded">{server.slug}</code>
                     </td>
                     <td className="px-4 py-3 hidden lg:table-cell">
-                      <code className="text-xs text-slate-400">{server.command}</code>
+                      <code className="text-xs text-slate-400">{server.transport === 'stdio' ? server.command : server.url}</code>
                     </td>
                     <td className="px-4 py-3 hidden md:table-cell">
                       <span className="text-xs text-slate-400 font-mono">{server.transport}</span>
@@ -899,7 +899,12 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
   const [args, setArgs] = useState('[]');
   const [env, setEnv] = useState('{}');
   const [cwd, setCwd] = useState('');
+  const [transport, setTransport] = useState<McpTransport>('stdio');
+  const [url, setUrl] = useState('');
+  const [headers, setHeaders] = useState('{}');
+  const [forwardRunIdentity, setForwardRunIdentity] = useState(false);
   const [enabled, setEnabled] = useState(true);
+  const hosted = transport !== 'stdio';
 
   useEffect(() => {
     if (isNew) return;
@@ -908,6 +913,10 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
         setName(server.name);
         setSlug(server.slug);
         setDescription(server.description || '');
+        setTransport(server.transport || 'stdio');
+        setUrl(server.url || '');
+        setHeaders(server.headers || '{}');
+        setForwardRunIdentity(!!server.forward_run_identity);
         setCommand(server.command || '');
         setArgs(server.args || '[]');
         setEnv(server.env || '{}');
@@ -922,17 +931,10 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
     setSaving(true);
     setSaveError(null);
     try {
-      const data = {
-        name: name.trim(),
-        slug: slug.trim(),
-        description: description.trim(),
-        transport: 'stdio' as const,
-        command: command.trim(),
-        args,
-        env,
-        cwd: cwd.trim() || null,
-        enabled: enabled ? 1 : 0,
-      };
+      const common = { name: name.trim(), slug: slug.trim(), description: description.trim(), transport, enabled: enabled ? 1 : 0 };
+      const data = hosted
+        ? { ...common, url: url.trim(), headers, forward_run_identity: forwardRunIdentity ? 1 : 0 }
+        : { ...common, command: command.trim(), args, env, cwd: cwd.trim() || null };
       if (isNew) {
         await api.createMcpServer(data);
       } else {
@@ -1040,11 +1042,15 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
           </div>
           <div>
             <label className="block text-xs text-slate-400 mb-1">Transport</label>
-            <input
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-400 text-sm"
-              value="stdio"
-              disabled
-            />
+            <select
+              className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+              value={transport}
+              onChange={e => setTransport(e.target.value as McpTransport)}
+            >
+              <option value="stdio">stdio: run a local command</option>
+              <option value="streamable-http">Streamable HTTP: connect to a hosted URL</option>
+              <option value="sse">SSE: connect to a hosted URL (older servers)</option>
+            </select>
           </div>
           <div className="flex items-center gap-3">
             <label className="text-xs text-slate-400">Enabled</label>
@@ -1055,6 +1061,33 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
               }
             </button>
           </div>
+          {hosted ? (
+          <>
+          <div className="md:col-span-2">
+            <label className="block text-xs text-slate-400 mb-1">URL *</label>
+            <input
+              className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-amber-500"
+              value={url}
+              onChange={e => setUrl(e.target.value)}
+              placeholder="http://127.0.0.1:3640/api/mcp"
+            />
+            <p className="text-slate-600 text-xs mt-1">No credentials in the URL. Put shared ones in Headers, and each agent&apos;s own key on its assignment (agent page, MCP servers, Credential).</p>
+          </div>
+          <div className="md:col-span-2 flex items-start gap-3">
+            <button onClick={() => setForwardRunIdentity(v => !v)} className="transition-colors mt-0.5">
+              {forwardRunIdentity
+                ? <ToggleRight className="w-6 h-6 text-emerald-400" />
+                : <ToggleLeft className="w-6 h-6 text-slate-600" />
+              }
+            </button>
+            <div>
+              <p className="text-xs text-slate-300">Send run identity</p>
+              <p className="text-slate-600 text-xs">Adds x-agent-hq-instance-id and x-agent-hq-durable-run-id to every request, so the server can link its records to the run.</p>
+            </div>
+          </div>
+          </>
+          ) : (
+          <>
           <div className="md:col-span-2">
             <label className="block text-xs text-slate-400 mb-1">Command *</label>
             <input
@@ -1073,9 +1106,25 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
               placeholder="/path/to/agent-hq"
             />
           </div>
+          </>
+          )}
         </div>
       </Card>
 
+      {hosted ? (
+      <Card>
+        <label className="block text-xs text-slate-400 mb-2">Headers <span className="text-slate-600">(JSON object sent to the server by every agent; saved values are masked — leave a masked value as is to keep it)</span></label>
+        <textarea
+          className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-amber-500 resize-y"
+          rows={4}
+          value={headers}
+          onChange={e => setHeaders(e.target.value)}
+          spellCheck={false}
+          placeholder='{"X-Client":"agent-hq"}'
+        />
+      </Card>
+      ) : (
+      <>
       <Card>
         <label className="block text-xs text-slate-400 mb-2">Args <span className="text-slate-600">(JSON array)</span></label>
         <textarea
@@ -1099,6 +1148,8 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
           placeholder='{"AGENT_HQ_API_URL":"http://127.0.0.1:3501"}'
         />
       </Card>
+      </>
+      )}
 
       {saveError && (
         <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-3 text-red-300 text-sm">{saveError}</div>

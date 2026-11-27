@@ -4,6 +4,11 @@ import { dependencyPins, checkDependencyPins } from './dependencies';
 import { fetchEffectiveAgentToolRows, fetchEffectiveAgentMcpRows } from '../teams/effectiveCapabilities';
 import { sealExecutableSecrets, resolveExecutableSecrets } from './secrets';
 export type ExecutableKind = 'tool' | 'mcp_server' | 'agent_runtime' | 'workflow_setup';
+export const HOSTED_MCP_TRANSPORTS = ['streamable-http', 'sse'] as const;
+export type HostedMcpTransport = typeof HOSTED_MCP_TRANSPORTS[number];
+export function isHostedMcpTransport(value: unknown): value is HostedMcpTransport {
+    return typeof value === 'string' && (HOSTED_MCP_TRANSPORTS as readonly string[]).includes(value);
+}
 type Row = Record<string, unknown>;
 /** Why a launch or call was refused, for the task page and the approvals list. */
 export type ExecutionDeniedReason = 'host_execute_missing' | 'tools_execute_missing' | 'not_assigned' | 'not_approved' | 'changed_since_approval' | 'dependency_changed' | 'integrity_failed' | 'other';
@@ -35,8 +40,11 @@ export async function resourceSnapshot(db: Db, tenantId: number, kind: Executabl
     const row = await db.get<Row>(`SELECT * FROM ${table} WHERE id=? AND tenant_id=?`, id, tenantId);
     if (!row)
         throw Object.assign(new Error('Resource not found'), { status: 404 });
-    const fields: Record<ExecutableKind, string[]> = { tool: ['name', 'slug', 'description', 'implementation_type', 'implementation_body', 'input_schema', 'permissions', 'tags'], mcp_server: ['name', 'slug', 'transport', 'command', 'args', 'env', 'cwd'], agent_runtime: ['name', 'role', 'model', 'preferred_provider', 'runtime_type', 'runtime_config', 'workspace_path', 'hooks_url', 'hooks_auth_header', 'os_user', 'github_identity_id', 'provider_connection_id', 'job_instructions', 'skill_names'], workflow_setup: ['repo_path', 'repo_url', 'repo_access_mode', 'environment_setup'] };
-    const jsonFields = new Set(['args', 'env', 'input_schema', 'tags', 'runtime_config', 'skill_names', 'environment_setup']);
+    // A hosted MCP server is approved by its URL and headers; a stdio server by its command line, as
+    // before, so adding hosted servers left every stdio revision's digest unchanged.
+    const hosted = kind === 'mcp_server' && isHostedMcpTransport(row.transport);
+    const fields: Record<ExecutableKind, string[]> = { tool: ['name', 'slug', 'description', 'implementation_type', 'implementation_body', 'input_schema', 'permissions', 'tags'], mcp_server: hosted ? ['name', 'slug', 'transport', 'url', 'headers', 'forward_run_identity'] : ['name', 'slug', 'transport', 'command', 'args', 'env', 'cwd'], agent_runtime: ['name', 'role', 'model', 'preferred_provider', 'runtime_type', 'runtime_config', 'workspace_path', 'hooks_url', 'hooks_auth_header', 'os_user', 'github_identity_id', 'provider_connection_id', 'job_instructions', 'skill_names'], workflow_setup: ['repo_path', 'repo_url', 'repo_access_mode', 'environment_setup'] };
+    const jsonFields = new Set(['args', 'env', 'headers', 'input_schema', 'tags', 'runtime_config', 'skill_names', 'environment_setup']);
     const snapshot = Object.fromEntries(fields[kind].map(k => [k, jsonFields.has(k) ? decode(row[k] ?? null) : row[k] ?? null]));
     if (kind === 'agent_runtime') {
         const teams = await db.all<Record<string, any>>(`SELECT te.id,te.name,te.goal,te.charter,te.context_version,te.skill_names FROM teams te JOIN team_members tm ON tm.team_id=te.id WHERE tm.agent_id=? AND tm.enabled=1 AND te.enabled=1 AND te.deleted_at IS NULL AND te.tenant_id=? ORDER BY te.id`, id, tenantId);
@@ -116,7 +124,7 @@ export async function requireAgentExecutionCapability(db: Db, agentId: number, c
  * teams; a direct binding wins. Checks no execution capability: approvedExecutable does.
  */
 export async function findBoundRevision(db: Db, tenantId: number, agentId: number, kind: ExecutableKind, resourceId: number, revisionId?: string): Promise<Row | undefined> {
-    return db.get<Row>(`SELECT r.*, b.subject_kind AS bound_subject_kind, b.expires_at AS bound_expires_at FROM executable_revisions r JOIN execution_bindings b ON b.revision_id=r.id AND b.tenant_id=r.tenant_id
+    return db.get<Row>(`SELECT r.*, b.subject_kind AS bound_subject_kind, b.expires_at AS bound_expires_at, b.credential AS bound_credential FROM executable_revisions r JOIN execution_bindings b ON b.revision_id=r.id AND b.tenant_id=r.tenant_id
     JOIN agents a ON a.id=? AND a.tenant_id=r.tenant_id AND a.enabled=1
     WHERE r.tenant_id=? AND r.resource_kind=? AND r.resource_id=? AND r.published_at IS NOT NULL AND r.revoked_at IS NULL
       AND b.enabled=1 AND (b.expires_at IS NULL OR b.expires_at>now()) AND (?::text IS NULL OR r.id=?)
@@ -169,8 +177,15 @@ export async function resolvePublishedRows(db: Db, agentId: number, kind: 'tool'
             throw new ExecutionDenied('Executable assignment overrides must be published as a new revision.');
         const resourceId = Number(kind === 'tool' ? row.id : row.mcp_server_id);
         const revision = await approvedExecutable(db, Number(agent.tenant_id), agentId, kind, resourceId);
-        const snapshot = await resolveExecutableSecrets(db, Number(agent.tenant_id), revision.snapshot) as Row;
-        result.push({ ...row, ...snapshot, args: typeof snapshot.args === 'object' ? JSON.stringify(snapshot.args) : snapshot.args, env: typeof snapshot.env === 'object' ? JSON.stringify(snapshot.env) : snapshot.env, input_schema: typeof snapshot.input_schema === 'object' ? JSON.stringify(snapshot.input_schema) : snapshot.input_schema, tags: typeof snapshot.tags === 'object' ? JSON.stringify(snapshot.tags) : snapshot.tags, execution_revision_id: revision.id, execution_digest: revision.digest });
+        let snapshot = await resolveExecutableSecrets(db, Number(agent.tenant_id), revision.snapshot) as Row;
+        if (kind === 'mcp_server' && isHostedMcpTransport(snapshot.transport) && revision.bound_credential) {
+            // The binding's credential (for example this agent's own API key) is added to the
+            // server's headers, and wins over a header of the same name.
+            const credential = await resolveExecutableSecrets(db, Number(agent.tenant_id), decode(revision.bound_credential)) as Row;
+            const own = decode(snapshot.headers);
+            snapshot = { ...snapshot, headers: { ...(own && typeof own === 'object' ? own as Row : {}), ...(credential?.headers && typeof credential.headers === 'object' ? credential.headers as Row : {}) } };
+        }
+        result.push({ ...row, ...snapshot, args: typeof snapshot.args === 'object' ? JSON.stringify(snapshot.args) : snapshot.args, env: typeof snapshot.env === 'object' ? JSON.stringify(snapshot.env) : snapshot.env, headers: snapshot.headers && typeof snapshot.headers === 'object' ? JSON.stringify(snapshot.headers) : snapshot.headers, input_schema: typeof snapshot.input_schema === 'object' ? JSON.stringify(snapshot.input_schema) : snapshot.input_schema, tags: typeof snapshot.tags === 'object' ? JSON.stringify(snapshot.tags) : snapshot.tags, execution_revision_id: revision.id, execution_digest: revision.digest });
     }
     return result;
 }
@@ -185,4 +200,54 @@ export async function requirePublishedProfile(db: Db, agentId: number, kind: 'ag
     if (executableDigest(current) !== revision.digest)
         throw new ExecutionDenied('Execution profile changed; publish and bind the new revision before launching.', 'changed_since_approval');
     return revision;
+}
+
+/** A request header name: an RFC 7230 token. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/;
+const MAX_CREDENTIAL_HEADERS = 20;
+/**
+ * Set (or with null, clear) the credential one subject uses with a hosted MCP server: request
+ * headers such as `Authorization: Bearer <that agent's key>`. The values are sealed as secret
+ * references and stored on the subject's binding, so they are approved with it; only the operator
+ * may call this. Returns the header names now set.
+ */
+export async function setMcpBindingCredential(db: Db, tenantId: number, subjectKind: 'agent' | 'team', subjectId: number, mcpServerId: number, headers: Record<string, unknown> | null, actor: string): Promise<string[]> {
+    if (headers !== null) {
+        const entries = Object.entries(headers);
+        if (entries.length === 0 || entries.length > MAX_CREDENTIAL_HEADERS)
+            throw Object.assign(new Error(`A credential needs 1 to ${MAX_CREDENTIAL_HEADERS} headers.`), { status: 400 });
+        for (const [name, value] of entries) {
+            if (!HEADER_NAME.test(name))
+                throw Object.assign(new Error(`Invalid header name: ${name.slice(0, 64)}`), { status: 400 });
+            if (typeof value !== 'string' || !value.trim() || /[\r\n\0]/.test(value) || value.length > 8192)
+                throw Object.assign(new Error(`Header ${name} needs a single-line value up to 8192 characters.`), { status: 400 });
+        }
+    }
+    return db.withTransaction(async (tx) => {
+        const server = await tx.get<Row>('SELECT id, transport FROM mcp_servers WHERE id=? AND tenant_id=?', mcpServerId, tenantId);
+        if (!server)
+            throw Object.assign(new Error('MCP server not found'), { status: 404 });
+        if (!isHostedMcpTransport(server.transport))
+            throw Object.assign(new Error('Only hosted (streamable-http or sse) MCP servers take a credential.'), { status: 400 });
+        const binding = await tx.get<Row>(`SELECT id, revision_id FROM execution_bindings WHERE tenant_id=? AND subject_kind=? AND subject_id=?
+      AND resource_kind='mcp_server' AND resource_id=? AND enabled=1 FOR UPDATE`, tenantId, subjectKind, subjectId, mcpServerId);
+        if (!binding)
+            throw new ExecutionDenied('Assign and approve this MCP server for the subject before setting its credential.', 'not_approved');
+        const sealed = headers === null ? null : await sealExecutableSecrets(tx, tenantId, { headers: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, String(value).trim()])) });
+        await tx.run('UPDATE execution_bindings SET credential=?::jsonb, changed_by=?, updated_at=now() WHERE id=?', sealed === null ? null : JSON.stringify(sealed), actor, binding.id);
+        await tx.run("INSERT INTO execution_audit(tenant_id,actor,action,revision_id,decision,details) VALUES(?,?,?,?,'allowed',?::jsonb)", tenantId, actor, headers === null ? 'clear_credential' : 'set_credential', binding.revision_id, JSON.stringify({ subject_kind: subjectKind, subject_id: subjectId, mcp_server_id: mcpServerId, header_names: headers === null ? [] : Object.keys(headers) }));
+        return headers === null ? [] : Object.keys(headers);
+    });
+}
+/** The credential header names (never values) bound for a subject on each MCP server. */
+export async function mcpBindingCredentialNames(db: Db, tenantId: number, subjectKind: 'agent' | 'team', subjectId: number): Promise<Map<number, string[]>> {
+    const rows = await db.all<{ resource_id: number; credential: unknown }>(`SELECT resource_id, credential FROM execution_bindings
+    WHERE tenant_id=? AND subject_kind=? AND subject_id=? AND resource_kind='mcp_server' AND enabled=1 AND credential IS NOT NULL`, tenantId, subjectKind, subjectId);
+    const names = new Map<number, string[]>();
+    for (const row of rows) {
+        const credential = decode(row.credential) as Row | null;
+        const headers = credential?.headers;
+        if (headers && typeof headers === 'object') names.set(Number(row.resource_id), Object.keys(headers as Row).sort());
+    }
+    return names;
 }

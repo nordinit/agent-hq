@@ -378,16 +378,24 @@ export interface AgentToolAssignment {
   enabled: number;
 }
 
+/** stdio runs a local command; streamable-http and sse connect to a hosted URL. */
+export type McpTransport = 'stdio' | 'streamable-http' | 'sse';
+
 export interface McpServer {
   id: number;
   name: string;
   slug: string;
   description: string;
-  transport: 'stdio';
-  command: string;
+  transport: McpTransport;
+  /** stdio only. */
+  command: string | null;
   args: string;
   env: string;
   cwd: string | null;
+  /** Hosted only: the endpoint, its shared headers (values masked), and run-identity forwarding. */
+  url: string | null;
+  headers: string;
+  forward_run_identity: number;
   enabled: number;
   created_at: string;
   updated_at: string;
@@ -399,15 +407,20 @@ export interface AgentMcpAssignment {
   mcp_server_id: number;
   overrides: string;
   assignment_enabled: number;
+  /** Header names of this agent's own credential for a hosted server (values are never returned). */
+  credential_header_names?: string[];
   id: number;
   name: string;
   slug: string;
   description: string;
-  transport: 'stdio';
-  command: string;
+  transport: McpTransport;
+  command: string | null;
   args: string;
   env: string;
   cwd: string | null;
+  url: string | null;
+  headers: string;
+  forward_run_identity: number;
   enabled: number;
   created_at: string;
   updated_at: string;

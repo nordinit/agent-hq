@@ -138,6 +138,14 @@ assignMcpServerToAgent: (agentId: number, mcpServerId: number) =>
   }),
 removeMcpServerFromAgent: (agentId: number, mcpServerId: number) =>
   apiFetch<{ ok: boolean }>(`/api/v1/agents/${agentId}/mcp-servers/${mcpServerId}`, { method: 'DELETE' }),
+/** This agent's own credential for a hosted MCP server, e.g. { Authorization: 'Bearer <key>' }. */
+setAgentMcpCredential: (agentId: number, mcpServerId: number, headers: Record<string, string>) =>
+  apiFetch<{ ok: boolean; credential_header_names: string[] }>(`/api/v1/agents/${agentId}/mcp-servers/${mcpServerId}/credential`, {
+    method: 'PUT',
+    body: JSON.stringify({ headers }),
+  }),
+clearAgentMcpCredential: (agentId: number, mcpServerId: number) =>
+  apiFetch<{ ok: boolean; credential_header_names: string[] }>(`/api/v1/agents/${agentId}/mcp-servers/${mcpServerId}/credential`, { method: 'DELETE' }),
 // Agent skill assignments (backed by PATCH /agents/:id with skill_names array)
 assignSkillToAgent: (agentId: number, currentSkills: string[], skillName: string) =>
   apiFetch<Agent>(`/api/v1/agents/${agentId}`, {
