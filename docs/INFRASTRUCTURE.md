@@ -157,7 +157,7 @@ Hermes runtime setup, config, and troubleshooting live in [Hermes Runtime Suppor
 ### 5.4 Job dispatch / run tracking
 Job instances track: dispatched/started/completed timestamps, session key, heartbeats, artifacts, token usage, abort state, and worktree path. Local CLI runtimes also record durable runtime executions and checkpoints so a restarted API can decide what happened to a run.
 
-The watchdog uses `job_instances.first_agent_call_at` and `last_agent_call_at`, written at the authenticated, scoped Agent HQ API boundary. Task/context reads, task notes, writes and explicit check-ins count when the request carries the dispatched instance and durable run IDs and still owns that run. Operator requests, MCP discovery/preflight, other agents, stale runs and runtime-generated telemetry do not renew activity. It never reads runtime transcripts, session files or process state to decide liveness. Expiry locks and rereads the instance before failing it; an inbound call committed during the scan prevents a stale abort. A run is failed after 15 minutes without such a call (the agent's `heartbeat_stale_seconds`), and after 24 hours in total however active it is (the agent's `timeout_seconds`). Existing runs without inbound-call timestamps retain their recorded start/dispatch baseline.
+The watchdog uses `job_instances.first_agent_call_at` and `last_agent_call_at`, written at the authenticated, scoped Agent HQ API boundary. Task/context reads, task notes, writes and explicit check-ins count when the request carries the dispatched instance and durable run IDs and still owns that run. Operator requests, MCP discovery/preflight, other agents, stale runs and runtime-generated telemetry do not renew activity. It never reads runtime transcripts, session files or process state to decide liveness. Expiry locks and rereads the instance before failing it; an inbound call committed during the scan prevents a stale abort. A run is failed after an hour without such a call (the agent's `heartbeat_stale_seconds`), and after 24 hours in total however active it is (the agent's `timeout_seconds`). Existing runs without inbound-call timestamps retain their recorded start/dispatch baseline.
 
 The task dispatcher and review reconciler lock the agent and task in the same database transaction, recheck availability, and create/link a queued instance before preparing the workspace or launching a runtime. Failed or cancelled preparation releases only its own claim. This coordinates mutation-triggered passes with periodic reconciliation across processes.
 
@@ -373,7 +373,7 @@ own model. The default install adds project rules for up to 2, 5, and 13 story p
 |---|---|
 | Poll interval | 60s |
 | Start check-in grace | 5 min (per-agent override) |
-| Idle timeout (no authenticated Agent HQ call) | 15 min, or the agent's `heartbeat_stale_seconds` |
+| Idle timeout (no authenticated Agent HQ call) | 60 min, or the agent's `heartbeat_stale_seconds` |
 | Maximum run time | 24 h, or the agent's `timeout_seconds`, plus 2 min grace (Claude Code and Codex stop their own process at the exact limit) |
 | Orphaned worktree prune | every 30 min |
 

@@ -38,7 +38,7 @@ function row(overrides: Partial<Row> = {}): Row {
 }
 
 describe('watchdog run limits', () => {
-  it('lets an active run continue well past 15 minutes', () => {
+  it('lets an active run continue for hours while it keeps calling Agent HQ', () => {
     const decision = evaluateWatchdogDecision(row({
       timeout_seconds: 86_400,
       first_agent_call_at: minutesAgo(5 * 60),
@@ -47,11 +47,12 @@ describe('watchdog run limits', () => {
     expect(decision.shouldFail).toBe(false);
   });
 
-  it('fails a run after 15 minutes without an Agent HQ call by default', () => {
-    expect(evaluateWatchdogDecision(row({ last_agent_call_at: minutesAgo(14) }), NOW).shouldFail).toBe(false);
-    const decision = evaluateWatchdogDecision(row({ last_agent_call_at: minutesAgo(15) }), NOW);
+  it('fails a run after 1 hour without an Agent HQ call by default', () => {
+    const started = { first_agent_call_at: minutesAgo(120) };
+    expect(evaluateWatchdogDecision(row({ ...started, last_agent_call_at: minutesAgo(59) }), NOW).shouldFail).toBe(false);
+    const decision = evaluateWatchdogDecision(row({ ...started, last_agent_call_at: minutesAgo(60) }), NOW);
     expect(decision).toMatchObject({ shouldFail: true });
-    expect(decision.reason).toContain('stale run: no authenticated Agent HQ call for 15m');
+    expect(decision.reason).toContain('stale run: no authenticated Agent HQ call for 60m');
   });
 
   it('honours a per-agent idle limit', () => {

@@ -4,7 +4,7 @@
  * A run is stopped when either limit is reached:
  *
  *   idle          No authenticated Agent HQ call from the run for the agent's
- *                 heartbeat_stale_seconds (default 15 minutes). Task and context
+ *                 heartbeat_stale_seconds (default 1 hour). Task and context
  *                 reads, notes, progress and explicit check-ins all count;
  *                 runtime output alone does not (agent contracts, "Proof of
  *                 Life"). Enforced by the watchdog.
@@ -14,7 +14,7 @@
  *                 backstop for every runtime.
  */
 
-export const DEFAULT_RUN_IDLE_TIMEOUT_SECONDS = 15 * 60;
+export const DEFAULT_RUN_IDLE_TIMEOUT_SECONDS = 60 * 60;
 export const DEFAULT_RUN_MAX_DURATION_SECONDS = 24 * 60 * 60;
 
 /** setTimeout fires immediately for delays above 2^31-1 ms (about 24.8 days). */

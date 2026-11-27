@@ -7,12 +7,12 @@ import {
 } from './runLimits';
 
 describe('run limits', () => {
-  it('defaults to a 15 minute idle limit and a 24 hour maximum', () => {
-    expect(DEFAULT_RUN_IDLE_TIMEOUT_SECONDS).toBe(900);
+  it('defaults to a 1 hour idle limit and a 24 hour maximum', () => {
+    expect(DEFAULT_RUN_IDLE_TIMEOUT_SECONDS).toBe(3600);
     expect(DEFAULT_RUN_MAX_DURATION_SECONDS).toBe(86_400);
-    expect(resolveRunLimits({})).toEqual({ idleTimeoutSeconds: 900, maxDurationSeconds: 86_400 });
+    expect(resolveRunLimits({})).toEqual({ idleTimeoutSeconds: 3600, maxDurationSeconds: 86_400 });
     expect(resolveRunLimits({ timeoutSeconds: null, idleTimeoutSeconds: 0 }))
-      .toEqual({ idleTimeoutSeconds: 900, maxDurationSeconds: 86_400 });
+      .toEqual({ idleTimeoutSeconds: 3600, maxDurationSeconds: 86_400 });
   });
 
   it('uses the agent settings, accepting numeric strings from the database', () => {
