@@ -57,3 +57,26 @@ what the remote server runs is outside Agent HQ's view.
 A run reaches the URL from the Agent HQ host. For a server on the same machine use a loopback URL
 (`127.0.0.1`); the server is then reachable only from that machine as far as Agent HQ is concerned,
 but it still has to authenticate every request itself if its port is open to the network.
+
+## Agent HQ's own server over HTTP
+
+The `agent-hq` server (and `dev-environment-lease-manager`) can be hosted too. Agent HQ serves its
+own tool surface at `/mcp` on the API, so set the `agent-hq` server to Streamable HTTP with the URL
+`http://127.0.0.1:<API port>/mcp`. No run then starts its own Agent HQ server process.
+
+For these two slugs Agent HQ authenticates the gateway itself, as it does for the stdio server:
+
+- It sends `Authorization: Bearer <key>` with the key it issued the agent, and keeps reusing that
+  key across runs. A header with that name, or `x-api-key`, set on the server or as an agent
+  credential is replaced.
+- It always sends the run identity, whatever **Send run identity** says. `/mcp` passes it to the
+  API, so calls count as the run's activity and run-scoped permissions apply.
+
+`/mcp` limits each MCP key to `AGENT_HQ_MCP_HTTP_RATE_LIMIT_RPM` requests a minute (default 120).
+Each agent run gets its own budget, as each run's stdio server had.
+
+Switching transport is an operator edit, so it publishes a new revision and moves every agent bound
+to the old one. A run that is already going keeps the old revision's gateway, and the broker
+refuses that revision once the agent is bound to the new one. So move agents while they have no
+live run: publish the new revision, then bind each agent to it when it is idle. To roll back, bind
+the agents to the previous revision again (or edit the server back to stdio).

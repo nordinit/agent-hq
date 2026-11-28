@@ -3,7 +3,9 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { Db } from '../../db/adapter/types';
-import { fetchAssignedMcpServers, resolveMcpServerRuntimePaths } from '../mcpMaterialization';
+import {
+  fetchAssignedMcpServers, isAgentHqKeyServerSlug, materializedAgentHqApiKey, resolveMcpServerRuntimePaths,
+} from '../mcpMaterialization';
 import {
   AGENT_HQ_MCP_SLUG,
   NO_ALLOWED_MCP_TOOLS_SENTINEL,
@@ -187,9 +189,12 @@ function reusableCredentialSnapshot(
 ): Record<string, { env: { AGENT_HQ_MCP_API_KEY: string } }> {
   const snapshot: Record<string, { env: { AGENT_HQ_MCP_API_KEY: string } }> = {};
   for (const [name, server] of Object.entries(servers)) {
-    const env = isRecord(server.env) ? server.env : null;
-    const apiKey = env?.AGENT_HQ_MCP_API_KEY;
-    if (typeof apiKey !== 'string' || !apiKey.trim()) continue;
+    // Every server launches behind the MCP tool gateway, so the key sits in the gateway's upstream
+    // (stdio env or hosted Authorization header), never at the top level. Only Agent HQ's own
+    // servers carry the reusable agent key.
+    if (!isAgentHqKeyServerSlug(serverSlug(name))) continue;
+    const apiKey = materializedAgentHqApiKey(server);
+    if (!apiKey) continue;
     snapshot[name] = { env: { AGENT_HQ_MCP_API_KEY: apiKey } };
   }
   return snapshot;

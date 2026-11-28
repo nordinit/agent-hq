@@ -9,10 +9,15 @@ import {
   readCodexMcpSnapshot,
 } from './mcpConfig';
 
-jest.mock('../mcpMaterialization', () => ({
-  fetchAssignedMcpServers: jest.fn(),
-  resolveMcpServerRuntimePaths: (servers: unknown) => servers,
-}));
+jest.mock('../mcpMaterialization', () => {
+  const actual = jest.requireActual('../mcpMaterialization');
+  return {
+    fetchAssignedMcpServers: jest.fn(),
+    resolveMcpServerRuntimePaths: (servers: unknown) => servers,
+    isAgentHqKeyServerSlug: actual.isAgentHqKeyServerSlug,
+    materializedAgentHqApiKey: actual.materializedAgentHqApiKey,
+  };
+});
 
 const fetchAssigned = fetchAssignedMcpServers as jest.MockedFunction<typeof fetchAssignedMcpServers>;
 let codexHome: string;
@@ -151,6 +156,31 @@ describe('Codex MCP config materialization', () => {
       'agent-hq__agent-42': { env: { AGENT_HQ_MCP_API_KEY: 'ahq_mcp_reused' } },
     });
     expect(readCodexMcpSnapshot(path.join(codexHome, CODEX_MCP_SNAPSHOT_FILENAME))).toEqual({});
+  });
+
+  it('snapshots the agent key from behind the tool gateway, stdio or hosted, and nothing else', async () => {
+    const gateway = (upstream: Record<string, unknown>, extra: Record<string, string> = {}) => ({
+      command: process.execPath,
+      args: ['/opt/agent-hq/dist/bin/mcp-tool-gateway.js'],
+      env: { AGENT_HQ_MCP_UPSTREAM: JSON.stringify(upstream), AGENT_HQ_EXECUTION_API_KEY: 'ahq_mcp_broker', ...extra },
+    });
+    const snapshotPath = path.join(codexHome, CODEX_MCP_SNAPSHOT_FILENAME);
+
+    await materialize({
+      'agent-hq__agent-42': gateway({ command: 'node', args: ['server.js'], env: { AGENT_HQ_MCP_API_KEY: 'ahq_mcp_stdio' } }),
+      'agency-crm-hosted__agent-42': gateway({ transport: 'streamable-http', url: 'http://127.0.0.1:3640/api/mcp', headers: { Authorization: 'Bearer crm_agent_secret' } }),
+    });
+    expect(JSON.parse(fs.readFileSync(snapshotPath, 'utf8'))).toEqual({
+      servers: { 'agent-hq__agent-42': { env: { AGENT_HQ_MCP_API_KEY: 'ahq_mcp_stdio' } } },
+    });
+
+    await materialize({
+      'agent-hq__agent-42': gateway({ transport: 'streamable-http', url: 'http://127.0.0.1:3501/mcp', headers: { Authorization: 'Bearer ahq_mcp_hosted' } }),
+    });
+    expect(JSON.parse(fs.readFileSync(snapshotPath, 'utf8'))).toEqual({
+      servers: { 'agent-hq__agent-42': { env: { AGENT_HQ_MCP_API_KEY: 'ahq_mcp_hosted' } } },
+    });
+    expect(fs.readFileSync(snapshotPath, 'utf8')).not.toContain('crm_agent_secret');
   });
 
   it('keeps concurrent agents on one credential home in disjoint profiles and snapshots', async () => {
