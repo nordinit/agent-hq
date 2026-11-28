@@ -1,19 +1,19 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type CompletedRecentTask, type DashboardStats, type Task } from '@/lib/api';
-import { telemetryClient } from '@/lib/api/telemetry';
+import { metricsClient } from '@/lib/api/metrics';
 import { dashboardBlocks, resolveDashboardRange, taskListRequest } from '@/lib/dashboardLayout';
-import { telemetryResponseResults, telemetryWidgetQuery } from '@/lib/telemetryViews';
+import { metricsResponseResults, metricsWidgetQuery } from '@/lib/metricsViews';
 import type { DashboardDocument, DashboardRange } from '@/lib/dashboardTypes';
-import type { MetricDefinition, TelemetryMetric, TelemetryQuery, TelemetryResult, TelemetryScope } from '@/lib/telemetryTypes';
-import { createTelemetryRecoveryGate } from '@/lib/telemetryRecovery';
+import type { MetricDefinition, Metric, MetricsQuery, MetricsResult, MetricsScope } from '@/lib/metricsTypes';
+import { createMetricsRecoveryGate } from '@/lib/metricsRecovery';
 import { beginDashboardRefresh, finishDashboardMetric, type DashboardMetricSnapshot, type DashboardMetricState } from '@/lib/dashboardMetricState';
 
 export type { DashboardMetricState } from '@/lib/dashboardMetricState';
 export interface DashboardTaskList { tasks?: Task[]; total?: number; error?: string; busy: boolean }
 export interface DashboardOperations { stats?: DashboardStats; tasks?: CompletedRecentTask[]; statsError?: string; tasksError?: string; busy: boolean; taskLists?: Record<string, DashboardTaskList> }
 export interface DashboardWindow { from?: string; to?: string; range?: DashboardRange; timezone: string }
-export function useDashboardData(page: DashboardDocument, metrics: TelemetryMetric[], scope: TelemetryScope, window: DashboardWindow, refresh: number) {
+export function useDashboardData(page: DashboardDocument, metrics: Metric[], scope: MetricsScope, window: DashboardWindow, refresh: number) {
   const [snapshot, setSnapshot] = useState<DashboardMetricSnapshot>({ requestKey: '', data: {} });
   const [operations, setOperations] = useState<DashboardOperations>({ busy: false });
   const recoverRef = useRef<(bindingId: string, queryId: string, manual?: boolean) => Promise<boolean>>(async () => false);
@@ -24,14 +24,14 @@ export function useDashboardData(page: DashboardDocument, metrics: TelemetryMetr
   const data = snapshot.requestKey === requestKey ? snapshot.data : {};
   useEffect(() => {
     const controller = new AbortController();
-    const input = JSON.parse(requestKey) as { bindings: DashboardDocument['metrics']; scope: TelemetryScope; window: typeof window };
+    const input = JSON.parse(requestKey) as { bindings: DashboardDocument['metrics']; scope: MetricsScope; window: typeof window };
     setSnapshot(current => beginDashboardRefresh(current, requestKey, input.bindings.map(binding => binding.id)));
     const setData = (update: (current: Record<string, DashboardMetricState>) => Record<string, DashboardMetricState>) => {
       if (!controller.signal.aborted) setSnapshot(current => current.requestKey === requestKey ? { ...current, data: update(current.data) } : current);
     };
     const definitions = new Map<string, Promise<MetricDefinition>>();
     const loaded = new Map<string, DashboardMetricState>();
-    const recovery = createTelemetryRecoveryGate();
+    const recovery = createMetricsRecoveryGate();
     recoverRef.current = async (bindingId, queryId, manual = false) => {
       const state = loaded.get(bindingId);
       if (controller.signal.aborted || !state?.query) return false;
@@ -41,8 +41,8 @@ export function useDashboardData(page: DashboardDocument, metrics: TelemetryMetr
         const affected = [...loaded].filter(([, value]) => JSON.stringify(value.query) === key).map(([id]) => id);
         setData(current => ({ ...current, ...Object.fromEntries(affected.map(id => [id, { ...current[id], busy: true, error: undefined }])) }));
         try {
-          const pending = telemetryClient.queryTelemetry(query, controller.signal).then(response => {
-            const result = telemetryResponseResults(response)[0];
+          const pending = metricsClient.queryMetrics(query, controller.signal).then(response => {
+            const result = metricsResponseResults(response)[0];
             if (!result) throw new Error('No result returned. Try a narrower scope in Analyze.');
             return result;
           });
@@ -65,7 +65,7 @@ export function useDashboardData(page: DashboardDocument, metrics: TelemetryMetr
       const promise = (async () => {
         const family = metrics.find(metric => metric.id === binding.metric_id || metric.latest_revision_id === binding.metric_revision_id);
         if (!family && !binding.metric_id) throw new Error('The pinned metric is unavailable.');
-        const resource = family?.latest_revision_id === binding.metric_revision_id ? family : await telemetryClient.getTelemetryResource<MetricDefinition>('metrics', family?.id ?? binding.metric_id!);
+        const resource = family?.latest_revision_id === binding.metric_revision_id ? family : await metricsClient.getMetricsResource<MetricDefinition>('metrics', family?.id ?? binding.metric_id!);
         const definition = resource.latest_revision_id === binding.metric_revision_id ? resource.definition : resource.revisions?.find(revision => revision.id === binding.metric_revision_id)?.definition;
         if (!definition) throw new Error('The pinned metric revision is unavailable.');
         return definition;
@@ -73,14 +73,14 @@ export function useDashboardData(page: DashboardDocument, metrics: TelemetryMetr
       definitions.set(binding.metric_revision_id, promise); return promise;
     };
     const load = async () => {
-      type Prepared = { id: string; definition: MetricDefinition; query: TelemetryQuery };
+      type Prepared = { id: string; definition: MetricDefinition; query: MetricsQuery };
       // A relative range is resolved now, so each load or refresh covers the latest window.
       const resolved = input.window.range ? { ...resolveDashboardRange(input.window.range), timezone: input.window.timezone } : input.window;
       const queryWindow = { ...resolved, snapshotCohort: Boolean(resolved.from || resolved.to) };
       const prepared = await Promise.all(input.bindings.map(async binding => {
         try {
           const definition = await definitionFor(binding);
-          return { id: binding.id, definition, query: telemetryWidgetQuery(binding, definition, input.scope, queryWindow) };
+          return { id: binding.id, definition, query: metricsWidgetQuery(binding, definition, input.scope, queryWindow) };
         } catch (cause) {
           if (!controller.signal.aborted) setData(current => ({ ...current, [binding.id]: { error: cause instanceof Error ? cause.message : 'Could not load this metric.', busy: false } }));
           return undefined;
@@ -95,7 +95,7 @@ export function useDashboardData(page: DashboardDocument, metrics: TelemetryMetr
       const groups = [...unique.entries()];
       for (let offset = 0; offset < groups.length && !controller.signal.aborted; offset += 10) {
         const chunk = groups.slice(offset, offset + 10);
-        const publish = (bindings: Prepared[], result?: TelemetryResult, error?: string) => {
+        const publish = (bindings: Prepared[], result?: MetricsResult, error?: string) => {
           if (controller.signal.aborted) return;
           const changes: Record<string, DashboardMetricState> = {};
           for (const binding of bindings) {
@@ -109,12 +109,12 @@ export function useDashboardData(page: DashboardDocument, metrics: TelemetryMetr
           })) }));
         };
         try {
-          const response = await telemetryClient.queryTelemetryBatch({ queries: chunk.map(([, bindings]) => ({ binding_id: bindings[0].id, query: bindings[0].query })) }, controller.signal);
+          const response = await metricsClient.queryMetricsBatch({ queries: chunk.map(([, bindings]) => ({ binding_id: bindings[0].id, query: bindings[0].query })) }, controller.signal);
           if (controller.signal.aborted) return;
           const byBinding = new Map(response.results.map(item => [item.binding_id, item]));
           for (const [, bindings] of chunk) {
             const item = byBinding.get(bindings[0].id);
-            const result = item?.response ? telemetryResponseResults(item.response)[0] : undefined;
+            const result = item?.response ? metricsResponseResults(item.response)[0] : undefined;
             if (result) publish(bindings, result);
             else publish(bindings, undefined, item?.error?.message ?? 'No result returned. Try a narrower scope in Analyze.');
           }

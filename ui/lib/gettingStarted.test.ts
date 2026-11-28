@@ -36,7 +36,7 @@ test('part 1 covers the essentials for running a first task', () => {
 
 test('part 2 covers the advanced surface, including teams and tenants', () => {
   const routes = routesOf('advanced');
-  for (const route of ['/workflow-definitions', '/routing', '/model-routing', '/capabilities', '/teams', '/tasks/recurring', '/telemetry', '/settings/mcp', '/settings/tenants']) {
+  for (const route of ['/workflow-definitions', '/routing', '/model-routing', '/capabilities', '/teams', '/tasks/recurring', '/metrics', '/settings/mcp', '/settings/tenants']) {
     assert.ok(routes.includes(route), `expected part 2 route ${route}`);
   }
   const essentials = routesOf('essentials');

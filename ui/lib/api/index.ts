@@ -18,7 +18,7 @@ import { runsClient } from './runs';
 import { tasksClient } from './tasks';
 import { teamsClient } from './teams';
 import { workflowsClient } from './workflows';
-import { telemetryClient } from './telemetry';
+import { metricsClient } from './metrics';
 import { approvalsClient } from './approvals';
 
 export const api = {
@@ -36,6 +36,6 @@ export const api = {
   ...teamsClient,
   ...dispatchContextClient,
   ...contextClient,
-  ...telemetryClient,
+  ...metricsClient,
   ...approvalsClient,
 };

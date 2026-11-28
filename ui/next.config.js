@@ -10,6 +10,10 @@ const nextConfig = {
   outputFileTracingRoot: path.resolve(__dirname),
   reactStrictMode: true,
   poweredByHeader: false,
+  // The Metrics page used to be called Telemetry; keep old links and bookmarks working.
+  async redirects() {
+    return [{ source: '/telemetry', destination: '/metrics', permanent: true }];
+  },
   // The operator UI drives host-executing tools with a click, so no other site may frame it.
   // No Content-Security-Policy here: Next keeps a header set by this config over the same header
   // from a route handler, which would replace the sandbox policy the API sends with uploaded

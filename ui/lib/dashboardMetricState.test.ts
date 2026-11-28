@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { beginDashboardRefresh, finishDashboardMetric, type DashboardMetricSnapshot } from './dashboardMetricState.ts';
-import type { TelemetryResult } from './telemetryTypes';
+import type { MetricsResult } from './metricsTypes';
 
-const result = { query_id: 'proof-1', value: 10 } as TelemetryResult;
+const result = { query_id: 'proof-1', value: 10 } as MetricsResult;
 const previous: DashboardMetricSnapshot = { requestKey: 'project-99/revision-1', data: { searches: { result, busy: false } } };
 
 test('refresh keeps an already loaded metric visible until its replacement arrives', () => {

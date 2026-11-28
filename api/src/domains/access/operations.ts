@@ -56,7 +56,7 @@ export function isProjectRead(method: string, p: string): boolean {
         /^\/instances(?:\/\d+\/(?:context|activity))?$/,
         /^\/recurring-task-series(?:\/\d+(?:\/history)?)?$/,
         /^\/routing\/(?:assignment-rules|rules|transitions|statuses|task-types|workflow-event-mappings|transition-requirements)(?:\/[^/]+)?$/,
-        /^\/telemetry\/v2\/(?:catalog|coverage|routing-signals|metrics|profiles|reports|dashboards|bindings|snapshots|queries)(?:\/[^/]+(?:\/contributors)?)?$/,
+        /^\/metrics\/(?:catalog|coverage|routing-signals|metrics|profiles|reports|dashboards|bindings|snapshots|queries)(?:\/[^/]+(?:\/contributors)?)?$/,
     ].some(r => r.test(p));
 }
 /** Sensitive operations are evaluated BEFORE the legacy business-administration fallback. */
@@ -191,7 +191,7 @@ export function navigationGroup(owner: string): string {
         return 'Agents / Teams';
     if (['tools', 'mcp-servers', 'mcp_servers', 'skills', 'execution'].includes(owner))
         return 'Capability Registry';
-    if (['telemetry', 'logs', 'stats'].includes(owner))
+    if (['metrics', 'logs', 'stats'].includes(owner))
         return 'Observability';
     if (['settings', 'setup', 'runtime-drivers', 'providers', 'provider-connections', 'github-identities', 'artifacts'].includes(owner))
         return 'Host / Providers';

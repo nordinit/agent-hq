@@ -33,8 +33,8 @@ now one consolidated schema; start 0.2.0 on a fresh database.
   template for the workflows the team owns.
 - **Model routing.** Rules pick the model and thinking level from a task's project, workflow,
   and story points.
-- **Configurable telemetry.** Versioned metrics, saved views, reports, and dashboard pages, with a
-  drill-down into the records behind every number.
+- **Configurable metrics.** Versioned metrics, saved views, reports, and dashboard pages on the
+  Metrics page (`/api/v1/metrics`), with a drill-down into the records behind every number.
 - **Project export and import.** Move a project's workflows, agents, routing, and model routing
   between installs as a JSON manifest, with a preview before import.
 - **CLI.** `npx @nordinit/agent-hq start` runs Agent HQ with Docker Compose and PostgreSQL 17, or

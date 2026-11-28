@@ -1,4 +1,4 @@
-import type { TelemetryDisplay, TelemetryResource, TelemetryScope, TelemetryWidget } from './telemetryTypes';
+import type { MetricsDisplay, MetricsResource, MetricsScope, MetricsWidget } from './metricsTypes';
 
 export type DashboardAccent = 'blue' | 'amber' | 'green' | 'cyan' | 'violet' | 'red' | 'neutral';
 export type DashboardIcon = 'activity' | 'bot' | 'search' | 'users' | 'target' | 'check' | 'coins' | 'file' | 'layers' | 'clock';
@@ -9,7 +9,7 @@ export type DashboardTaskDetail = { kind: 'outcome' } | { kind: 'field'; key: st
 export type DashboardRange = '24h' | '48h' | '7d' | '30d';
 interface BlockAppearance { id: string; title?: string; accent?: DashboardAccent; icon?: DashboardIcon; surface?: 'card' | 'plain' }
 export type DashboardBlock = BlockAppearance & (
-  { type: 'metric'; binding_id: string; display?: TelemetryDisplay; precision?: number } |
+  { type: 'metric'; binding_id: string; display?: MetricsDisplay; precision?: number } |
   { type: 'comparison'; binding_ids: string[]; rows?: number; sort?: 'label' | 'value_desc' | 'value_asc'; sort_by?: string } |
   { type: 'operation'; operation: DashboardOperation } |
   { type: 'task_list'; workflow_id?: number; task_types?: string[]; statuses: string[]; limit?: number; detail?: DashboardTaskDetail } |
@@ -23,14 +23,14 @@ export interface DashboardDocument {
   version: 1;
   description?: string;
   template?: 'operations' | 'agency' | 'blank' | 'imported';
-  scope?: TelemetryScope;
+  scope?: MetricsScope;
   from?: string;
   to?: string;
   range?: DashboardRange;
   timezone: string;
   appearance: { width: 'standard' | 'wide'; density: 'comfortable' | 'compact' };
-  metrics: (TelemetryWidget & { id: string })[];
+  metrics: (MetricsWidget & { id: string })[];
   sections: DashboardSection[];
 }
-export type SavedDashboard = TelemetryResource<DashboardDocument>;
+export type SavedDashboard = MetricsResource<DashboardDocument>;
 export interface DashboardDraft { name: string; definition: DashboardDocument }
