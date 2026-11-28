@@ -322,6 +322,24 @@ describe('materializeClaudeCodeMcpConfig — API key carry-forward', () => {
     expect(JSON.stringify(existingServers)).not.toContain('AGENT_HQ_API_URL');
   });
 
+  it('snapshots the agent key when Agent HQ is reached over HTTP behind the tool gateway', async () => {
+    await materialize({
+      'agent-hq__agent-42': {
+        command: process.execPath,
+        args: ['/opt/agent-hq/dist/bin/mcp-tool-gateway.js'],
+        env: {
+          AGENT_HQ_MCP_UPSTREAM: JSON.stringify({
+            transport: 'streamable-http', url: 'http://127.0.0.1:3501/mcp',
+            headers: { Authorization: 'Bearer ahq_mcp_hosted' }, forwardRunIdentity: true, allowedTools: null,
+          }),
+          AGENT_HQ_EXECUTION_API_KEY: 'ahq_mcp_hosted',
+        },
+      },
+    });
+    const snapshotPath = path.join(agentStateDir(), CLAUDE_CODE_MCP_CREDENTIAL_SNAPSHOT_FILENAME);
+    expect(JSON.parse(fs.readFileSync(snapshotPath, 'utf8'))).toMatchObject({ AGENT_HQ_MCP_API_KEY: 'ahq_mcp_hosted' });
+  });
+
   it('rewrites a snapshot to the minimal schema and never retains unrelated secrets', async () => {
     fs.mkdirSync(agentStateDir(), { recursive: true });
     const snapshotPath = path.join(agentStateDir(), CLAUDE_CODE_MCP_CREDENTIAL_SNAPSHOT_FILENAME);

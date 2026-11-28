@@ -144,4 +144,43 @@ describe('hosted MCP servers', () => {
     });
     expect(entry.env.AGENT_HQ_EXECUTION_SERVER_ID).toBe(String(serverId));
   });
+
+  describe("Agent HQ's own server over HTTP", () => {
+    async function agentHqServer(headers = '{}', forward = 0): Promise<number> {
+      const result = await db.run(`INSERT INTO mcp_servers(tenant_id,name,slug,transport,command,url,headers,forward_run_identity)
+        VALUES(1,'Agent HQ MCP Server','agent-hq','streamable-http',NULL,'http://127.0.0.1:3501/mcp',?,?)`, headers, forward);
+      const serverId = Number(result.lastInsertId);
+      await db.run('INSERT INTO agent_mcp_assignments(agent_id,mcp_server_id,enabled) VALUES(11,?,1)', serverId);
+      await approveExecutableFixture(db, 1, 11, 'mcp_server', serverId);
+      return serverId;
+    }
+    const upstreamOf = (servers: Record<string, Record<string, any>>) => JSON.parse(servers['agent-hq__agent-11'].env.AGENT_HQ_MCP_UPSTREAM);
+    const keyCount = async () => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM mcp_api_keys WHERE agent_id=11'))?.n);
+
+    it('authenticates as the agent with its issued key and always forwards the run identity', async () => {
+      await agentHqServer('{"authorization":"Bearer operator-typed","X-Api-Key":"other","X-Client":"agent-hq"}', 0);
+      const servers = await fetchAssignedMcpServers(db, 11) as Record<string, Record<string, any>>;
+      const upstream = upstreamOf(servers);
+      expect(upstream).toMatchObject({ transport: 'streamable-http', url: 'http://127.0.0.1:3501/mcp', forwardRunIdentity: true, allowedTools: null });
+      expect(Object.keys(upstream.headers).sort()).toEqual(['Authorization', 'X-Client']);
+      expect(upstream.headers.Authorization).toMatch(/^Bearer ahq_mcp_/);
+      // The gateway's broker key is the same agent key: one key per agent, not one per server.
+      expect(upstream.headers.Authorization).toBe(`Bearer ${servers['agent-hq__agent-11'].env.AGENT_HQ_EXECUTION_API_KEY}`);
+      expect(await keyCount()).toBe(1);
+    });
+
+    it('reuses the key from the previous hosted or stdio materialization instead of issuing one per run', async () => {
+      await agentHqServer();
+      const first = await fetchAssignedMcpServers(db, 11) as Record<string, Record<string, any>>;
+      const again = await fetchAssignedMcpServers(db, 11, first);
+      expect(upstreamOf(again).headers.Authorization).toBe(upstreamOf(first).headers.Authorization);
+      expect(await keyCount()).toBe(1);
+
+      // Moving from stdio: the key in the stdio upstream's env carries over to the header.
+      const key = String(upstreamOf(first).headers.Authorization).replace('Bearer ', '');
+      const stdioShape = { 'agent-hq__agent-11': { env: { AGENT_HQ_MCP_UPSTREAM: JSON.stringify({ command: 'node', args: [], env: { AGENT_HQ_MCP_API_KEY: key } }) } } };
+      expect(upstreamOf(await fetchAssignedMcpServers(db, 11, stdioShape)).headers.Authorization).toBe(`Bearer ${key}`);
+      expect(await keyCount()).toBe(1);
+    });
+  });
 });

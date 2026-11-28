@@ -45,7 +45,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { type Db } from '../../db/adapter/types';
-import { fetchAssignedMcpServers, resolveMcpServerRuntimePaths } from '../mcpMaterialization';
+import { fetchAssignedMcpServers, materializedAgentHqApiKey, resolveMcpServerRuntimePaths } from '../mcpMaterialization';
 import { fetchEffectiveAgentToolRows } from '../../domains/teams/effectiveCapabilities';
 import { mcpToolName } from './streamJson';
 import {
@@ -194,11 +194,8 @@ function reusableApiKeyFromServers(servers: Record<string, Record<string, unknow
     if (!CREDENTIAL_SERVER_SLUGS.includes(mcpServerSlug(serverName) as typeof CREDENTIAL_SERVER_SLUGS[number])) {
       continue;
     }
-    let env = isRecord(server.env) ? server.env : {};
-    if(typeof env.AGENT_HQ_MCP_UPSTREAM==='string'){try{const upstream=JSON.parse(env.AGENT_HQ_MCP_UPSTREAM);if(isRecord(upstream.env))env=upstream.env;}catch{/* unusable wrapper snapshot */}}
-    const apiKey = typeof env.AGENT_HQ_MCP_API_KEY === 'string'
-      ? env.AGENT_HQ_MCP_API_KEY.trim()
-      : '';
+    // Stdio or hosted (/mcp), the key is the same agent key; see materializedAgentHqApiKey.
+    const apiKey = materializedAgentHqApiKey(server);
     if (apiKey) keys.add(apiKey);
   }
   if (keys.size > 1) throw new Error('Claude MCP servers resolved inconsistent Agent HQ API keys.');
