@@ -1,13 +1,13 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Pencil, RefreshCw, Undo2, Redo2, Copy, X, Save, Settings2, Download } from 'lucide-react';
-import { telemetryClient } from '@/lib/api/telemetry';
+import { metricsClient } from '@/lib/api/metrics';
 import { DASHBOARD_METRIC_LIMIT, blankDashboard, dashboardBlocks, dashboardId, dashboardRangeLabels, dashboardSection, findDashboardBlock, operationsDashboard } from '@/lib/dashboardLayout';
 import type { DashboardBlock, DashboardDocument, DashboardDraft, DashboardOperation, DashboardRange, SavedDashboard } from '@/lib/dashboardTypes';
 import { operationLabels } from '@/lib/dashboardLayout';
-import type { TelemetryCatalog, TelemetryMetric, TelemetryReport, TelemetryScope, TelemetryWidget } from '@/lib/telemetryTypes';
-import { telemetryErrorMessage } from '@/lib/telemetryPresentation';
-import { telemetryScopeConflict, telemetryScopeConflictMessage, telemetryScopeValueLabel } from '@/lib/telemetryViews';
+import type { MetricsCatalog, Metric, MetricsReport, MetricsScope, MetricsWidget } from '@/lib/metricsTypes';
+import { metricsErrorMessage } from '@/lib/metricsPresentation';
+import { metricsScopeConflict, metricsScopeConflictMessage, metricsScopeValueLabel } from '@/lib/metricsViews';
 import { USER_NAME_KEY } from '@/components/OnboardingWizard';
 import { useDashboardData } from './useDashboardData';
 import DashboardCanvas from './DashboardCanvas';
@@ -30,15 +30,15 @@ function Dialog({ open, title, close, children }: { open: boolean; title: string
   return <dialog ref={ref} className={styles.dialog} onClose={close} aria-label={title}><div className={styles.drawerHeader}><h2>{title}</h2><button className={styles.button} type="button" onClick={close} aria-label={`Close ${title}`}><X/></button></div>{children}</dialog>;
 }
 export default function DashboardWorkspace() {
-  const [catalog, setCatalog] = useState<TelemetryCatalog | null>(null);
-  const [metrics, setMetrics] = useState<TelemetryMetric[]>([]), [reports, setReports] = useState<TelemetryReport[]>([]), [saved, setSaved] = useState<SavedDashboard[]>([]);
+  const [catalog, setCatalog] = useState<MetricsCatalog | null>(null);
+  const [metrics, setMetrics] = useState<Metric[]>([]), [reports, setReports] = useState<MetricsReport[]>([]), [saved, setSaved] = useState<SavedDashboard[]>([]);
   const [draft, setDraft] = useState<DashboardDraft>(() => operationsDashboard());
   const [selected, setSelected] = useState('overview'), [selectedBlock, setSelectedBlock] = useState<string | null>(null);
   const [loading, setLoading] = useState(true), [editing, setEditing] = useState(false), [saving, setSaving] = useState(false), [refresh, setRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
   const [undo, setUndo] = useState<DashboardDraft[]>([]), [redo, setRedo] = useState<DashboardDraft[]>([]);
   const [baseline, setBaseline] = useState(() => JSON.stringify(draft));
-  const [viewScope, setViewScope] = useState<TelemetryScope>(draft.definition.scope ?? {});
+  const [viewScope, setViewScope] = useState<MetricsScope>(draft.definition.scope ?? {});
   const [viewWindow, setViewWindow] = useState(() => pageWindow(draft.definition));
   const [newOpen, setNewOpen] = useState(false), [insertColumn, setInsertColumn] = useState<string | null>(null), [search, setSearch] = useState('');
   const [inspection, setInspection] = useState<DashboardInspection | null>(null);
@@ -62,7 +62,7 @@ export default function DashboardWorkspace() {
   useEffect(() => { try { setUserName(localStorage.getItem(USER_NAME_KEY)?.trim() || null); } catch { /* The greeting is optional. */ } }, []);
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.allSettled([telemetryClient.getTelemetryCatalog(undefined, controller.signal), telemetryClient.getTelemetryMetrics(undefined, controller.signal), telemetryClient.getTelemetryReports(undefined, controller.signal), telemetryClient.getDashboards(undefined, controller.signal)]).then(([nextCatalog, nextMetrics, nextReports, nextSaved]) => {
+    void Promise.allSettled([metricsClient.getMetricsCatalog(undefined, controller.signal), metricsClient.getMetrics(undefined, controller.signal), metricsClient.getMetricsReports(undefined, controller.signal), metricsClient.getDashboards(undefined, controller.signal)]).then(([nextCatalog, nextMetrics, nextReports, nextSaved]) => {
       if (controller.signal.aborted) return;
       if (nextCatalog.status === 'fulfilled') setCatalog(nextCatalog.value);
       if (nextMetrics.status === 'fulfilled') setMetrics(nextMetrics.value.metrics);
@@ -74,8 +74,8 @@ export default function DashboardWorkspace() {
       if (existing) applyDraft({ name: existing.name, definition: existing.definition }, existing.id);
       else if (preferred === 'builder' || preferred === 'new') applyDraft(blankDashboard(), 'new', true);
       else if (preferred === 'legacy') forgetRetiredDashboard();
-      if (nextSaved.status === 'rejected') setError(`Dashboard pages could not load: ${telemetryErrorMessage(nextSaved.reason)}`);
-      else { const failed = [nextCatalog, nextMetrics, nextReports].find(result => result.status === 'rejected'); if (failed?.status === 'rejected') setError(`Some dashboard sources could not load: ${telemetryErrorMessage(failed.reason)}`); }
+      if (nextSaved.status === 'rejected') setError(`Dashboard pages could not load: ${metricsErrorMessage(nextSaved.reason)}`);
+      else { const failed = [nextCatalog, nextMetrics, nextReports].find(result => result.status === 'rejected'); if (failed?.status === 'rejected') setError(`Some dashboard sources could not load: ${metricsErrorMessage(failed.reason)}`); }
       setLoading(false);
     });
     return () => controller.abort();
@@ -117,47 +117,47 @@ export default function DashboardWorkspace() {
     try {
       if (!draft.name.trim()) throw new Error('Give the dashboard a name.');
       const payload = { name: draft.name.trim(), definition: page };
-      const result = active ? await telemetryClient.reviseDashboard(active.id, { ...payload, expected_revision_id: active.latest_revision_id }) : await telemetryClient.createDashboard({ ...payload, key: `dashboard_${dashboardId()}`, scope: page.scope ?? {} });
+      const result = active ? await metricsClient.reviseDashboard(active.id, { ...payload, expected_revision_id: active.latest_revision_id }) : await metricsClient.createDashboard({ ...payload, key: `dashboard_${dashboardId()}`, scope: page.scope ?? {} });
       setSaved(items => [...items.filter(item => item.id !== result.id), result]);
       applyDraft({ name: result.name, definition: result.definition }, result.id); remember(result.id);
       setNotice('Dashboard saved.');
-    } catch (cause) { setError(telemetryErrorMessage(cause)); } finally { setSaving(false); }
+    } catch (cause) { setError(metricsErrorMessage(cause)); } finally { setSaving(false); }
   }
-  function insert(block: DashboardBlock, binding?: TelemetryWidget & { id: string }) {
+  function insert(block: DashboardBlock, binding?: MetricsWidget & { id: string }) {
     if (!insertColumn) return;
     const next = structuredClone(page), column = next.sections.flatMap(section => section.columns).find(column => column.id === insertColumn);
     if (!column) return;
     if (binding) next.metrics.push(binding);
     column.blocks.push(block); change({ ...draft, definition: next }); setSelectedBlock(block.id); setInsertColumn(null);
   }
-  function addMetric(metric: TelemetryMetric) {
+  function addMetric(metric: Metric) {
     const id = dashboardId(); insert({ id: dashboardId(), type: 'metric', binding_id: id, title: metric.name, display: 'card', accent: 'blue', precision: 2 }, { id, metric_id: metric.id, metric_revision_id: metric.latest_revision_id, title: metric.name, view: { group_by: metric.definition.group_by } });
   }
-  function addView(report: TelemetryReport) {
+  function addView(report: MetricsReport) {
     const metric = structuredClone(report.definition.metrics[0]); if (!metric) return;
     const definition = metrics.find(item => item.latest_revision_id === metric.metric_revision_id)?.definition;
     const id = dashboardId(), view = { ...metric.view, scope: { ...report.scope, ...report.definition.scope, ...metric.view?.scope }, timezone: metric.view?.timezone ?? report.definition.timezone,
       from: definition?.time_basis === 'current' ? undefined : metric.view?.from ?? report.definition.from, to: definition?.time_basis === 'current' ? undefined : metric.view?.to ?? report.definition.to };
     insert({ id: dashboardId(), type: 'metric', binding_id: id, title: report.name, display: metric.display ?? 'card', precision: 2, accent: 'blue' }, { ...metric, id, view });
   }
-  function setScope(next: TelemetryScope) { if (editing) change({ ...draft, definition: { ...page, scope: next } }); else { setViewScope(next); setInspection(null); } }
+  function setScope(next: MetricsScope) { if (editing) change({ ...draft, definition: { ...page, scope: next } }); else { setViewScope(next); setInspection(null); } }
   function setWindow(next: typeof windowSettings) { if (editing) change({ ...draft, definition: { ...page, from: next.from, to: next.to, range: next.range, timezone: next.timezone } }); else { setViewWindow(next); setInspection(null); } }
   async function exportPage() {
     if (!active) return;
     try {
-      const bundle = await telemetryClient.exportTelemetry({ scope: active.scope ?? {}, dashboard_ids: [active.id] });
+      const bundle = await metricsClient.exportMetrics({ scope: active.scope ?? {}, dashboard_ids: [active.id] });
       const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
       const link = document.createElement('a'); link.href = url; link.download = `${draft.name.replace(/[^a-zA-Z0-9_-]/g, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (cause) { setError(telemetryErrorMessage(cause)); }
+    } catch (cause) { setError(metricsErrorMessage(cause)); }
   }
   // Everything a block may draw from, checked against the dashboard's own scope (the saved
   // resource's scope plus the page filters) so incompatible metrics are explained up front.
-  const pageScope: TelemetryScope = { ...(active?.scope ?? {}), ...(page.scope ?? {}) };
+  const pageScope: MetricsScope = { ...(active?.scope ?? {}), ...(page.scope ?? {}) };
   const pageScopeSummary = (['project_id', 'workflow_id', 'workflow_type', 'task_type'] as const)
-    .flatMap(key => pageScope[key] != null ? [telemetryScopeValueLabel(key, pageScope[key]!, catalog)] : []).join(', ') || 'all projects';
-  const describeConflict = (scope: TelemetryScope | undefined) => {
-    const conflict = telemetryScopeConflict(scope, pageScope);
-    return conflict ? telemetryScopeConflictMessage(conflict, catalog) : null;
+    .flatMap(key => pageScope[key] != null ? [metricsScopeValueLabel(key, pageScope[key]!, catalog)] : []).join(', ') || 'all projects';
+  const describeConflict = (scope: MetricsScope | undefined) => {
+    const conflict = metricsScopeConflict(scope, pageScope);
+    return conflict ? metricsScopeConflictMessage(conflict, catalog) : null;
   };
   const matches = (text: string) => text.toLowerCase().includes(search.toLowerCase());
   const sources = [

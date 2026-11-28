@@ -1792,7 +1792,7 @@ export default function AgentDetailPage() {
                   <div key={group} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{group}</div>
-                      {group === 'Telemetry' && (
+                      {group === 'Metrics' && (
                         <div className="flex items-center gap-3">
                           <span className="text-xs text-slate-500">{capabilities.filter(capability => capability.enabled).length} of {capabilities.length} enabled</span>
                           <Button
@@ -1802,11 +1802,11 @@ export default function AgentDetailPage() {
                             onClick={() => {
                               const enabled = !capabilities.every(capability => capability.enabled);
                               setMcpPermissionDraft(current => current.map(capability => (
-                                capability.group === 'Telemetry' ? { ...capability, enabled } : capability
+                                capability.group === 'Metrics' ? { ...capability, enabled } : capability
                               )));
                             }}
                           >
-                            {capabilities.every(capability => capability.enabled) ? 'Disable all telemetry' : 'Enable all telemetry'}
+                            {capabilities.every(capability => capability.enabled) ? 'Disable all metrics' : 'Enable all metrics'}
                           </Button>
                         </div>
                       )}

@@ -393,7 +393,7 @@ Defer to the UI:
 - manual assignment-rule inspection and editing
 - agent prompt/job-instruction refinement
 - provider rotation and disconnect flows after first setup
-- telemetry, run history, and audit review
+- metrics, run history, and audit review
 
 Defer to follow-up features after the starter experience is stable:
 

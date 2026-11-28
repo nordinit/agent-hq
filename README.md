@@ -85,7 +85,7 @@ The same workflow model can also be used for:
 | **MCP server** | Agents and MCP clients call back into Agent HQ to start runs, check in, record evidence, post notes, and submit outcomes. |
 | **Worktree-backed execution** | For code workflows, Agent HQ creates an isolated git worktree or clone per task. |
 | **Teams** | Group agents with a shared goal, shared tool and MCP grants, and a routing template for the workflows the team owns. |
-| **Configurable telemetry** | Define your own metrics, reports, and dashboard pages, and drill into the records behind every number. |
+| **Configurable metrics** | Define your own metrics, reports, and dashboard pages, and drill into the records behind every number. |
 | **Project export/import** | Export a project's workflows, agents, routing, and model routing as a JSON manifest and import it elsewhere with a preview. |
 | **Open-source self-hosting** | Run Agent HQ locally or with Docker Compose under the MIT License. |
 
@@ -381,7 +381,7 @@ Agent HQ includes an operator UI for configuring and monitoring agent workflows.
 | **Workflow Definitions** | Configure workflow types: allowed task types, status labels, task fields, relationship types, and run outcomes, with a per-type Metrics tab. Gates and routing live on Task Routing. |
 | **Task Routing** | Edit assignment rules, automatic transitions, gate requirements, workflow events, and the agent contract; view the routing graph and trace tasks. |
 | **Model Routing** | Pick model, thinking level, fast mode, turn limit, and budget by scope and story points. |
-| **Telemetry** | Build metrics, analyze them by agent and over time, save reports, manage scoped meanings and profiles, check coverage, and import/export definitions. |
+| **Metrics** | Build metrics, analyze them by agent and over time, save reports, manage scoped meanings and profiles, check coverage, and import/export definitions. |
 | **Capabilities** | Manage skills, tools, and MCP servers. |
 | **Workspaces** | Browse and edit agent workspace files. |
 | **Chat** | Send messages to agents or into a running task, attach files, and read transcripts with linked task context. |
@@ -394,7 +394,7 @@ Agent HQ includes an operator UI for configuring and monitoring agent workflows.
 ```mermaid
 flowchart LR
     Human["Operator / PM"]
-    UI["Agent HQ UI<br/>Tasks · Agents · Routing · Telemetry"]
+    UI["Agent HQ UI<br/>Tasks · Agents · Routing · Metrics"]
     API["Agent HQ API<br/>REST · lifecycle · MCP · transcripts"]
     DB[("PostgreSQL 17<br/>Agent HQ system of record")]
     Reconciler["Reconciler<br/>eligible work"]
@@ -429,7 +429,7 @@ Agent HQ has four main layers:
 
 | Layer | Responsibility |
 |---|---|
-| **UI** | Operator surface for configuring workflows, agents, tasks, routing, and telemetry. |
+| **UI** | Operator surface for configuring workflows, agents, tasks, routing, and metrics. |
 | **API** | System of record for task state, lifecycle transitions, transcripts, MCP endpoints, and runtime integration. |
 | **Reconciler / Dispatcher / Watchdog** | Finds eligible tasks, resolves routes, launches runs, and recovers stale or orphaned runs. |
 | **Agent runtimes** | Execute the actual task using OpenClaw, Claude Code, Codex, Hermes, or a webhook agent. |
@@ -539,7 +539,7 @@ This lets you define what each agent is allowed to use while keeping workflow or
 
 ### Agent HQ MCP server
 
-Agent HQ's own MCP server exposes more than 200 tools for projects, workflows, tasks, lifecycle, routing, agents, teams, and telemetry. Each caller authenticates with an agent's MCP API key and sees only the tools its permissions allow.
+Agent HQ's own MCP server exposes more than 200 tools for projects, workflows, tasks, lifecycle, routing, agents, teams, and metrics. Each caller authenticates with an agent's MCP API key and sees only the tools its permissions allow.
 
 - **stdio:** `node api/dist/mcp/server.js` (built from `api/src/mcp/server.ts`) with `AGENT_HQ_MCP_API_KEY` set, for local clients.
 - **Streamable HTTP:** `/mcp` on the API port, on by default, key required. OAuth for remote connectors is enabled when `AGENT_HQ_PUBLIC_URL` is set.
@@ -549,16 +549,16 @@ See [`docs/agent-hq-mcp.md`](docs/agent-hq-mcp.md).
 
 ---
 
-## Telemetry
+## Metrics
 
-Telemetry is configurable rather than a fixed set of reports. You define metrics over tasks, workflow activity, projects, agents, and runs, using your own statuses, outcomes, and custom fields. Every number can be expanded into the records that contributed to it.
+Metrics is configurable rather than a fixed set of reports. You define metrics over tasks, workflow activity, projects, agents, and runs, using your own statuses, outcomes, and custom fields. Every number can be expanded into the records that contributed to it.
 
 - **Metrics** are versioned definitions; saved views and reports pin a metric revision.
 - **Analyze** breaks a metric down by agent and over time.
 - **Dashboards** are configurable pages of metrics, saved views, comparison tables, and operational blocks.
 - **Import/export** moves metric, report, profile, and dashboard definitions between installs.
 
-The same features are available through the REST API (`/api/v1/telemetry/v2`) and MCP tools. See [`docs/telemetry-analysis-and-dashboards.md`](docs/telemetry-analysis-and-dashboards.md) and [`docs/dashboard-pages.md`](docs/dashboard-pages.md).
+The same features are available through the REST API (`/api/v1/metrics`) and MCP tools. See [`docs/metrics-analysis-and-dashboards.md`](docs/metrics-analysis-and-dashboards.md) and [`docs/dashboard-pages.md`](docs/dashboard-pages.md).
 
 ---
 

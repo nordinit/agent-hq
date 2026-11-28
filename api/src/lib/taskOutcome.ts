@@ -19,7 +19,7 @@ import { assertTaskStatusDefinedForWorkflow, WorkflowAllowedValuesError } from '
 import { nowTimestamp } from './timestamps';
 import { type Db } from "../db/adapter/types";
 import { randomUUID } from 'crypto';
-import { withTelemetryCausation } from '../domains/telemetry/capture';
+import { withMetricsCausation } from '../domains/metrics/capture';
 import { tableExists as sharedTableExists, columnExists as sharedColumnExists, tableColumns as sharedTableColumns, indexExists as sharedIndexExists } from "../db/introspection";
 
 export interface ApplyTaskOutcomeInput {
@@ -501,10 +501,10 @@ export async function applyTaskOutcome(db: Db, input: ApplyTaskOutcomeInput): Pr
 
   // Accepted semantic evidence, its transition and run bookkeeping share a
   // transaction/cause. Gate refusals above retain their existing audit behavior.
-  const telemetryInstanceId=input.instanceId??reloadedExisting.active_instance_id;
-  const telemetryOutcomeAgent=telemetryInstanceId==null?undefined:await db.value<number>(
-    'SELECT agent_id FROM job_instances WHERE id=? AND task_id=?',telemetryInstanceId,input.taskId);
-  return withTelemetryCausation(db, `outcome:${input.taskId}:${randomUUID()}`, async (db) => {
+  const metricsInstanceId=input.instanceId??reloadedExisting.active_instance_id;
+  const metricsOutcomeAgent=metricsInstanceId==null?undefined:await db.value<number>(
+    'SELECT agent_id FROM job_instances WHERE id=? AND task_id=?',metricsInstanceId,input.taskId);
+  return withMetricsCausation(db, `outcome:${input.taskId}:${randomUUID()}`, async (db) => {
     // With Keep same agent on, the board shows the agent the next status will wait for.
     const nextAssignedAgentId = (await resolveRequiredStatusOwner(db, input.taskId, nextStatus))?.agent_id ?? routedAssignedAgentId;
     // Store failure or blocker detail on the task when failing.
@@ -661,5 +661,5 @@ export async function applyTaskOutcome(db: Db, input: ApplyTaskOutcomeInput): Pr
       outcome: effectiveOutcome,
       instanceClosed,
     };
-  }, {outcomeAgentId:telemetryOutcomeAgent});
+  }, {outcomeAgentId:metricsOutcomeAgent});
 }

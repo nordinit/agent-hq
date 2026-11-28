@@ -90,7 +90,7 @@ function serializeArgs(schema: Record<string, ZodTypeAny>): McpCatalogArg[] {
       name,
       required: required.has(name),
       description,
-      // Recursive telemetry expressions reference $defs on the document root.
+      // Recursive metric expressions reference $defs on the document root.
       // Each catalog argument is its own document, so retain a standalone schema
       // rather than detaching properties and leaving dangling references.
       schema: jsonSchema.$defs ? toJSONSchema(value) : propertySchema,
@@ -158,7 +158,7 @@ export function getMcpCatalog() {
       'tools',
       'mcp_servers',
       'advanced',
-      'telemetry',
+      'metrics',
       'execution',
     ],
     enums: {

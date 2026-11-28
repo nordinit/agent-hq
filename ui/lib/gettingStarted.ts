@@ -135,7 +135,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
     id: 'advanced',
     label: 'Part 2',
     title: 'Advanced',
-    summary: 'Workflow definitions, automation and gates, model routing, capabilities, teams, telemetry, and tenants.',
+    summary: 'Workflow definitions, automation and gates, model routing, capabilities, teams, metrics, and tenants.',
     steps: [
       {
         id: 'workflow-definitions',
@@ -186,11 +186,11 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         description: 'Recurring Tasks create normal tasks on a schedule inside a fixed workflow. They do not launch agents directly; the generated tasks still follow your workflow and assignment rules.',
       },
       {
-        id: 'telemetry',
-        route: '/telemetry',
-        pageLabel: 'Telemetry',
-        selectors: [target('telemetry-tabs')],
-        title: 'Telemetry measures how work is going',
+        id: 'metrics',
+        route: '/metrics',
+        pageLabel: 'Metrics',
+        selectors: [target('metrics-tabs')],
+        title: 'Metrics show how work is going',
         description: 'Explorer answers ad hoc questions about tasks and runs, and Analyze digs into one metric. Save definitions you reuse in the Metric library and Reports. Coverage shows which history has recorded evidence; missing history is excluded or reported as unknown.',
       },
       {
@@ -199,7 +199,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'Dashboard',
         selectors: [target('dashboard-toolbar')],
         title: 'Build your own dashboards',
-        description: 'Use Edit layout to add sections and blocks, including saved metrics and reports from Telemetry. New dashboard starts from a blank page or the Operational overview template.',
+        description: 'Use Edit layout to add sections and blocks, including saved metrics and reports from Metrics. New dashboard starts from a blank page or the Operational overview template.',
       },
       {
         id: 'settings',
@@ -215,7 +215,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'MCP',
         selectors: [target('settings-mcp-main')],
         title: 'Connect external clients',
-        description: 'The MCP tab documents the Agent HQ MCP server, so Claude, ChatGPT, and other clients can manage tasks, routing, and telemetry. A connected assistant can also recommend what to tune next: definitions, gates, model policy, and metrics. The API tab is an interactive console for the REST API when you integrate scripts or services.',
+        description: 'The MCP tab documents the Agent HQ MCP server, so Claude, ChatGPT, and other clients can manage tasks, routing, and metrics. A connected assistant can also recommend what to tune next: definitions, gates, model policy, and metrics. The API tab is an interactive console for the REST API when you integrate scripts or services.',
       },
       {
         id: 'tenants',

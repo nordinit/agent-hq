@@ -97,6 +97,10 @@ describe('separate project observation and executable authority',()=>{
   });
   it('does not confuse arbitrary GETs, caller labels or a cwd with observation authority',()=>{
     expect(isProjectRead('GET','/settings/gateway/config')).toBe(false);
+    expect(isProjectRead('GET','/metrics/catalog')).toBe(true);
+    expect(isProjectRead('GET','/metrics/metrics/metric-1')).toBe(true);
+    expect(isProjectRead('POST','/metrics/queries')).toBe(false);
+    expect(isProjectRead('GET','/telemetry/v2/catalog')).toBe(false);
     expect(sensitiveOperation('POST','/tools/1/test')?.requirements).toEqual(['tools.execute','host.execute']);
     expect(safeResponse({env:{x:'secret'},command:'shell',name:'safe'},'registry')).toEqual({name:'safe'});
   });

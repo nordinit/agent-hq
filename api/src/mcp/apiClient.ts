@@ -549,15 +549,15 @@ export class AgentHqApiClient {
     return data as T;
   }
 
-  /** Telemetry tools use the exact REST contract consumed by the reporting UI. */
-  telemetryGet(path: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  /** Metrics tools use the exact REST contract consumed by the reporting UI. */
+  metricsGet(path: string, params: Record<string, unknown> = {}): Promise<unknown> {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null) query.set(key, String(value));
-    return this.request('GET', `/api/v1/telemetry/v2${path}${query.size ? `?${query}` : ''}`);
+    return this.request('GET', `/api/v1/metrics${path}${query.size ? `?${query}` : ''}`);
   }
 
-  telemetryWrite(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
-    return this.request(method, `/api/v1/telemetry/v2${path}`, body);
+  metricsWrite(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
+    return this.request(method, `/api/v1/metrics${path}`, body);
   }
 
   private async requestMultipart<T>(

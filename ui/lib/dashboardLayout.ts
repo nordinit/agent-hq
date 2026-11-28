@@ -1,5 +1,5 @@
 import type { DashboardBlock, DashboardColumn, DashboardDocument, DashboardDraft, DashboardOperation, DashboardRange, DashboardSection, DashboardTaskDetail } from './dashboardTypes.ts';
-import type { Scalar, TelemetryResult, TelemetryScope } from './telemetryTypes.ts';
+import type { Scalar, MetricsResult, MetricsScope } from './metricsTypes.ts';
 import { createClientId } from './clientId.ts';
 
 export const dashboardId = createClientId;
@@ -18,7 +18,7 @@ export function resolveDashboardRange(range: DashboardRange, now = Date.now()): 
   return { from: new Date(now - rangeMs[range]).toISOString(), to: new Date(now).toISOString() };
 }
 /** The tasks a task-list block asks for: its own filters, narrowed to the page's project, workflow and task type. */
-export function taskListRequest(block: Extract<DashboardBlock, { type: 'task_list' }>, scope: TelemetryScope) {
+export function taskListRequest(block: Extract<DashboardBlock, { type: 'task_list' }>, scope: MetricsScope) {
   return { projectId: scope.project_id, workflowId: block.workflow_id ?? scope.workflow_id, statuses: block.statuses,
     taskTypes: block.task_types?.length ? block.task_types : scope.task_type ? [scope.task_type] : undefined, limit: block.limit ?? 10 };
 }
@@ -101,9 +101,9 @@ export function formatDashboardValue(value: Scalar | undefined, unit?: string, p
   return `${match[1] && digits !== BigInt(0) ? '-' : ''}${whole}${tail ? `.${tail}` : ''}${unit === 'percent' ? '%' : ''}`;
 }
 /** Compare exact group keys only when dimensions, scope and time semantics agree. */
-export function dashboardComparisonIssue(results: TelemetryResult[]): string | null {
+export function dashboardComparisonIssue(results: MetricsResult[]): string | null {
   if (!results.length) return null;
-  const signature = (result: TelemetryResult) => JSON.stringify({ grain: result.definition?.grain, time: result.definition?.time_basis, group: result.definition?.group_by, bucket: result.definition?.bucket, attribution: result.definition?.attribution, scope: result.scope });
+  const signature = (result: MetricsResult) => JSON.stringify({ grain: result.definition?.grain, time: result.definition?.time_basis, group: result.definition?.group_by, bucket: result.definition?.bucket, attribution: result.definition?.attribution, scope: result.scope });
   if (results.some(result => !result.definition?.group_by?.length && !result.definition?.bucket)) return 'Choose metrics with a saved breakdown to compare groups.';
   if (results.some(result => signature(result) !== signature(results[0]))) return 'These metrics use different groups, scopes, or time bases. Inspect them separately.';
   return null;

@@ -51,7 +51,7 @@ declare global {
       mcpIdentity?: McpApiIdentity;
       projectTaskLifecycle?: ProjectTaskLifecycleAuthorization;
       /** Assigned project selected by MCP capability authorization, never caller JSON. */
-      telemetryProjectId?: number;
+      metricsProjectId?: number;
       projectObservationAll?: boolean;
     }
   }
@@ -1578,8 +1578,8 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     return false;
   };
 
-  if (requestPath === '/telemetry/v2' || requestPath.startsWith('/telemetry/v2/')) {
-    const path = requestPath.slice('/telemetry/v2'.length);
+  if (requestPath === '/metrics' || requestPath.startsWith('/metrics/')) {
+    const path = requestPath.slice('/metrics'.length);
     let requiredCapability: AgentMcpCapabilityKey;
     if (method === 'POST' && path === '/bindings/preview') requiredCapability = 'telemetry.read';
     else if (method === 'GET' && /^\/(?:catalog(?:\/routing)?|metrics(?:\/[^/]+)?|profiles(?:\/[^/]+)?|dashboards(?:\/[^/]+)?|reports(?:\/[^/]+(?:\/snapshots)?)?|bindings|queries\/[^/]+(?:\/contributors)?|snapshots|coverage|backfills|settings)$/.test(path)) requiredCapability = 'telemetry.read';
@@ -1589,17 +1589,17 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     else if ((method === 'POST' && /^\/reports(?:\/[^/]+\/(revisions|snapshots))?$/.test(path)) || (method === 'DELETE' && /^\/reports\/[^/]+$/.test(path))) requiredCapability = 'telemetry.manage_reports';
     else if (method === 'POST' && path === '/export') requiredCapability = 'telemetry.export';
     else if (method === 'POST' && path === '/import') {
-      if (!await requireCapability('telemetry.manage_reports', 'Importing a telemetry package requires permission to manage project reports.')) return;
+      if (!await requireCapability('telemetry.manage_reports', 'Importing a metrics package requires permission to manage project reports.')) return;
       requiredCapability = 'telemetry.manage_metrics';
     } else requiredCapability = 'admin.full_access';
-    // Unrecognized telemetry routes and operational backfill/retention writes are not
+    // Unrecognized metrics routes and operational backfill/retention writes are not
     // covered by ordinary read/query grants. Full-access keys were handled above.
-    if (!await requireCapability(requiredCapability, `Telemetry action requires ${requiredCapability}.`)) return;
-    if (canonicalAgentProjectId == null) return deny({ reason: 'Telemetry capabilities require an assigned project.', requiredCapability });
+    if (!await requireCapability(requiredCapability, `Metrics action requires ${requiredCapability}.`)) return;
+    if (canonicalAgentProjectId == null) return deny({ reason: 'Metrics capabilities require an assigned project.', requiredCapability });
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, any> : {};
     const selectors = [req.query.project_id, body.project_id, body.scope?.project_id, body.definition?.scope?.project_id];
-    if (selectors.some(selector => selector !== undefined && parsePositiveInt(selector) !== canonicalAgentProjectId)) return deny({ reason: 'Telemetry scope cannot exceed the assigned project.', requiredCapability });
-    req.telemetryProjectId = canonicalAgentProjectId;
+    if (selectors.some(selector => selector !== undefined && parsePositiveInt(selector) !== canonicalAgentProjectId)) return deny({ reason: 'Metrics scope cannot exceed the assigned project.', requiredCapability });
+    req.metricsProjectId = canonicalAgentProjectId;
     return proceed();
   }
 

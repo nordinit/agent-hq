@@ -154,8 +154,8 @@ function requestMethods(node,seen=new Set(),sources=new Set()) {
  function visit(n){
   if(ts.isCallExpression(n)&&ts.isPropertyAccessExpression(n.expression)) {
    const property=n.expression.name.text;
-   if(['request','requestMultipart','apiRequest','telemetryMutate','telemetryWrite'].includes(property)&&ts.isStringLiteral(n.arguments[0])&&verbs.has(n.arguments[0].text.toLowerCase()))result.add(n.arguments[0].text.toUpperCase());
-   if(['requestArrayBuffer','telemetryGet'].includes(property))result.add('GET');
+   if(['request','requestMultipart','apiRequest','metricsMutate','metricsWrite'].includes(property)&&ts.isStringLiteral(n.arguments[0])&&verbs.has(n.arguments[0].text.toLowerCase()))result.add(n.arguments[0].text.toUpperCase());
+   if(['requestArrayBuffer','metricsGet'].includes(property))result.add('GET');
    if(clientMethods.has(property)&&!seen.has(property)){const next=new Set(seen);next.add(property);sources.add(clientMethods.get(property).getText(clientSource));for(const m of requestMethods(clientMethods.get(property),next,sources))result.add(m);}
   }
   ts.forEachChild(n,visit);
@@ -196,7 +196,7 @@ for (const route of routes) {
   route.mcp_tools = catalog.tools.filter(t => (t.rest_paths || []).some(p => normalize(p) === normalize(route.path))).map(t=>t.canonical_name);
   route.api_group = route.path.startsWith('/api/v1/') ? route.path.slice(8).split('/')[0] : '<outside-api-v1>';
 }
-const tools = catalog.tools.map(t=>({ ...t, ...(toolSources.get(t.canonical_name) || { source: 'api/src/mcp/domains/telemetry.ts', generated_registration: true }),
+const tools = catalog.tools.map(t=>({ ...t, ...(toolSources.get(t.canonical_name) || { source: 'api/src/mcp/domains/metrics.ts', generated_registration: true }),
   candidate_rest_operations: routes.filter(r=>(t.rest_paths||[]).some(p=>normalize(p)===normalize(r.path))).map(r=>r.method+' '+r.path),
   source_client_methods:toolMethods.get(t.canonical_name)??[],mapping_note:'HTTP verbs are traced through the domain handler and API client. Declared backing paths are checked against mounted routes; source contracts are pinned for drift review.' }));
 const histogram = (items, get) => Object.fromEntries([...items.reduce((m,x)=>m.set(get(x),(m.get(get(x))||0)+1),new Map())].sort((a,b)=>a[0].localeCompare(b[0])));

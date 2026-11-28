@@ -5,19 +5,19 @@ import { Activity, Bot, Search, Users, Target, CheckCircle2, Coins, FileText, La
 import ReactMarkdown from 'react-markdown';
 import { timeAgo } from '@/lib/date';
 import { dashboardComparisonIssue, formatDashboardValue, operationLabels, taskListDetail } from '@/lib/dashboardLayout';
-import { sortedTelemetryGroups, telemetryGroupLabel } from '@/lib/telemetryViews';
-import { telemetryExactValue } from '@/lib/telemetryPresentation';
+import { sortedMetricsGroups, metricsGroupLabel } from '@/lib/metricsViews';
+import { metricsExactValue } from '@/lib/metricsPresentation';
 import type { DashboardBlock, DashboardDocument, DashboardIcon } from '@/lib/dashboardTypes';
-import type { Scalar, TelemetryCatalog, TelemetryResult } from '@/lib/telemetryTypes';
-import TelemetryVisualization from '../telemetry/TelemetryVisualization';
-import { TelemetryResultCard } from '../telemetry/TelemetryResults';
+import type { Scalar, MetricsCatalog, MetricsResult } from '@/lib/metricsTypes';
+import MetricsVisualization from '../metrics/MetricsVisualization';
+import { MetricsResultCard } from '../metrics/MetricsResults';
 import type { DashboardMetricState, DashboardOperations } from './useDashboardData';
 import styles from './dashboard.module.css';
 
 export const dashboardIcons = { activity: Activity, bot: Bot, search: Search, users: Users, target: Target, check: CheckCircle2, coins: Coins, file: FileText, layers: Layers, clock: Clock };
 export interface DashboardInspection { bindingId?: string; group?: Scalar[]; operation?: string; title: string }
-interface Props { block: DashboardBlock; page: DashboardDocument; data: Record<string, DashboardMetricState>; operations: DashboardOperations; catalog: TelemetryCatalog | null; inspect: (value: DashboardInspection) => void }
-function Quality({ result }: { result: TelemetryResult }) {
+interface Props { block: DashboardBlock; page: DashboardDocument; data: Record<string, DashboardMetricState>; operations: DashboardOperations; catalog: MetricsCatalog | null; inspect: (value: DashboardInspection) => void }
+function Quality({ result }: { result: MetricsResult }) {
   const concerns = [result.quality !== 'complete' ? `Data ${result.quality}` : '', result.attribution_coverage?.unknown ? `${result.attribution_coverage.unknown} unknown agent` : '', ...(result.warnings ?? [])].filter(Boolean);
   return concerns.length ? <span className={styles.warning} role="status">{concerns.join(' · ')}</span> : null;
 }
@@ -42,7 +42,7 @@ function MetricBlock({ block, page, data, catalog, inspect }: Props & { block: E
   const open = (group?: Scalar[]) => inspect({ bindingId: binding.id, title, group });
   const quality = <>{state.busy ? <span className={styles.muted} role="status">Refreshing…</span> : state.error ? <span className={styles.warning} role="alert">Refresh failed; showing previous result. {state.error}</span> : null}<Quality result={result}/></>;
   if (!block.display || block.display === 'card') return <DashboardStat title={title} value={formatDashboardValue(result.value, result.unit, precision)} caption={caption} icon={block.icon} accent={block.accent} plain={block.surface === 'plain'} onClick={() => open()} warning={quality}/>;
-  return <div className={surface}><div className={styles.sectionHeader}><h3 className={styles.blockTitle}>{title}</h3><button className={styles.button} type="button" onClick={() => open()}>Details <ArrowUpRight/></button></div><TelemetryVisualization result={result} catalog={catalog} display={block.display} sort={binding.view?.sort} onSelectGroup={open}/>{quality}</div>;
+  return <div className={surface}><div className={styles.sectionHeader}><h3 className={styles.blockTitle}>{title}</h3><button className={styles.button} type="button" onClick={() => open()}>Details <ArrowUpRight/></button></div><MetricsVisualization result={result} catalog={catalog} display={block.display} sort={binding.view?.sort} onSelectGroup={open}/>{quality}</div>;
 }
 function ComparisonBlock({ block, page, data, catalog, inspect }: Props & { block: Extract<DashboardBlock, { type: 'comparison' }> }) {
   const [all, setAll] = useState(false);
@@ -58,12 +58,12 @@ function ComparisonBlock({ block, page, data, catalog, inspect }: Props & { bloc
   const groupMaps = results.map(result => new Map(result.groups.map(group => [JSON.stringify(group.key), group])));
   const sortIndex = Math.max(0, block.binding_ids.indexOf(block.sort_by ?? block.binding_ids[0]));
   const sortRows = [...groups.entries()].map(([key, group]) => groupMaps[sortIndex]?.get(key) ?? { key: group, value: null, sample_count: 0 });
-  const rows = sortedTelemetryGroups(sortRows, block.sort ?? 'label', group => telemetryGroupLabel(group.key, results[0]?.definition, catalog)).map(group => [JSON.stringify(group.key), group.key] as const);
+  const rows = sortedMetricsGroups(sortRows, block.sort ?? 'label', group => metricsGroupLabel(group.key, results[0]?.definition, catalog)).map(group => [JSON.stringify(group.key), group.key] as const);
   const visible = all ? rows : rows.slice(0, block.rows ?? 9);
   return <div className={`${styles.panel} ${block.surface === 'plain' ? styles.plain : ''}`}><h3 className={styles.blockTitle}>{block.title || 'Metric comparison'}</h3>
     {busy ? <p className={styles.loading}>Loading comparison…</p> : issue ? <p role="status" className={styles.warning}>{issue}</p> : !rows.length ? <p className={styles.muted}>No groups match this scope.</p> : <>
-      <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th scope="col">Group</th>{bindings.map(binding => <th scope="col" key={binding!.id}>{metricTitle(binding!.id)}</th>)}</tr></thead><tbody>{visible.map(([key, group]) => <tr key={key}><td>{telemetryGroupLabel(group, results[0]?.definition, catalog)}</td>{bindings.map((binding, i) => {
-        const row = groupMaps[i]?.get(key); return <td key={binding!.id}>{row ? <button type="button" className={styles.cellButton} aria-label={`Inspect ${binding!.title ?? 'metric'} for ${telemetryGroupLabel(group, results[i]?.definition, catalog)}`} onClick={() => inspect({ bindingId: binding!.id, title: binding!.title || 'Metric details', group })}>{formatDashboardValue(row.value, results[i]?.unit)}{row.denominator != null && <span className={styles.statCaption}>{formatDashboardValue(row.numerator)} / {formatDashboardValue(row.denominator)}</span>}</button> : '—'}</td>;
+      <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th scope="col">Group</th>{bindings.map(binding => <th scope="col" key={binding!.id}>{metricTitle(binding!.id)}</th>)}</tr></thead><tbody>{visible.map(([key, group]) => <tr key={key}><td>{metricsGroupLabel(group, results[0]?.definition, catalog)}</td>{bindings.map((binding, i) => {
+        const row = groupMaps[i]?.get(key); return <td key={binding!.id}>{row ? <button type="button" className={styles.cellButton} aria-label={`Inspect ${binding!.title ?? 'metric'} for ${metricsGroupLabel(group, results[i]?.definition, catalog)}`} onClick={() => inspect({ bindingId: binding!.id, title: binding!.title || 'Metric details', group })}>{formatDashboardValue(row.value, results[i]?.unit)}{row.denominator != null && <span className={styles.statCaption}>{formatDashboardValue(row.numerator)} / {formatDashboardValue(row.denominator)}</span>}</button> : '—'}</td>;
       })}</tr>)}</tbody></table></div><div className={styles.tableCaption}><span>{rows.length} groups · metric-specific populations apply</span>{rows.length > (block.rows ?? 9) && <button className={styles.cellButton} type="button" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}</div>
     </>}{results.map((result, i) => <Quality key={`${result.query_id}:${i}`} result={result}/>)}</div>;
 }
@@ -108,7 +108,7 @@ export function DashboardBlockContent(props: Props) {
   if (block.type === 'link') return <a className={`${styles.panel} ${styles.link}`} href={block.url} rel="noopener noreferrer">{block.title || block.url} ↗</a>;
   return <div className={`${styles.panel} ${block.surface === 'plain' ? styles.plain : ''} ${block.type === 'callout' ? styles.callout : ''}`}>{block.title && <h3 className={styles.blockTitle}>{block.title}</h3>}<div className={styles.prose}><ReactMarkdown>{block.text || 'Add a note in block settings.'}</ReactMarkdown></div></div>;
 }
-export function DashboardDetails({ selected, data, page, catalog, close, resource, recover }: { selected: DashboardInspection | null; data: Record<string, DashboardMetricState>; page: DashboardDocument; catalog: TelemetryCatalog | null; close: () => void; resource?: { dashboardId: string }; recover: (bindingId: string, queryId: string, manual?: boolean) => Promise<boolean> }) {
+export function DashboardDetails({ selected, data, page, catalog, close, resource, recover }: { selected: DashboardInspection | null; data: Record<string, DashboardMetricState>; page: DashboardDocument; catalog: MetricsCatalog | null; close: () => void; resource?: { dashboardId: string }; recover: (bindingId: string, queryId: string, manual?: boolean) => Promise<boolean> }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (selected) ref.current?.showModal(); else ref.current?.close(); }, [selected]);
   const state = selected?.bindingId ? data[selected.bindingId] : undefined;
@@ -117,9 +117,9 @@ export function DashboardDetails({ selected, data, page, catalog, close, resourc
   const onRecover = useCallback((queryId: string, manual?: boolean) => bindingId ? recover(bindingId, queryId, manual) : Promise.resolve(false), [recover, bindingId]);
   return <dialog ref={ref} className={`${styles.dialog} ${styles.drawer}`} onClose={close} aria-labelledby="dashboard-detail-title"><div className={styles.drawerHeader}><h2 id="dashboard-detail-title">{selected?.title}</h2><button autoFocus type="button" className={styles.button} onClick={close} aria-label="Close details"><X/></button></div>
     {selected?.operation ? <><p className={styles.description}>Operational statistics use the existing project-scoped run and task records. Run totals cover runs created in the last 24 hours; completed tasks use their recorded completion time.</p><div className={styles.filters}><Link className={styles.button} href={['agents', 'templates'].includes(selected.operation) ? '/agents' : '/settings/logs'}>Open {['agents', 'templates'].includes(selected.operation) ? 'agents' : 'execution logs'} <ArrowUpRight/></Link></div></> : state?.result ? <>
-      <div className={styles.filters}><span>Exact value: {telemetryExactValue(state.result.value)}</span>{binding && resource && <Link className={styles.button} href={`/telemetry?tab=analyze&dashboard_id=${encodeURIComponent(resource.dashboardId)}&widget_id=${encodeURIComponent(binding.id)}${page.scope?.project_id ? `&project_id=${page.scope.project_id}` : ''}`}>Open in Analyze <ArrowUpRight/></Link>}</div>
+      <div className={styles.filters}><span>Exact value: {metricsExactValue(state.result.value)}</span>{binding && resource && <Link className={styles.button} href={`/metrics?tab=analyze&dashboard_id=${encodeURIComponent(resource.dashboardId)}&widget_id=${encodeURIComponent(binding.id)}${page.scope?.project_id ? `&project_id=${page.scope.project_id}` : ''}`}>Open in Analyze <ArrowUpRight/></Link>}</div>
       {state.busy ? <p role="status">Refreshing calculation and contributing records…</p> : state.error ? <div><p className={styles.error}>{state.error}</p><button type="button" className={styles.button} onClick={() => void onRecover(state.result!.query_id, true).catch(() => {})}>Refresh calculation</button></div> :
-        <TelemetryResultCard key={`${state.result.query_id}:${JSON.stringify(selected?.group)}`} result={{ ...state.result, title: selected?.title }} catalog={catalog} display="table" initialGroup={selected?.group} showRecords onRecover={onRecover}/>}
+        <MetricsResultCard key={`${state.result.query_id}:${JSON.stringify(selected?.group)}`} result={{ ...state.result, title: selected?.title }} catalog={catalog} display="table" initialGroup={selected?.group} showRecords onRecover={onRecover}/>}
     </> : <p className={styles.error}>{state?.error || 'This result is loading or no longer available. Refresh the dashboard to try again.'}</p>}
   </dialog>;
 }

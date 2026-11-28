@@ -28,7 +28,7 @@ function validateOpenApiDocument(document: ReturnType<typeof getOpenApiDocument>
   for (const [path, methods] of Object.entries(document.paths)) {
     expect(path.startsWith('/')).toBe(true);
     expect(path).not.toContain(':');
-    expect(path).not.toMatch(/^\/api\/v1\/(instances|dispatch|browser|logs|telemetry|artifacts|settings|github-identities|mcp-servers)(\/|$)/);
+    expect(path).not.toMatch(/^\/api\/v1\/(instances|dispatch|browser|logs|metrics|artifacts|settings|github-identities|mcp-servers)(\/|$)/);
 
     for (const [method, operation] of Object.entries(methods)) {
       expect(['get', 'post', 'put', 'delete', 'patch']).toContain(method);

@@ -52,7 +52,7 @@ Current feature homes include:
 - `ui/features/settings/*`
 - `ui/features/observability/*`
 - `ui/features/dashboard/*`
-- `ui/features/telemetry/*`
+- `ui/features/metrics/*`
 
 This is the default home for product UI behavior.
 
@@ -136,7 +136,7 @@ Examples of owner paths that should be imported directly:
 - it is a thin shell over a feature page
 
 ### Put code in `ui/features/*` when
-- it owns task, chat, routing, settings, telemetry, or other domain behavior
+- it owns task, chat, routing, settings, metrics, or other domain behavior
 - it coordinates API calls, local state, and UI for one feature
 - it is page-sized or section-sized and clearly belongs to one domain
 
@@ -162,7 +162,7 @@ Examples of owner paths that should be imported directly:
 - If a temporary compatibility export is needed for reviewability, document it and remove it as soon as downstream imports are updated.
 
 ## Current cleanup status
-The initial feature moves are complete for several high-weight surfaces, including tasks, chat, routing, settings, dashboard, observability, and telemetry page modules.
+The initial feature moves are complete for several high-weight surfaces, including tasks, chat, routing, settings, dashboard, observability, and metrics page modules.
 
 Residual cleanup after the large moves should follow these rules:
 - delete duplicate or abandoned components once the feature-owned version is the only in-repo consumer

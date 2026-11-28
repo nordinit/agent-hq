@@ -32,7 +32,7 @@ It provides:
 │                                                            │
 │  Dashboard | Agents | Teams | Tasks | Projects | Workflows │
 │  Workflow Definitions | Task Routing | Model Routing       │
-│  Telemetry | Capabilities | Workspaces | Chat | Settings   │
+│  Metrics | Capabilities | Workspaces | Chat | Settings   │
 └─────────────────────────┬──────────────────────────────────┘
                           │ HTTP (server-side proxy, operator token)
                           ▼
@@ -50,7 +50,7 @@ It provides:
 │  - contract generation (workflow + transport)              │
 │  - release evidence + integrity                            │
 │  - runtime end-event ingestion for transcript truth        │
-│  - telemetry capture and queries                           │
+│  - metrics capture and queries                             │
 └───────────────┬───────────────────────┬────────────────────┘
                 │                       │
                 ▼                       ▼
@@ -88,9 +88,9 @@ check passes:
 | Watchdog | 60s | Startup, authenticated Agent HQ call freshness, and execution-timeout detection; stops and records stale runs |
 | Worktree prune | 30 min | Removes orphaned task worktrees |
 | Workflow check | 5 min | Completes workflows that reached their time or run limit |
-| Telemetry workers | continuous | Project captured observations; run queued telemetry queries |
+| Metrics workers | continuous | Project captured observations; run queued metric queries |
 
-`AGENT_HQ_DISABLE_AUTOMATION=1` turns off the reconciler and watchdog (telemetry capture keeps
+`AGENT_HQ_DISABLE_AUTOMATION=1` turns off the reconciler and watchdog (metrics capture keeps
 running). Task mutations also trigger an immediate dispatch pass for the affected project.
 
 ---
@@ -174,8 +174,8 @@ Requirement rows can be blocking (`block`) or warning-only (`warn`). `required` 
 
 The starter Development workflow gates `completed_for_review` on `review_branch` and `review_commit`, and `qa_pass` on status `review` plus a `qa_verified_commit` that matches `review_commit`.
 
-### 5.6 Telemetry
-Configurable telemetry (`/api/v1/telemetry/v2`): database triggers capture observations from canonical tables into an outbox inside the writer's transaction; versioned metric, profile, report, and dashboard definitions are evaluated against them, and every result keeps its contributing records. See [telemetry-capture-inventory.md](telemetry-capture-inventory.md), [telemetry-analysis-and-dashboards.md](telemetry-analysis-and-dashboards.md), and [dashboard-pages.md](dashboard-pages.md).
+### 5.6 Metrics
+Configurable metrics (`/api/v1/metrics`): database triggers capture observations from canonical tables into an outbox inside the writer's transaction; versioned metric, profile, report, and dashboard definitions are evaluated against them, and every result keeps its contributing records. See [metrics-capture-inventory.md](metrics-capture-inventory.md), [metrics-analysis-and-dashboards.md](metrics-analysis-and-dashboards.md), and [dashboard-pages.md](dashboard-pages.md).
 
 ### 5.7 Authentication
 Every `/api/v1` request carries the operator token or an agent MCP key; `/mcp` authenticates its own key or OAuth grant. See [SELF_HOSTING.md#authentication](SELF_HOSTING.md#authentication).
@@ -211,7 +211,7 @@ All routes are under `api/src/routes/`.
 | `skills.ts` | `/api/v1/skills` | Skill directory management |
 | `tasks.ts` | `/api/v1/tasks` | Task CRUD + outcome + evidence + integrity + notes + relationships + attachments |
 | `teams.ts` | `/api/v1/teams` | Teams, members, shared grants, routing templates |
-| `telemetry-v2.ts` | `/api/v1/telemetry/v2` | Configurable telemetry: catalog, metrics, profiles, reports, dashboard pages, queries, export/import |
+| `metrics.ts` | `/api/v1/metrics` | Configurable metrics: catalog, metrics, profiles, reports, dashboard pages, queries, export/import |
 | `tenants.ts` | `/api/v1/tenants` | Tenants and the active tenant |
 | `tools.ts` | `/api/v1/tools` | Tool registry CRUD + agent assignments |
 | `workflow-files.ts` | `/api/v1/projects/:projectId/workflows/:workflowId/files` | Workflow-scoped file uploads and version history |
@@ -254,11 +254,11 @@ Dispatch startup failures retry without an attempt limit. The wait increases by 
 - `instance_artifacts` — per-instance stage, summary, commit, branch, heartbeat timestamps, stale flag, and `transcript_cursor` (how far an OpenClaw session file has been ingested; migration 50 moved it here from `openclaw_transcript_ingest_state`)
 - `chat_messages` — transcript with event types (text, thought, tool_call, tool_result, turn_start, system, error)
 - `logs` — execution logs per instance/agent
-- `telemetry_*` — configurable telemetry (`/api/v1/telemetry/v2`): versioned definitions, captured observations, retained query results, coverage
+- `telemetry_*` — configurable metrics (`/api/v1/metrics`); the tables keep their original `telemetry_` names: versioned definitions, captured observations, retained query results, coverage
 - `task_outcome_metrics` — legacy per-task summary; task creation maintains `spawned_defects`, read by task reads and reflection context
-- `task_events` — task status transitions, read by routing traces and telemetry backfill
+- `task_events` — task status transitions, read by routing traces and metrics backfill
 
-See [telemetry-legacy-consumers.md](telemetry-legacy-consumers.md) for the removed v1 telemetry API.
+See [metrics-legacy-consumers.md](metrics-legacy-consumers.md) for the removed v1 telemetry API.
 
 ### 7.6 Supporting tables
 tenants, projects, workflows, workflow types and their statuses/outcomes/task types/relationship types, task_field_schemas, task_notes, task_history, task_relationships, task_dependencies, task_attachments, project_files, workflow_files, recurring_task_series, recurring_task_runs, teams, team_members, provider_config, provider_connections, github_identities, tools, agent_tool_assignments, mcp_servers, agent_mcp_assignments, agent_mcp_capability_policies, mcp_api_keys, mcp_oauth_*, skills, app_settings, notification_records, security_events, dispatch_log.

@@ -7,8 +7,8 @@ import { nowTimestamp } from './timestamps';
 import { type Db } from "../db/adapter/types";
 import { tableExists as sharedTableExists, columnExists as sharedColumnExists, tableColumns as sharedTableColumns, indexExists as sharedIndexExists } from "../db/introspection";
 import { resolveUploadsRoot } from '../config';
-import { exportTelemetry, importTelemetry } from '../domains/telemetry/portability';
-import { getTelemetryCatalog } from '../domains/telemetry/catalog';
+import { exportMetrics, importMetrics } from '../domains/metrics/portability';
+import { getMetricsCatalog } from '../domains/metrics/catalog';
 import { DEFAULT_RUN_MAX_DURATION_SECONDS } from '../domains/runs/runLimits';
 
 function getProjectUploadsBase(): string {
@@ -188,7 +188,7 @@ function portableConfiguration(row:Row):Row {
   return Object.fromEntries(Object.entries(row).filter(([key])=>!['id','tenant_id','project_id','created_at','updated_at','status_seeded_at'].includes(key)));
 }
 type PortableWorkflowType={key:string;configuration:Row;task_types:Row[];statuses:Row[];outcomes:Row[]};
-type PortableTelemetry=Omit<Awaited<ReturnType<typeof exportTelemetry>>,'exported_at'>;
+type PortableMetrics=Omit<Awaited<ReturnType<typeof exportMetrics>>,'exported_at'>;
 
 function replaceRefs(row: Row, workflowIdToRef: Map<number, string>, agentIdToRef: Map<number, string>): Row {
   const next: Row = { ...row };
@@ -254,7 +254,7 @@ export interface ProjectManifest {
     statuses?: Row[];
   }>;
   workflow_types?: PortableWorkflowType[];
-  telemetry?: PortableTelemetry;
+  telemetry?: PortableMetrics;
   routing: {
     status_routes: Row[];
     transitions: Row[];
@@ -360,15 +360,15 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
   };
 
   const recurring_task_templates = (await selectRows(db, 'recurring_task_series', 'WHERE project_id = ?', [projectId])).map((row) => replaceRefs(row, workflowIdToRef, agentIdToRef));
-  let telemetry:PortableTelemetry|undefined;
+  let telemetry:PortableMetrics|undefined;
   if(tenantId!=null&&await tableExists(db,'telemetry_definitions')){
     try{
-      const {exported_at:_,...bundle}=await exportTelemetry(db,{tenantId,projectId,actor:'project_export'},{scope:{project_id:projectId}});
+      const {exported_at:_,...bundle}=await exportMetrics(db,{tenantId,projectId,actor:'project_export'},{scope:{project_id:projectId}});
       if(bundle.resources.length||bundle.bindings.length)telemetry=bundle;
-    }catch(error){warnings.push({code:'telemetry_export_unresolved',severity:'warning',section:'telemetry',message:`Telemetry export requires review: ${error instanceof Error?error.message:'Unavailable telemetry references.'}`});}
+    }catch(error){warnings.push({code:'telemetry_export_unresolved',severity:'warning',section:'telemetry',message:`Metrics export requires review: ${error instanceof Error?error.message:'Unavailable metrics references.'}`});}
   }
   if(tenantId!=null&&telemetry?.event_mappings?.length){
-    // Copy only tenant defaults actually referenced by this project's telemetry.
+    // Copy only tenant defaults actually referenced by this project's metrics.
     // Import narrows these cloned defaults to the new project; unrelated tenant
     // event configuration is not part of the manifest.
     const included=new Set(routing.external_event_mappings.map(row=>row.source_mapping_id));
@@ -440,7 +440,7 @@ export async function validateProjectManifest(db: Db, input: unknown, options: {
     const telemetry=manifest.telemetry;
     if(!telemetry||telemetry.format!=='agent-hq-telemetry'||telemetry.version!==1||!Array.isArray(telemetry.resources)||!Array.isArray(telemetry.catalog)||
       telemetry.resources.length>100||telemetry.catalog.length>5000||Buffer.byteLength(JSON.stringify(telemetry),'utf8')>4*1024*1024)
-      warnings.push({code:'invalid_telemetry_bundle',severity:'warning',section:'telemetry',message:'The optional telemetry package is invalid or too large; project configuration can still be imported, with telemetry requiring review.'});
+      warnings.push({code:'invalid_telemetry_bundle',severity:'warning',section:'telemetry',message:'The optional metrics package is invalid or too large; project configuration can still be imported, with metrics requiring review.'});
   }
   if (manifest.project?.repo_config?.mode === 'worktree' && manifest.project.repo_config.path) {
     warnings.push({ code: 'deprecated_project_repo_config', severity: 'warning', section: 'project', message: 'Project-level repository configuration is deprecated and will not be imported. Configure repository access on workflows.' });
@@ -513,14 +513,14 @@ export async function importProjectManifest(
   db: Db,
   input: unknown,
   options: { projectName?: string; enableAgents?: boolean; activateWorkflows?: boolean; importFiles?: boolean; tenantId?: number; actor?: string } = {},
-): Promise<{ project_id: number; preview: ProjectImportPreview; id_map: { agents: Record<string, number>; workflows: Record<string, number>; workflow_types?:Record<string,string>; schemas?:Record<string,number> };telemetry?:Awaited<ReturnType<typeof importTelemetry>> }> {
+): Promise<{ project_id: number; preview: ProjectImportPreview; id_map: { agents: Record<string, number>; workflows: Record<string, number>; workflow_types?:Record<string,string>; schemas?:Record<string,number> };telemetry?:Awaited<ReturnType<typeof importMetrics>> }> {
   const preview = await validateProjectManifest(db, input, { projectName: options.projectName, importFiles: options.importFiles });
   if (!preview.valid) throw Object.assign(new Error('Manifest validation failed'), { status: 400, preview });
   const manifest = input as ProjectManifest;
   const agentIdMap: Record<string, number> = {};
   const workflowIdMap: Record<string, number> = {};
   const typeKeyMap:Record<string,string>={},schemaIdMap:Record<string,number>={},importedTypeKeys=new Set<string>();
-  let telemetryResult:Awaited<ReturnType<typeof importTelemetry>>|undefined;
+  let metricsResult:Awaited<ReturnType<typeof importMetrics>>|undefined;
   const projectName = preview.proposed_project_name;
 
   const project_id = await db.withTransaction(async (db) => {
@@ -675,9 +675,9 @@ export async function importProjectManifest(
     for (const row of manifest.recurring_task_templates ?? []) await insertDynamic(db, 'recurring_task_series', { ...(await scopedRow('recurring_task_series', row)), enabled: 0, next_run_at: null, last_run_at: null });
 
     if(manifest.telemetry&&!preview.warnings.some(warning=>warning.code==='invalid_telemetry_bundle')){
-      if(options.tenantId==null)preview.warnings.push({code:'missing_telemetry_tenant',severity:'warning',section:'telemetry',message:'Telemetry requires a destination tenant and was not imported.'});
+      if(options.tenantId==null)preview.warnings.push({code:'missing_telemetry_tenant',severity:'warning',section:'telemetry',message:'Metrics require a destination tenant and were not imported.'});
       else try{
-        telemetryResult=await db.withTransaction(async tx=>{
+        metricsResult=await db.withTransaction(async tx=>{
           const access={tenantId:options.tenantId!,projectId,actor:options.actor??'project_import'};
           const referenceMap:Record<string,string>={[`project:${manifest.project.source_id}`]:String(projectId)};
           for(const [ref,id] of Object.entries({...agentIdMap,...workflowIdMap}))referenceMap[ref]=String(id);
@@ -691,7 +691,7 @@ export async function importProjectManifest(
             for(const row of type.outcomes)if(!retiredSignalKeys.has(`outcome:${row.outcome_key}`))referenceMap[`outcome:${row.outcome_key}`]=String(row.outcome_key);
           }
           for(const workflow of manifest.workflows??[])for(const row of workflow.statuses??[])if(!retiredSignalKeys.has(`status:${row.status_key}`))referenceMap[`status:${row.status_key}`]=String(row.status_key);
-          const destination=await getTelemetryCatalog(tx,access,{project_id:projectId});
+          const destination=await getMetricsCatalog(tx,access,{project_id:projectId});
           for(const field of manifest.telemetry!.catalog){
             if(field.retired===true||!field.source||typeof field.source!=='object')continue;
             const source=field.source as {schema_id?:number;field_key?:string};
@@ -700,11 +700,11 @@ export async function importProjectManifest(
             const matches=destination.fields.filter(candidate=>candidate.source?.schema_id===schemaId&&candidate.key===source.field_key&&candidate.type===field.type);
             if(matches.length===1)referenceMap[String(field.id)]=matches[0].id;
           }
-          return importTelemetry(tx,access,{bundle:manifest.telemetry,scope:{project_id:projectId},reference_map:referenceMap});
+          return importMetrics(tx,access,{bundle:manifest.telemetry,scope:{project_id:projectId},reference_map:referenceMap});
         });
-        for(const item of telemetryResult.imported)if(item.state==='draft')preview.warnings.push({code:'missing_telemetry_reference',severity:'warning',section:'telemetry',ref:item.id,message:`Telemetry ${item.name} remains a draft: ${(item.issues??[]).join(' ')}`});
-        for(const binding of telemetryResult.bindings)if(binding.activated===false)preview.warnings.push({code:'missing_telemetry_binding_reference',severity:'warning',section:'telemetry',message:`Telemetry binding ${binding.family_key} requires review: ${binding.reason}`});
-      }catch(error){preview.warnings.push({code:'telemetry_import_unresolved',severity:'warning',section:'telemetry',message:`Project configuration was copied, but telemetry requires review: ${error instanceof Error?error.message:'Invalid telemetry package.'}`});}
+        for(const item of metricsResult.imported)if(item.state==='draft')preview.warnings.push({code:'missing_telemetry_reference',severity:'warning',section:'telemetry',ref:item.id,message:`Definition ${item.name} remains a draft: ${(item.issues??[]).join(' ')}`});
+        for(const binding of metricsResult.bindings)if(binding.activated===false)preview.warnings.push({code:'missing_telemetry_binding_reference',severity:'warning',section:'telemetry',message:`Metric binding ${binding.family_key} requires review: ${binding.reason}`});
+      }catch(error){preview.warnings.push({code:'telemetry_import_unresolved',severity:'warning',section:'telemetry',message:`Project configuration was copied, but metrics require review: ${error instanceof Error?error.message:'Invalid metrics package.'}`});}
       preview.counts.unresolved_dependencies=preview.warnings.filter(warning=>warning.code.startsWith('missing_')||warning.severity==='error'||warning.code==='telemetry_import_unresolved').length;
     }
 
@@ -740,7 +740,7 @@ export async function importProjectManifest(
     return projectId;
   });
 
-  return { project_id, preview, id_map: { agents: agentIdMap, workflows: workflowIdMap,...(Object.keys(typeKeyMap).length?{workflow_types:typeKeyMap}:{}),...(Object.keys(schemaIdMap).length?{schemas:schemaIdMap}:{}) },...(telemetryResult?{telemetry:telemetryResult}:{}) };
+  return { project_id, preview, id_map: { agents: agentIdMap, workflows: workflowIdMap,...(Object.keys(typeKeyMap).length?{workflow_types:typeKeyMap}:{}),...(Object.keys(schemaIdMap).length?{schemas:schemaIdMap}:{}) },...(metricsResult?{telemetry:metricsResult}:{}) };
 }
 
 export async function repairImportedProjectTenantScope(
