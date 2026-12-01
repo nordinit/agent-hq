@@ -9,6 +9,7 @@ import type { RuntimeTokenUsage } from '../../runtimes/runTokenUsage';
 import { toCanonicalTimestampOrNow } from '../../lib/timestamps';
 import { tableHasColumn } from '../../lib/durableRunIdentity';
 import { type Db } from "../../db/adapter/types";
+import { runtimeEndFailureCode, type RuntimeFailureCode } from '../../runtimes/runtimeFailure';
 
 export interface TerminalRuntimeEndEvent {
   type: string;
@@ -19,6 +20,8 @@ export interface TerminalRuntimeEndEvent {
   endedAt: string;
   reason?: string;
   error?: string;
+  /** Why an unsuccessful run failed, as the runtime reported it (runtimeFailure.ts). */
+  failureCode?: RuntimeFailureCode;
   metadata?: Record<string, unknown>;
   tokenUsage?: RuntimeTokenUsage;
 }
@@ -149,13 +152,14 @@ export async function applyRuntimeEndToJobInstance(
         runtime_end_success = COALESCE(runtime_end_success, ?),
         runtime_end_error = COALESCE(?, runtime_end_error),
         runtime_end_source = COALESCE(?, runtime_end_source),
+        failure_code = COALESCE(?, failure_code),
         token_input = COALESCE(?, token_input),
         token_output = COALESCE(?, token_output),
         token_total = COALESCE(?, token_total)
     WHERE id = ?
       AND status IN ('queued', 'dispatched', 'running')
       AND runtime_ended_at IS NULL
-  `, nextStatus, endedAt, endedAt, endedAt, params.event.success ? 1 : 0, runtimeEndError, runtimeEndSource, tokenUsage.input, tokenUsage.output, tokenUsage.total, params.instanceId);
+  `, nextStatus, endedAt, endedAt, endedAt, params.event.success ? 1 : 0, runtimeEndError, runtimeEndSource, runtimeEndFailureCode(params.event), tokenUsage.input, tokenUsage.output, tokenUsage.total, params.instanceId);
   if (!claim.changes) return { changed: false, nextStatus };
 
   if (existing.task_id) {

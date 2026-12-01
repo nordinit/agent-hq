@@ -343,6 +343,7 @@ describe('HermesRuntime', () => {
       1,
       null,
       'hermes',
+      null, // no failure cause reported
       null,
       null,
       null,
@@ -431,6 +432,7 @@ describe('HermesRuntime', () => {
       0,
       expect.stringContaining('Hermes exited with code 2'),
       'hermes',
+      null, // no failure cause reported
       null,
       null,
       null,
@@ -480,6 +482,7 @@ describe('HermesRuntime', () => {
       0,
       expect.stringContaining('Rate limit exceeded'),
       'hermes',
+      'provider_limit', // the cause Hermes reported
       null,
       null,
       null,
@@ -558,6 +561,7 @@ describe('HermesRuntime', () => {
       1,
       null,
       'hermes',
+      null, // no failure cause reported
       null,
       null,
       null,

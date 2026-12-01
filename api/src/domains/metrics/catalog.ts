@@ -42,7 +42,7 @@ const builtinTypes: Record<string, CatalogDescriptor['type']> = {
   'event.event':'text','event.mapping_id':'number','event.processing_state':'text',
 };
 /** Why a failed or stopped run ended, derived from its recorded errors by runs.run_failure_reason. */
-export const RUN_FAILURE_REASONS = ['provider_limit','host_error','not_authorized','setup_failed','timeout','no_outcome','stopped','runtime_error'] as const;
+export const RUN_FAILURE_REASONS = ['provider_limit','host_error','sign_in_required','not_authorized','setup_failed','timeout','no_outcome','stopped','runtime_error'] as const;
 export const BUILTIN_FIELDS: MetricsField[] = Object.entries(builtinTypes).map(([id,type]) => ({
   id, key:id, label:id.replace(/^event\./,'Event ').replace(/_/g,' '), type, scope:{}, bases,
   value_bases:bases,supported_grains:supportedGrains(id), ...(id.endsWith('_ms') ? {unit:'milliseconds'} : {}),

@@ -1,6 +1,7 @@
 import type { RuntimeEndEvent, RuntimeEndEventType, RuntimeEventCallbacks } from './runtimeEvents';
 import { type Db } from "../db/adapter/types";
 import type { RuntimeBoundaryV1 } from './runtimeBoundary';
+import type { RuntimeFailureCode } from './runtimeFailure';
 
 export type { RuntimeEndEvent, RuntimeEndEventType, RuntimeEventCallbacks } from './runtimeEvents';
 
@@ -145,6 +146,12 @@ export interface RuntimeAuthProfileSyncResult {
   refreshed?: boolean;
   source?: string | null;
   error?: string;
+  /**
+   * Why preparation failed, when the runtime can name the cause (runtimeFailure.ts). A profile
+   * that is signed out must report `sign_in_required`: the dispatcher and the run record branch
+   * on this, not on the wording of `error`.
+   */
+  failureCode?: RuntimeFailureCode;
   details?: Record<string, unknown>;
 }
 
@@ -193,6 +200,9 @@ export interface AgentRuntime {
   /**
    * prepareAuthProfiles — materialize provider credentials into the files the
    * concrete runtime reads before first dispatch.
+   *
+   * On failure, set `failureCode` when the cause is known. The dispatcher records it on the run
+   * and raises a RuntimeLaunchError that carries it.
    */
   prepareAuthProfiles(params: PrepareAuthProfilesParams): Promise<RuntimeAuthProfileSyncResult>;
 
@@ -203,6 +213,9 @@ export interface AgentRuntime {
    * If the runtime can observe its own terminal process/session event, it is
    * responsible for applying that terminal state to job_instances. The
    * optional onRuntimeEnd callback is not a substitute for persistence.
+   *
+   * An unsuccessful end event names its cause in `failureCode` when the runtime knows it. A
+   * failure before the run starts may be thrown as a RuntimeLaunchError carrying the same code.
    */
   dispatch(params: DispatchParams): Promise<{ runId: string }>;
 

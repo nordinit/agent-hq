@@ -8,6 +8,8 @@ import { queryMetrics } from './queries';
 import { RUN_SNAPSHOT_ROW, createdAtWindow } from './data';
 import { getMetricsCatalog } from './catalog';
 import { listTasks } from '../tasks/readModel';
+import { SIGN_IN_FAILURE_SAMPLES } from '../../runtimes/signInFailure.samples';
+import { RUNTIME_FAILURE_CODES } from '../../runtimes/runtimeFailure';
 
 let db: Db;
 const access = { tenantId: 1, projectId: 11, actor: 'test' };
@@ -70,6 +72,23 @@ test('failed runs carry a failure reason derived from their recorded errors', as
   expect(await reason('failed', 'Claude Code runtime refused to start without durable execution state: could not open file "global/1"', '')).toBe('host_error');
   expect(await reason('failed', 'Executable assignment overrides must be published as a new revision.', '')).toBe('not_authorized');
   expect(await reason('failed', 'Runtime credential preparation failed for anthropic: Version probe exceeded 5000ms.', '')).toBe('setup_failed');
+  // A signed-out runtime login has its own reason, whether the launch check caught it or the CLI
+  // started and its token was refused. SIGN_IN_FAILURE_SAMPLES keeps this in step with the
+  // TypeScript detector the dispatcher uses.
+  for (const sample of SIGN_IN_FAILURE_SAMPLES) {
+    expect(await reason('failed', sample, '')).toBe('sign_in_required');
+    expect(await reason('failed', '', sample)).toBe('sign_in_required');
+  }
+  expect(await reason('done', SIGN_IN_FAILURE_SAMPLES[0], '')).toBeNull();
+  // The cause a runtime reported outranks whatever its error text happens to say, and only for a
+  // failed or stopped run. A value outside the shared vocabulary is ignored, not passed through.
+  const coded = (status: string, error: string | null, code: string | null) =>
+    db.value(`SELECT runs.run_failure_reason(?, ?, ?, ?, ?, ?)`, status, error, null, null, null, code);
+  for (const code of RUNTIME_FAILURE_CODES) expect(await coded('failed', 'reworded beyond recognition', code)).toBe(code);
+  expect(await coded('failed', 'Provider limit reached', 'sign_in_required')).toBe('sign_in_required');
+  expect(await coded('done', null, 'sign_in_required')).toBeNull();
+  expect(await coded('failed', 'Provider limit reached', 'not_a_code')).toBe('provider_limit');
+  expect(await coded('failed', 'something else', null)).toBe('runtime_error');
   expect(await reason('failed', 'Agent HQ MCP server(s) failed preflight and the agent would have been unable to reach Agent HQ', '')).toBe('setup_failed');
   expect(await reason('failed', 'Watchdog: startup timeout: no Agent HQ call/start within 5m', 'Watchdog: startup timeout: no Agent HQ call/start within 5m', null, 'watchdog')).toBe('timeout');
   expect(await reason('failed', '', 'Claude Code runtime ended without required lifecycle outcome', 'missing', 'claude-code')).toBe('no_outcome');

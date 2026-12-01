@@ -1,3 +1,5 @@
+import { isRuntimeSignInFailure, SIGN_IN_FIX_HINT } from '../runtimes/signInFailure';
+import { launchFailureCode, RuntimeLaunchError, type RuntimeFailureCode } from '../runtimes/runtimeFailure';
 import { ExecutionDenied, requirePublishedProfile } from '../domains/execution/authority';
 import { clearLaunchHold, recordLaunchHold } from '../domains/execution/launchHolds';
 import { activeProjectPredicate } from '../lib/projectArchive';
@@ -248,8 +250,11 @@ async function prepareRuntimeAuthProfiles(runtime: AgentRuntime, params: Dispatc
     ?? result.openclawAuthProvidersSynced[0]
     ?? params.preferredProvider
     ?? 'provider';
-  throw new Error(
+  // Carry the runtime's own account of the cause; the message alone would force every caller
+  // back to matching on its wording.
+  throw new RuntimeLaunchError(
     `Runtime credential preparation failed for ${provider}: ${result.error ?? 'unknown error'}`,
+    result.failureCode ?? null,
   );
 }
 
@@ -323,7 +328,7 @@ async function assertDispatchStillOwned(db: Db, instanceId: number, agentId: num
   if (!owned) throw new Error('Dispatch no longer owns a live, unpaused run');
 }
 
-function classifyDispatchStartupFailure(reason: string): {
+export function classifyDispatchStartupFailure(reason: string, failureCode?: RuntimeFailureCode | null): {
   failureOutcome: 'env_blocked' | 'infra_failed' | 'runtime_failed';
   category: string;
   rootCauseAssessment: string;
@@ -331,6 +336,19 @@ function classifyDispatchStartupFailure(reason: string): {
   nextOwner: 'dev' | 'PM/operator';
 } {
   const lower = reason.toLowerCase();
+
+  // Checked first: a signed-out runtime login reads like any other startup failure, but it has
+  // one fix, the operator owns it, and no redispatch helps until it is done. The runtime's own
+  // failure code decides; the text match only covers a runtime that threw without one.
+  if (failureCode === 'sign_in_required' || (failureCode == null && isRuntimeSignInFailure(reason))) {
+    return {
+      failureOutcome: 'runtime_failed',
+      category: 'runtime sign-in',
+      rootCauseAssessment: 'the runtime CLI login is missing, expired or rejected',
+      nextAction: SIGN_IN_FIX_HINT,
+      nextOwner: 'PM/operator',
+    };
+  }
 
   if (
     lower.includes('permission denied')
@@ -410,6 +428,8 @@ async function persistDispatchStartupFailure(
     workflowType?: string | null;
     taskType?: string | null;
     reason: string;
+    /** The cause the runtime reported for this launch failure, when it named one. */
+    failureCode?: RuntimeFailureCode | null;
     retryCount?: number;
     expectedInstanceId?: number;
     tenantId?: number | null;
@@ -420,8 +440,9 @@ async function persistDispatchStartupFailure(
     const task = await db.get<{ active_instance_id: number | null; status: string }>(
       'SELECT active_instance_id, status FROM tasks WHERE id = ? FOR UPDATE', params.taskId);
     if (!task || task.active_instance_id !== params.expectedInstanceId) return task?.status ?? params.priorStatus;
-    await db.run(`UPDATE job_instances SET status = 'failed', error = ?, completed_at = ?
-      WHERE id = ? AND status IN ('queued', 'dispatched')`, params.reason, nowTimestamp(), params.expectedInstanceId);
+    await db.run(`UPDATE job_instances SET status = 'failed', error = ?, completed_at = ?,
+        failure_code = COALESCE(?, failure_code)
+      WHERE id = ? AND status IN ('queued', 'dispatched')`, params.reason, nowTimestamp(), params.failureCode ?? null, params.expectedInstanceId);
   }
   // Preparation failures receive the same increasing cooldown as runtime failures.
   if (params.retryCount == null && await tableHasColumn(db, 'tasks', 'retry_count')) {
@@ -430,7 +451,7 @@ async function persistDispatchStartupFailure(
     );
     params = { ...params, retryCount: (retryState?.retry_count ?? 0) + 1 };
   }
-  const classification = classifyDispatchStartupFailure(params.reason);
+  const classification = classifyDispatchStartupFailure(params.reason, params.failureCode);
   const hasWorkflowEventMappings = await tableHasColumn(db, 'external_event_mappings', 'event_name');
   const mapping = hasWorkflowEventMappings
     ? await resolveWorkflowEventMapping(db, {
@@ -1617,11 +1638,13 @@ async function fireAgentRun(
       cleanupGitHubCredentials(effectiveWorkDir);
     }
 
+    const failureCode = launchFailureCode(err);
     await db.run(`
       UPDATE job_instances
-      SET status = 'failed', error = ?, completed_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
+      SET status = 'failed', error = ?, failure_code = COALESCE(?, failure_code),
+          completed_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
       WHERE id = ? AND status IN ('dispatched', 'running')
-    `, errorMsg, instanceId);
+    `, errorMsg, failureCode, instanceId);
 
     // Keep retrying startup failures with increasing, capped waits. Persist the
     // count and failure timestamp so restarting the API cannot bypass the wait.
@@ -1652,6 +1675,7 @@ async function fireAgentRun(
         workflowId: taskRow.workflow_id ?? null,
         taskType: taskRow.task_type ?? null,
         reason: errorMsg,
+        failureCode,
         retryCount: newRetryCount,
       });
     }
@@ -2671,9 +2695,9 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
 
     await db.run(`
       UPDATE job_instances
-      SET status = 'failed', error = ?, completed_at = ?
+      SET status = 'failed', error = ?, completed_at = ?, failure_code = COALESCE(?, failure_code)
       WHERE id = ?
-    `, errorMsg, nowTimestamp(), params.instanceId);
+    `, errorMsg, nowTimestamp(), launchFailureCode(err), params.instanceId);
 
     await insertRuntimeLog(db, {
             instanceId: params.instanceId,
