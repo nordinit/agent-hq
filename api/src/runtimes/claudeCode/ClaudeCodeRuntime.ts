@@ -58,7 +58,7 @@ import {
   localProcessSupervisor,
 } from '../localProcessSupervisor';
 import { normalizeClaudeCodeRuntimeConfig } from './config';
-import { prepareClaudeCodeAuthProfiles, resolveEffectiveClaudeConfigHome } from './auth';
+import { claudeProfileCredentialEnv, prepareClaudeCodeAuthProfiles, resolveEffectiveClaudeConfigHome } from './auth';
 import { buildClaudeArgs } from './args';
 import { resolveClaudeCodeSkillPluginDir } from './skillPlugin';
 import { recordRunMcpToolSnapshots } from '../mcpToolSnapshots';
@@ -994,7 +994,8 @@ export class ClaudeCodeRuntime implements AgentRuntime {
   ): NodeJS.ProcessEnv {
     return buildAgentRuntimeEnv({
       agentConfig: config.env,
-      injectedSecrets: params.secretEnv,
+      // The profile's stored setup token first, so a credential resolved for this run outranks it.
+      injectedSecrets: { ...claudeProfileCredentialEnv(claudeConfigHome), ...(params.secretEnv ?? {}) },
       runIdentity: buildRunIdentityEnv(params, cwd),
       // Always pin the exact home validated for the selected opaque provider
       // reference; never let ambient process state retarget the launch.

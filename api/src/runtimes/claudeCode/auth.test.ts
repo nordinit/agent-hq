@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { claudeProviderHomeReference, prepareClaudeCodeAuthProfiles } from './auth';
+import { claudeProfileCredentialEnv, claudeProviderHomeReference, prepareClaudeCodeAuthProfiles } from './auth';
 
 const directories: string[] = [];
 const originalClaudeAllowlist = process.env.AGENT_HQ_ALLOWED_CLAUDE_BINARIES;
@@ -147,5 +147,27 @@ describe('prepareClaudeCodeAuthProfiles', () => {
     });
     expect(result.error).toContain('older than the minimum supported claude-code CLI');
     expect(fs.existsSync(profile.authMarker)).toBe(false);
+  });
+});
+
+describe('claudeProfileCredentialEnv', () => {
+  function profileWith(settings: string | null): string {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-profile-token-'));
+    if (settings !== null) fs.writeFileSync(path.join(home, 'settings.json'), settings);
+    return home;
+  }
+
+  it('hands the stored setup token to the agent process', () => {
+    // Runs launch with --setting-sources '', so the CLI never reads this file itself.
+    const home = profileWith(JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: ' sk-ant-oat01-example\n', OTHER: 'ignored' } }));
+    expect(claudeProfileCredentialEnv(home)).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-example' });
+  });
+
+  it('adds nothing when the profile has no stored token', () => {
+    expect(claudeProfileCredentialEnv(profileWith(null))).toEqual({});
+    expect(claudeProfileCredentialEnv(profileWith('{"env":{}}'))).toEqual({});
+    expect(claudeProfileCredentialEnv(profileWith('{"env":{"CLAUDE_CODE_OAUTH_TOKEN":""}}'))).toEqual({});
+    expect(claudeProfileCredentialEnv(profileWith('not json'))).toEqual({});
+    expect(claudeProfileCredentialEnv(profileWith('[]'))).toEqual({});
   });
 });
