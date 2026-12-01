@@ -614,7 +614,9 @@ export class HermesRuntime implements AgentRuntime {
           endedAt: nowTimestamp(),
           reason: "error",
           error: `Hermes provider/API limit failure: ${providerLimitFailure}`,
+          failureCode: "provider_limit",
           metadata: {
+            failure_code: "provider_limit",
             exit_code: result.code,
             signal: result.signal,
             stderr: stderr || null,

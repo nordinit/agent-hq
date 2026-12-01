@@ -174,6 +174,7 @@ export async function prepareClaudeCodeAuthProfiles(
         openclawAuthProvidersSynced: [],
         source: 'operator-managed-cli-profile',
         error: 'The operator-managed Claude Code profile is not authenticated; run `claude auth login` for its effective CLAUDE_CONFIG_DIR.',
+        failureCode: 'sign_in_required',
         details: {
           credential_owner: 'claude-code',
           auth_ready: false,
@@ -201,6 +202,7 @@ export async function prepareClaudeCodeAuthProfiles(
       runtime_cli_version: versionCheck.version,
     },
     ...(ready ? {} : {
+      failureCode: 'sign_in_required' as const,
       error: 'The selected Claude Code profile is not authenticated; run `claude auth login` for its configured CLAUDE_CONFIG_DIR.',
     }),
   };

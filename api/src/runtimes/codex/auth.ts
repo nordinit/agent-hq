@@ -273,6 +273,7 @@ export async function prepareCodexAuthProfiles(
         openclawAuthProvidersSynced: [],
         source: 'operator-managed-cli-profile',
         error: 'Codex has no selected provider connection and its effective CODEX_HOME is not authenticated; run `codex login` for that home or select an openai-codex connection.',
+        failureCode: 'sign_in_required',
         details: {
           credential_owner: 'codex',
           auth_ready: false,
@@ -308,6 +309,7 @@ export async function prepareCodexAuthProfiles(
         runtime_cli_version: versionCheck.version,
       },
       ...(ready ? {} : {
+        failureCode: 'sign_in_required' as const,
         error: `Runtime-owned Codex profile at ${codexHome} is not authenticated; run ${versionCheck.executablePath} login with CODEX_HOME set to that directory.`,
       }),
     };
@@ -325,6 +327,7 @@ export async function prepareCodexAuthProfiles(
       source: resolved.source,
       refreshed: resolved.refreshed,
       error: resolved.error ?? 'No usable openai-codex OAuth credential was found.',
+      failureCode: 'sign_in_required',
     };
   }
 

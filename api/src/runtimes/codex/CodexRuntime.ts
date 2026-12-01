@@ -70,7 +70,7 @@ import {
   resolveEffectiveCodexHome,
 } from './auth';
 import { normalizeCodexRuntimeConfig } from './config';
-import { classifyCodexRun } from './errors';
+import { classifyCodexRun, codexRuntimeFailureCode } from './errors';
 import { assertCodexResumeAllowed } from './resume';
 import {
   materializeCodexMcpConfig,
@@ -728,6 +728,7 @@ export class CodexRuntime implements AgentRuntime {
       }
 
       const success = classification.family === 'none' && !state.aborted;
+      const failureCode = success ? undefined : codexRuntimeFailureCode(classification);
       event = {
         tokenUsage: runtimeTokenUsage(accumulator.usage),
         type: 'runEnded',
@@ -738,11 +739,13 @@ export class CodexRuntime implements AgentRuntime {
         endedAt: nowTimestamp(),
         reason: state.aborted ? 'aborted' : state.timedOut ? 'timeout' : success ? 'completed' : 'error',
         ...(success ? {} : { error: redactSensitiveRuntimeText(classification.summary) }),
+        ...(failureCode ? { failureCode } : {}),
         metadata: {
           exit_code: result.code,
           signal: result.signal,
           stderr: redactSensitiveRuntimeText(rawStderr).trim() || null,
           error_code: classification.code,
+          failure_code: failureCode ?? null,
           error_family: classification.family,
           codex_thread_id: accumulator.threadId,
           resumed_thread: args.resumedThread,

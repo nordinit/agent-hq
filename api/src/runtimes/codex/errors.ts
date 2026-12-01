@@ -1,6 +1,18 @@
 import { detectProviderLimitFailureText } from '../providerLimitFailure';
 import type { CodexStreamAccumulator } from './streamJson';
 import type { CodexFailureClassification } from './types';
+import type { RuntimeFailureCode } from '../runtimeFailure';
+
+/** This adapter's verdict in the shared vocabulary every runtime reports (runtimeFailure.ts). */
+export function codexRuntimeFailureCode(classification: CodexFailureClassification): RuntimeFailureCode | undefined {
+  if (classification.family === 'none') return undefined;
+  switch (classification.code) {
+    case 'codex_auth_required': return 'sign_in_required';
+    case 'provider_quota': return 'provider_limit';
+    case 'timeout': return 'timeout';
+    default: return undefined;
+  }
+}
 import { describeRunLimit } from '../../domains/runs/runLimits';
 
 export interface ClassifyCodexRunInput {
@@ -26,6 +38,8 @@ function matches(text: string, patterns: readonly RegExp[]): boolean {
 
 const AUTH = [
   /not logged in/i,
+  /not authenticated/i,
+  /failed to authenticate/i,
   /please run.*codex login/i,
   /invalid api key/i,
   /unauthorized/i,
