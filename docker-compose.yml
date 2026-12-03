@@ -44,7 +44,7 @@ services:
       start_period: 10s
 
   agent-hq-migrate:
-    image: nordinit/agent-hq-api:latest
+    image: agent-hq-api:local
     build:
       context: .
       dockerfile: api/Dockerfile
@@ -63,7 +63,7 @@ services:
         condition: service_healthy
 
   agent-hq-api:
-    image: nordinit/agent-hq-api:latest
+    image: agent-hq-api:local
     build:
       context: .
       dockerfile: api/Dockerfile
@@ -90,14 +90,14 @@ services:
       agent-hq-migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3501/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3501/health"]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 15s
 
   agent-hq-ui:
-    image: nordinit/agent-hq-ui:latest
+    image: agent-hq-ui:local
     build:
       context: .
       dockerfile: ui/Dockerfile
@@ -109,6 +109,7 @@ services:
       - "${AGENT_HQ_BIND_ADDRESS:-127.0.0.1}:${AGENT_HQ_UI_PORT:-3500}:3500"
     environment:
       NODE_ENV: production
+      HOSTNAME: 0.0.0.0
       PORT: "3500"
       AGENT_HQ_INTERNAL_BASE_URL: http://agent-hq-api:3501
       AGENT_HQ_OPERATOR_TOKEN: *operator-token
@@ -117,7 +118,7 @@ services:
         condition: service_healthy
     healthcheck:
       # The sign-in page is the one page that answers without a session.
-      test: ["CMD", "wget", "-qO-", "http://localhost:3500/login"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3500/login"]
       interval: 30s
       timeout: 10s
       retries: 5

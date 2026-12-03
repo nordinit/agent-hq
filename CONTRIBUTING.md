@@ -66,7 +66,7 @@ Default ports:
 - UI: `3500`
 - API: `3501`
 
-To try the packaged launcher from a checkout, run `node cli/bin/cli.js start` (or `npx @nordinit/agent-hq start` for the published version). Docker mode pulls the published images; `docker compose up --build -d` builds from your checkout instead.
+To try the packaged launcher from a checkout, run `node cli/bin/cli.js start` (or `npx @nordinit/agent-hq@latest start` for the published version). Docker mode pulls the published images; `docker compose up --build -d` builds from your checkout instead.
 
 ## Tests and verification
 
@@ -146,3 +146,17 @@ If AI tools helped write a contribution, you are responsible for having the righ
 ## Security
 
 Do not open public issues for credential disclosure, auth bypasses, or data-exposure bugs. Report them privately as described in [SECURITY.md](SECURITY.md).
+
+## Publishing a release
+
+For the first release, configure GitHub repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with push access to both image repositories. In the npm settings for `@nordinit/agent-hq`, authorize the GitHub Actions trusted publisher for user `nordinit`, repository `agent-hq`, workflow `release-images.yml`, with direct `npm publish` enabled and the environment field empty. The release uses short-lived npm authentication. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+
+Set the stable release version in `cli/package.json`, update the changelog, and merge to main. From the updated main checkout with the GitHub CLI signed in, run:
+
+```bash
+npm run release
+```
+
+Follow **Release npm package and Docker images** in GitHub Actions. Both native architecture tests and the regular CI checks must pass. The workflow reserves the matching Git tag, publishes versioned Docker manifests, publishes the tested npm tarball as `latest`, and creates the GitHub Release. Legacy SQLite launchers still use the old Docker `latest` tags. From 0.2.0 onward, the CLI fetches its own version of both images.
+
+If a registry step fails, rerun the failed job on the same workflow run. The job checks the existing Git revision, Docker image IDs on both architectures, and npm tarball integrity before resuming. A new commit after tagging requires a new version.

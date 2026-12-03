@@ -4,6 +4,7 @@
   "description": "Agent HQ repository root. The published npm package lives in cli/.",
   "license": "MIT",
   "scripts": {
+    "release": "node scripts/release/start.mjs",
     "test:cli": "node --test cli/lib/*.test.mjs",
     "start": "node cli/bin/cli.js start",
     "stop": "node cli/bin/cli.js stop",

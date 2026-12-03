@@ -41,6 +41,20 @@ test('plain stop and status address the default Docker deployment', () => {
   assert.match(calls, /compose ps/);
 });
 
+test('the installed version pins every Agent HQ image in the persisted Compose file', () => {
+  const { env } = dockerHarness();
+  const result = spawnSync(process.execPath, [CLI.pathname, 'start'], { env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const compose = readFileSync(join(env.HOME, '.agent-hq', 'docker-compose.yml'), 'utf8');
+  const images = [...compose.matchAll(/image: (nordinit\/agent-hq-\S+)/g)].map(match => match[1]);
+  assert.deepEqual(images, [
+    `nordinit/agent-hq-api:${pkg.version}`,
+    `nordinit/agent-hq-api:${pkg.version}`,
+    `nordinit/agent-hq-ui:${pkg.version}`,
+  ]);
+});
+
 test('--no-docker keeps stop and status in explicitly selected native mode', () => {
   const harness = dockerHarness();
   for (const command of ['stop', 'status']) {

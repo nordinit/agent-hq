@@ -37,7 +37,7 @@ now one consolidated schema; start 0.2.0 on a fresh database.
   Metrics page (`/api/v1/metrics`), with a drill-down into the records behind every number.
 - **Project export and import.** Move a project's workflows, agents, routing, and model routing
   between installs as a JSON manifest, with a preview before import.
-- **CLI.** `npx @nordinit/agent-hq start` runs Agent HQ with Docker Compose and PostgreSQL 17, or
+- **CLI.** Docker installs use images matching the installed CLI. CI boots the packaged launcher on Linux amd64 and arm64 before publication. `npx @nordinit/agent-hq@latest start` runs Agent HQ with Docker Compose and PostgreSQL 17, or
   natively with `--no-docker`.
 - **Guided onboarding.** The setup wizard and `agent-hq onboard` create a project, workflows,
   starter agents, and routing from a template. Starter agents run on Claude Code (recommended),
@@ -57,7 +57,7 @@ now one consolidated schema; start 0.2.0 on a fresh database.
   reason, and **Approvals** shows every agent against each check Agent HQ makes before it starts
   one (allowed to run, agent setup, workflow setups), explains them, and lets the operator review
   each waiting change next to the approved setup and approve it.
-- Dependencies are updated so that `npm audit` reports no known vulnerabilities in the API or UI.
+- Updated the locked versions of `cross-spawn` and `ws` to address dependency advisories. CI audits the API and UI lockfiles on each run.
 
 [Unreleased]: https://github.com/nordinit/agent-hq/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.0
