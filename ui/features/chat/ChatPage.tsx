@@ -8,6 +8,7 @@ import { abortRuntimeChatTurn, loadRuntimeChatTranscript, resolveChatTransport, 
 import { buildChatListItems, type ChatListItem } from '@/lib/chatListItems';
 import {
   buildFallbackInstanceFromChatSession,
+  chatFilterHref,
   mergeDeepLinkedInstance,
   mergeTargetChatSessions,
   shouldAutoOpenDefaultChat,
@@ -54,16 +55,17 @@ function InstanceStatusDot({ status }: { status: JobInstance['status'] }) {
 }
 
 // ─── Main Chat Page ───────────────────────────────────────────────────────────
-function ChatPageInner() {
-  const searchParams = useSearchParams();
+function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSearchParams> }) {
   const overrideSessionKeyParam = searchParams.get('sessionKey');
   const overrideInstanceId = searchParams.get('instanceId');
   const overrideInstanceIdNum = overrideInstanceId ? Number(overrideInstanceId) : null;
   const deepLinkAgentId = searchParams.get('agentId');
   const deepLinkAgentIdNum = deepLinkAgentId ? Number(deepLinkAgentId) : null;
-  const hasDeepLinkAgent = Number.isFinite(deepLinkAgentIdNum);
-  const hasDeepLinkInstance = Number.isFinite(overrideInstanceIdNum);
-  const hasExplicitChatTarget = Boolean(overrideSessionKeyParam) || hasDeepLinkInstance || hasDeepLinkAgent;
+  const hasDeepLinkAgent = deepLinkAgentIdNum !== null && Number.isSafeInteger(deepLinkAgentIdNum) && deepLinkAgentIdNum > 0;
+  const hasDeepLinkInstance = overrideInstanceIdNum !== null && Number.isSafeInteger(overrideInstanceIdNum) && overrideInstanceIdNum > 0;
+  const agentFilterId = hasDeepLinkAgent && !hasDeepLinkInstance && !overrideSessionKeyParam ? deepLinkAgentIdNum : null;
+  const openDirectOnLoad = agentFilterId !== null && searchParams.get('direct') === '1';
+  const hasExplicitChatTarget = Boolean(overrideSessionKeyParam) || hasDeepLinkInstance || openDirectOnLoad;
   const isMobileViewport = useIsMobileViewport();
   const shouldAutoOpenChat = isMobileViewport === null
     ? hasExplicitChatTarget
@@ -87,10 +89,11 @@ function ChatPageInner() {
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [chatSessions, setChatSessions] = useState<ChatSession[]>([]);
+  const [agentChatSessions, setAgentChatSessions] = useState<ChatSession[] | null>(null);
   const [directSessions, setDirectSessions] = useState<ChatSession[]>([]);
   const [directSessionsLoading, setDirectSessionsLoading] = useState(false);
   const validProjectIds = useMemo(() => projects.map(project => project.id), [projects]);
-  const [selectedProjectId, setSelectedProjectId] = useProjectFilterPreference({ validProjectIds });
+  const [selectedProjectId] = useProjectFilterPreference({ validProjectIds });
 
   // ── Run sessions (col 2) ──
   const [agentInstances, setAgentInstances] = useState<JobInstance[]>([]);
@@ -126,7 +129,7 @@ function ChatPageInner() {
   // Resolved session key (for direct-chat mode — not job runs)
   const [resolvedSessionKey, setResolvedSessionKey] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'agents' | 'runs' | 'chat'>('agents');
-  const [mobileAgentChosen, setMobileAgentChosen] = useState(false);
+  const [mobileAgentChosen, setMobileAgentChosen] = useState(hasExplicitChatTarget);
 
   // Canonical session for the selected job-run instance (from /api/v1/sessions)
   const [canonicalSession, setCanonicalSession] = useState<CanonicalSession | null>(null);
@@ -146,10 +149,9 @@ function ChatPageInner() {
         .map(session => session.agent_id),
     );
     if (deepLinkedInstance?.project_id === selectedProjectId) ids.add(deepLinkedInstance.agent_id);
-    if (deepLinkAgentIdRef.current) ids.add(deepLinkAgentIdRef.current);
-    if (selectedAgentId) ids.add(selectedAgentId);
+    if (hasDeepLinkInstance && deepLinkAgentIdRef.current) ids.add(deepLinkAgentIdRef.current);
     return ids;
-  }, [chatSessions, deepLinkedInstance, selectedAgentId, selectedProjectId]);
+  }, [chatSessions, deepLinkedInstance, hasDeepLinkInstance, selectedProjectId]);
 
   const filteredAgents = useMemo(() => {
     if (!projectAgentIds) return agents;
@@ -196,10 +198,13 @@ function ChatPageInner() {
     return filteredAgents.some(agent => agent.id === selectedAgent.id);
   }, [filteredAgents, selectedAgent, selectedProjectId]);
 
-  const chatListItems = useMemo(
-    () => buildChatListItems(chatSessions, filteredAgents),
-    [chatSessions, filteredAgents],
-  );
+  const chatListItems = useMemo(() => {
+    if (agentFilterId === null) return buildChatListItems(chatSessions, filteredAgents);
+    return buildChatListItems(
+      agentChatSessions ?? chatSessions.filter(session => session.agent_id === agentFilterId),
+      filteredAgents.filter(agent => agent.id === agentFilterId),
+    );
+  }, [agentFilterId, agentChatSessions, chatSessions, filteredAgents]);
 
   // The active session key: URL override → resolved key → selected instance → null
   const selectedInstance = filteredInstances.find(i => i.id === selectedInstanceId)
@@ -250,7 +255,11 @@ function ChatPageInner() {
 
   const isActiveInstance = selectedInstance && ['queued', 'dispatched', 'running'].includes(selectedInstance.status);
 
+  // Keep the user's direct-chat choice while the run index and canonical key load.
+  const directSelectionRef = useRef<{ agentId: number } | null>(null);
   const openDirectChatForAgent = useCallback(async (agent: Agent, options?: { sessionKey?: string; preferExisting?: boolean }) => {
+    const selection = { agentId: agent.id };
+    directSelectionRef.current = selection;
     setSelectedAgentId(agent.id);
     setSelectedInstanceId(null);
     setDeepLinkedInstance(null);
@@ -277,7 +286,7 @@ function ChatPageInner() {
 
     try {
       const canonical = await api.getCanonicalChatSession(agent.id, 'web');
-      if (canonical.sessionKey) {
+      if (directSelectionRef.current === selection && canonical.sessionKey) {
         setResolvedSessionKey(canonical.sessionKey);
       }
     } catch (err) {
@@ -396,6 +405,7 @@ function ChatPageInner() {
 
   // ── Load agents, project metadata + chat config on mount ──
   useEffect(() => {
+    let cancelled = false;
     Promise.all([
       api.getAgents(),
       api.getProjects().catch(err => {
@@ -404,28 +414,45 @@ function ChatPageInner() {
       }),
     ])
       .then(([agentData, projectData]) => {
+        if (cancelled) return;
         setAgents(agentData);
         setProjects(projectData);
-        // If a deep-link already set the agent, don't override it
-        if (!deepLinkAgentIdRef.current && agentData.length > 0) {
-          setSelectedAgentId(agentData[0].id);
+        if (agentFilterId !== null) {
+          const target = agentData.find(agent => agent.id === agentFilterId);
+          if (target && openDirectOnLoad) void openDirectChatForAgent(target);
+          else setSelectedAgentId(target?.id ?? null);
+        } else if (!deepLinkAgentIdRef.current) {
+          const first = agentData.find(agent => !selectedProjectId || agent.project_id === selectedProjectId);
+          if (first) setSelectedAgentId(current => current ?? first.id);
         }
       })
       .catch(console.error)
-      .finally(() => setAgentsLoading(false));
+      .finally(() => { if (!cancelled) setAgentsLoading(false); });
 
     // Use a server-side proxy endpoint so the WS base is runtime-configurable.
     fetch('/api/chat-config', { cache: 'no-store' })
       .then(r => r.json())
       .then((data: { gatewayUrl: string }) => {
-        setChatConfig({ gatewayUrl: data.gatewayUrl });
+        if (!cancelled) setChatConfig({ gatewayUrl: data.gatewayUrl });
       })
       .catch(err => console.error('[chat] Failed to load config:', err));
-  }, []);
+    return () => { cancelled = true; };
+  }, [agentFilterId, openDirectOnLoad, openDirectChatForAgent, selectedProjectId]);
+
+  // Apply the agent filter before the API's history limit, so older chats stay reachable.
+  useEffect(() => {
+    if (agentFilterId === null) return;
+    let cancelled = false;
+    api.getChatSessions({ agentId: agentFilterId, projectId: selectedProjectId }, CHAT_SESSION_INDEX_LIMIT)
+      .then(sessions => { if (!cancelled) setAgentChatSessions(sessions); })
+      .catch(err => console.warn('[chat] Failed to load agent chat index:', err));
+    return () => { cancelled = true; };
+  }, [agentFilterId, selectedProjectId]);
 
   // ── Load project-scoped chat session index after stored project preference resolves ──
   useEffect(() => {
     if (!selectedProjectId) {
+      if (agentFilterId !== null) return;
       if (!selectedAgentId || allProjectRunsReadyAgentId !== selectedAgentId) return;
     }
     let cancelled = false;
@@ -437,7 +464,9 @@ function ChatPageInner() {
     })
       .then(sessionData => {
         if (cancelled) return;
-        setChatSessions(prev => mergeTargetChatSessions(sessionData, prev));
+        setChatSessions(prev => mergeTargetChatSessions(sessionData, prev.filter(session => (
+          hasDeepLinkInstance && session.instance_id === overrideInstanceIdNum
+        ))));
         if (deepLinkAgentIdRef.current) return;
         setSelectedAgentId(currentAgentId => {
           if (
@@ -456,7 +485,7 @@ function ChatPageInner() {
     return () => {
       cancelled = true;
     };
-  }, [allProjectRunsReadyAgentId, selectedAgentId, selectedProjectId]);
+  }, [agentFilterId, allProjectRunsReadyAgentId, hasDeepLinkInstance, overrideInstanceIdNum, selectedAgentId, selectedProjectId]);
 
   // ── Scroll to bottom only when a new committed message lands ──
   useEffect(() => {
@@ -492,7 +521,7 @@ function ChatPageInner() {
     if (!shouldPreserveSelectedDeepLink(selectedInstanceIdRef.current, deepLinkInstanceIdRef.current)) {
       setSelectedInstanceId(null);
     }
-    setResolvedSessionKey(null);
+    if (directSelectionRef.current?.agentId !== selectedAgentId) setResolvedSessionKey(null);
     if (!selectedProjectId) setAllProjectRunsReadyAgentId(null);
     setInstancesLoading(true);
 
@@ -502,6 +531,7 @@ function ChatPageInner() {
         const mergedInstances = mergeDeepLinkedInstance(instances, deepLinkedInstance, selectedAgentId);
         const sorted = sortInstancesByCreatedAtDesc(mergedInstances);
         setAgentInstances(sorted);
+        if (directSelectionRef.current?.agentId === selectedAgentId) return;
         const sessionByInstanceId = projectSessionByInstanceIdRef.current;
         const visibleSorted = selectedProjectId
           ? sorted.filter(instance => (
@@ -624,14 +654,15 @@ function ChatPageInner() {
 
   // ── Resolve real session key when instance changes (for direct-chat fallback) ──
   useEffect(() => {
-    setResolvedSessionKey(null);
     setCanonicalSession(null);
     setCanonicalError(null);
     setCanonicalLoading(false);
     if (!selectedInstanceId) return;
+    setResolvedSessionKey(null);
+    let cancelled = false;
     api.resolveSessionKey(selectedInstanceId)
       .then(result => {
-        if (result.sessionKey) {
+        if (!cancelled && !directSelectionRef.current && result.sessionKey) {
           setResolvedSessionKey(result.sessionKey);
           // Also update the instance in local state so the key persists
           setAgentInstances(prev =>
@@ -644,6 +675,7 @@ function ChatPageInner() {
         }
       })
       .catch(console.error);
+    return () => { cancelled = true; };
   }, [selectedInstanceId]);
 
   // ── Derived instance state ──
@@ -1253,6 +1285,7 @@ function ChatPageInner() {
   const hasMoreHistory = historyTotal > messages.length;
 
   const openChatListItem = useCallback((item: ChatListItem) => {
+    directSelectionRef.current = null;
     if (item.kind === 'agent') {
       setSelectedAgentId(item.agent.id);
       setMobileAgentChosen(true);
@@ -1294,7 +1327,7 @@ function ChatPageInner() {
       setMobileView('chat');
       return;
     }
-    if (isMobileViewport === true && !hasExplicitChatTarget && !mobileAgentChosen && selectedInstanceId === null && !resolvedSessionKey) {
+    if (isMobileViewport === true && !mobileAgentChosen) {
       setMobileView('agents');
       return;
     }
@@ -1307,7 +1340,7 @@ function ChatPageInner() {
       return;
     }
     setMobileView('runs');
-  }, [hasExplicitChatTarget, isMobileViewport, mobileAgentChosen, overrideSessionKey, selectedAgentId, selectedInstanceId, activeSessionKey, resolvedSessionKey]);
+  }, [isMobileViewport, mobileAgentChosen, overrideSessionKey, selectedAgentId, selectedInstanceId, activeSessionKey]);
 
   const hasDesktopChatHeader = !overrideSessionKey;
 
@@ -1399,11 +1432,7 @@ function ChatPageInner() {
                 value={selectedProjectId ?? ''}
                 onChange={event => {
                   const nextProjectId = event.target.value ? Number(event.target.value) : null;
-                  setSelectedProjectId(nextProjectId);
-                  setMobileAgentChosen(false);
-                  setMobileView('agents');
-                  setSelectedInstanceId(null);
-                  setResolvedSessionKey(null);
+                  window.history.replaceState(null, '', chatFilterHref(nextProjectId, null));
                 }}
                 className="h-9 w-full appearance-none rounded-md border border-slate-700 bg-slate-900/70 pl-3 pr-8 text-xs text-slate-200 outline-none transition-colors hover:border-slate-600 focus:border-amber-400"
                 aria-label="Filter chats by project"
@@ -1412,6 +1441,27 @@ function ChatPageInner() {
                 {projects.map(project => (
                   <option key={project.id} value={project.id}>{project.name}</option>
                 ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="chat-agent-filter" className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              <Bot className="w-3 h-3" /> Agent
+            </label>
+            <div className="relative">
+              <select
+                id="chat-agent-filter"
+                aria-label="Filter chats by agent"
+                value={agentFilterId ?? ''}
+                onChange={event => {
+                  const agentId = event.target.value ? Number(event.target.value) : null;
+                  window.history.replaceState(null, '', chatFilterHref(selectedProjectId, agentId));
+                }}
+                className="h-9 w-full appearance-none rounded-md border border-slate-700 bg-slate-900/70 pl-3 pr-8 text-xs text-slate-200 outline-none transition-colors hover:border-slate-600 focus:border-amber-400"
+              >
+                <option value="">All agents</option>
+                {filteredAgents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
               </select>
               <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
             </div>
@@ -1425,7 +1475,7 @@ function ChatPageInner() {
             </div>
           ) : chatListItems.length === 0 ? (
             <p className="px-4 text-slate-500 text-xs mt-3">
-              {selectedProject ? 'No chats for this project yet' : 'No chats yet'}
+              {agentFilterId !== null ? 'No chats for this agent yet' : selectedProject ? 'No chats for this project yet' : 'No chats yet'}
             </p>
           ) : (
             <>
@@ -1612,6 +1662,7 @@ function ChatPageInner() {
                 key={instance.id}
                 onClick={() => {
                   if (canOpenRun) {
+                    directSelectionRef.current = null;
                     setSelectedInstanceId(instance.id);
                     setMobileView('chat');
                   }
@@ -1804,10 +1855,15 @@ function ChatPageInner() {
   );
 }
 
+function ChatPageForLocation() {
+  const searchParams = useSearchParams();
+  return <ChatPageInner key={searchParams.toString()} searchParams={searchParams} />;
+}
+
 export default function ChatPage() {
   return (
     <Suspense fallback={<div className="flex items-center justify-center h-full"><div className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" /></div>}>
-      <ChatPageInner />
+      <ChatPageForLocation />
     </Suspense>
   );
 }

@@ -9,6 +9,11 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+### Changed
+
+- Agent Info shows the runtime and explains the sandbox and reasoning effort for Codex agents. Codex cards also show both settings.
+- Chats can be filtered by project and agent. The Chat button on an agent’s detail page opens its direct conversation with both filters set.
+
 ## [0.2.0] - Unreleased
 
 The first release from this repository. Earlier `@nordinit/agent-hq` 0.1.x packages were preview
