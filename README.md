@@ -14,6 +14,57 @@ Agent HQ sits between your planning system and your AI agent runtimes. It gives 
 
 ---
 
+## Quickstart
+
+Use Node.js 22 or newer. For the dashboard and webhook agents, install Docker with Compose v2. For Claude Code or Codex agents, use native mode on the machine where the agent CLI is installed and signed in.
+
+The PostgreSQL quickstart requires **0.2.0 or newer**. Check the version before starting. If npm still returns a 0.1.x preview, use the [source checkout instructions](#docker-compose). Existing preview users need a fresh PostgreSQL database and should keep their old data volume.
+
+```bash
+npm install -g @nordinit/agent-hq@latest
+npm list -g @nordinit/agent-hq --depth=0
+```
+
+Start the Docker deployment and sign in:
+
+```bash
+agent-hq start
+agent-hq open
+```
+
+`agent-hq start` uses Docker Compose (PostgreSQL 17 included) when Docker is available. On first start it generates an operator token and keeps it in `~/.agent-hq/.env`. `agent-hq open` opens the UI at `http://localhost:3500` already signed in.
+
+You can also run without a global install:
+
+```bash
+npx @nordinit/agent-hq@latest start
+```
+
+Common commands:
+
+```bash
+agent-hq start      # start Agent HQ (Docker by default)
+agent-hq restart
+agent-hq status
+agent-hq stop
+agent-hq open       # open the UI, signed in
+agent-hq token      # print the operator token
+```
+
+For Claude Code or Codex, set `DATABASE_URL` to a fresh PostgreSQL 17 database, then run:
+
+```bash
+agent-hq start --no-docker
+agent-hq onboard
+agent-hq open
+```
+
+Docker installs fetch the images matching the CLI version. To update a 0.2.x Docker install, back up the database, reinstall the CLI with `npm install -g @nordinit/agent-hq@latest`, and run `agent-hq start` again. See [CLI setup](cli/README.md).
+
+`agent-hq onboard` asks where your agents run — Claude Code (recommended), Codex, or OpenClaw — and creates starter records through the API. Claude Code and Codex agents use that CLI's own login, so it must be installed and logged in on the machine where Agent HQ runs; the Docker images don't include either CLI, so use `agent-hq start --no-docker` for them. OpenClaw also asks for a model provider and a gateway. The starter agents it creates are allowed to run on this machine; an agent you add later needs the `host.execute` permission on its Capability map first (see [`docs/agent-capability-map.md`](docs/agent-capability-map.md#letting-an-agent-run)). `agent-hq init` writes a first-install setup plan to `~/.agent-hq/config.json` (`--dry-run` prints it without writing). The design contract for the guided setup is [`docs/cli-onboarding.md`](docs/cli-onboarding.md); not all of it is implemented yet.
+
+---
+
 ## Why Agent HQ exists
 
 AI agents can now write code, run tests, call tools, update files, and operate inside real environments.
@@ -91,40 +142,6 @@ The same workflow model can also be used for:
 
 ---
 
-## Quickstart
-
-Install the Agent HQ CLI:
-
-```bash
-npm install -g @nordinit/agent-hq
-agent-hq start
-agent-hq open
-```
-
-`agent-hq start` uses Docker Compose (PostgreSQL 17 included) when Docker is available. On first start it generates an operator token and keeps it in `~/.agent-hq/.env`. `agent-hq open` opens the UI at `http://localhost:3500` already signed in.
-
-You can also run without a global install:
-
-```bash
-npx @nordinit/agent-hq start
-```
-
-Common commands:
-
-```bash
-agent-hq start      # start Agent HQ (Docker by default)
-agent-hq restart
-agent-hq status
-agent-hq stop
-agent-hq open       # open the UI, signed in
-agent-hq token      # print the operator token
-```
-
-To run the API and UI as native Node processes against your own PostgreSQL server, use `agent-hq start --no-docker` with `DATABASE_URL` set. See [`cli/README.md`](cli/README.md).
-
-`agent-hq onboard` asks where your agents run — Claude Code (recommended), Codex, or OpenClaw — and creates starter records through the API. Claude Code and Codex agents use that CLI's own login, so it must be installed and logged in on the machine where Agent HQ runs; the Docker images don't include either CLI, so use `agent-hq start --no-docker` for them. OpenClaw also asks for a model provider and a gateway. The starter agents it creates are allowed to run on this machine; an agent you add later needs the `host.execute` permission on its Capability map first (see [`docs/agent-capability-map.md`](docs/agent-capability-map.md#letting-an-agent-run)). `agent-hq init` writes a first-install setup plan to `~/.agent-hq/config.json` (`--dry-run` prints it without writing). The design contract for the guided setup is [`docs/cli-onboarding.md`](docs/cli-onboarding.md); not all of it is implemented yet.
-
----
 
 ## Docker Compose
 

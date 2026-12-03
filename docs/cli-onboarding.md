@@ -21,7 +21,7 @@ agent-hq init
 Package runners may also invoke the same binary:
 
 ```bash
-npx @nordinit/agent-hq init
+npx @nordinit/agent-hq@latest init
 ```
 
 `agent-hq init` is the guided setup entrypoint. `agent-hq start` remains the
