@@ -1,3 +1,12 @@
+export function chatFilterHref(projectId: number | null, agentId: number | null, direct = false): string {
+  const params = new URLSearchParams({ project_id: String(projectId ?? 'all') });
+  if (agentId !== null) {
+    params.set('agentId', String(agentId));
+    if (direct) params.set('direct', '1');
+  }
+  return `/chat?${params.toString()}`;
+}
+
 export interface DeepLinkJobInstance {
   id: number;
   agent_id: number;

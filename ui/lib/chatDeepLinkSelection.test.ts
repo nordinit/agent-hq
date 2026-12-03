@@ -2,12 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildFallbackInstanceFromChatSession,
+  chatFilterHref,
   mergeDeepLinkedInstance,
   mergeTargetChatSessions,
   shouldAutoOpenDefaultChat,
   shouldPreserveSelectedDeepLink,
   sortInstancesByCreatedAtDesc,
 } from './chatDeepLinkSelection.ts';
+
+test('an agent detail link opens direct chat and overrides a previously saved project, including for an unassigned agent', () => {
+  assert.equal(chatFilterHref(3, 42, true), '/chat?project_id=3&agentId=42&direct=1');
+  assert.equal(chatFilterHref(null, 42, true), '/chat?project_id=all&agentId=42&direct=1');
+});
+
+test('changing chat filters clears the direct target and supports all agents', () => {
+  assert.equal(chatFilterHref(3, 42), '/chat?project_id=3&agentId=42');
+  assert.equal(chatFilterHref(7, null), '/chat?project_id=7');
+});
 
 test('mergeDeepLinkedInstance inserts a prompt-only starting run missing from the fetched agent list', () => {
   const deepLinked = { id: 4581, agent_id: 97, created_at: '2026-06-03T08:00:00.000Z' };
