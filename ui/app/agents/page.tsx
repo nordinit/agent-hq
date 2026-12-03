@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, Agent, AgentRuntimeType, Project, ClaudeCodeRuntimeConfig, CodexRuntimeConfig, HermesRuntimeConfig, AgentRuntimeConfig, ProviderConnectionRecord, ProviderRecord, ProviderSlug } from '@/lib/api';
 import { useProjectFilterPreference } from '@/lib/projectFilterPreference';
+import { CodexRuntimeDetails } from '@/components/agents/CodexRuntimeDetails';
 import { Card } from '@/components/ui/card';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -1501,10 +1502,8 @@ export default function AgentsPage() {
                   📁 {(agent.runtime_config as ClaudeCodeRuntimeConfig).workingDirectory || '—'}
                 </div>
               )}
-              {agent.runtime_type === 'codex' && agent.runtime_config && (
-                <div className="mt-2 text-xs text-sky-300/70 font-mono bg-sky-950/20 border border-sky-500/10 rounded px-2 py-1 truncate">
-                  ◇ {(agent.runtime_config as CodexRuntimeConfig).sandboxMode || 'workspace-write'} · {(agent.runtime_config as CodexRuntimeConfig).reasoningEffort || 'runtime default'}
-                </div>
+              {agent.runtime_type === 'codex' && (
+                <CodexRuntimeDetails config={agent.runtime_config as CodexRuntimeConfig | null} />
               )}
               {agent.runtime_type === 'hermes' && agent.runtime_config && (
                 <div className="mt-2 text-xs text-fuchsia-300/70 font-mono bg-fuchsia-950/20 border border-fuchsia-500/10 rounded px-2 py-1 truncate">
