@@ -9,6 +9,7 @@ import { printRuntimeStatus, runInit as runApiOnboarding } from './onboarding.mj
 import { ensureOperatorToken, readOperatorToken, signedInUiUrl, withOperatorAuth } from './operator-token.mjs';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const COMPOSE_SOURCE = join(__dirname, '..', 'docker-compose.yml');
 
 // Data directory where we keep the compose file and any local config
@@ -149,7 +150,8 @@ function ensureDataDir() {
   }
   // Copy compose file into data dir so Docker Compose has a stable project dir
   const dest = join(DATA_DIR, 'docker-compose.yml');
-  writeFileSync(dest, readFileSync(COMPOSE_SOURCE));
+  const composeFile = readFileSync(COMPOSE_SOURCE, 'utf8').replaceAll('${AGENT_HQ_RELEASE:?missing package version}', version);
+  writeFileSync(dest, composeFile);
   return DATA_DIR;
 }
 
@@ -278,8 +280,8 @@ function cmdStart(flags) {
   const uiPort = getUiPort();
   const apiPort = getEnv('AGENT_HQ_API_PORT', '3501');
 
-  info('Pulling latest Agent HQ images…');
-  compose(['pull']);
+  info(`Fetching images for Agent HQ ${version}…`);
+  compose(['pull', '--policy', 'missing']);
 
   info('Starting Agent HQ…');
   compose(['up', '-d', '--remove-orphans']);
@@ -396,6 +398,9 @@ export async function run(argv) {
   const flags = parseFlags(argv.slice(1));
 
   switch (command) {
+    case '--version':
+      console.log(version);
+      break;
     case 'init': {
       const code = await cmdInit(argv.slice(1));
       if (code !== 0) process.exit(code);

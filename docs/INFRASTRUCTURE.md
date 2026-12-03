@@ -394,13 +394,9 @@ workspace. Which delivery paths reach the agent depends on the runtime; see
 
 ## 12. CI and releases
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: API lint, tests
-against PostgreSQL 17, and build; the workflow terminology check; UI verify and build; CLI and
-OpenClaw plugin tests; and Docker image builds. CI does not deploy anything.
+CI audits the API and UI lockfiles, tests the API against PostgreSQL 17, verifies the UI, and tests the CLI and OpenClaw plugin. On native Linux amd64 and arm64 runners it packs and installs the npm tarball, starts the versioned images, signs in, and creates and reads a task through the UI proxy.
 
-`.github/workflows/release-images.yml` builds and pushes the multi-arch API and UI images to
-Docker Hub on version tags or a manual run. Deploying a self-hosted install is an operator
-step; see [SELF_HOSTING.md](SELF_HOSTING.md#upgrades).
+Maintainers run `npm run release` to dispatch the release workflow on main. It reruns CI and publishes the tested tarball and both architectures of the tested images. See [release instructions](../CONTRIBUTING.md#publishing-a-release) and [self-hosted upgrades](SELF_HOSTING.md#upgrades).
 
 ---
 
