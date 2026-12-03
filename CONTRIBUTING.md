@@ -149,7 +149,7 @@ Do not open public issues for credential disclosure, auth bypasses, or data-expo
 
 ## Publishing a release
 
-For the first release, configure GitHub repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with push access to both image repositories. In the npm settings for `@nordinit/agent-hq`, authorize the GitHub Actions trusted publisher for user `nordinit`, repository `agent-hq`, workflow `release-images.yml`, with direct `npm publish` enabled and the environment field empty. The release uses short-lived npm authentication. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+For the first release, configure GitHub repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with push access to both image repositories. In the npm settings for `@nordinit/agent-hq`, authorize the GitHub Actions trusted publisher for user `nordinit`, repository `agent-hq`, workflow `release-images.yml`, with only `npm stage publish` allowed. Leave the environment field empty and the direct publishing and dist-tag permissions unchecked. The release uses short-lived npm authentication. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 
 Set the stable release version in `cli/package.json`, update the changelog, and merge to main. From the updated main checkout with the GitHub CLI signed in, run:
 
@@ -157,6 +157,8 @@ Set the stable release version in `cli/package.json`, update the changelog, and 
 npm run release
 ```
 
-Follow **Release npm package and Docker images** in GitHub Actions. Both native architecture tests and the regular CI checks must pass. The workflow reserves the matching Git tag, publishes versioned Docker manifests, publishes the tested npm tarball as `latest`, and creates the GitHub Release. Legacy SQLite launchers still use the old Docker `latest` tags. From 0.2.0 onward, the CLI fetches its own version of both images.
+Follow **Release npm package and Docker images** in GitHub Actions. After CI passes, the workflow publishes the Git tag and both versioned Docker images, then stages the tested npm tarball for `latest`. The legacy Docker `latest` tags continue to serve SQLite preview launchers.
 
-If a registry step fails, rerun the failed job on the same workflow run. The job checks the existing Git revision, Docker image IDs on both architectures, and npm tarball integrity before resuming. A new commit after tagging requires a new version.
+Sign in to npmjs.com and open **Staged Packages**. Match the package, version, tag, and SHA-1 against the Actions summary, then approve with 2FA. Approval makes the package public on npm. The final GitHub job checks the public version and tarball integrity before creating the GitHub Release. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
+
+The final job checks for approval for 30 minutes. If you approve later, rerun the failed final job on the same Actions run. If staging was interrupted and npm reports the version is already staged, verify the pending tarball against the tested artifact before approving, then rerun the failed jobs. A new commit after tagging requires a new version.
