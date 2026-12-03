@@ -396,7 +396,7 @@ workspace. Which delivery paths reach the agent depends on the runtime; see
 
 CI audits the API and UI lockfiles, tests the API against PostgreSQL 17, verifies the UI, and tests the CLI and OpenClaw plugin. On native Linux amd64 and arm64 runners it packs and installs the npm tarball, starts the versioned images, signs in, and creates and reads a task through the UI proxy.
 
-Maintainers run `npm run release` to dispatch the release workflow on main. It reruns CI and publishes the tested tarball and both architectures of the tested images. See [release instructions](../CONTRIBUTING.md#publishing-a-release) and [self-hosted upgrades](SELF_HOSTING.md#upgrades).
+Maintainers run `npm run release` to dispatch the release workflow on main. It reruns CI, publishes both architectures of the tested Docker images, and stages the npm tarball. A maintainer approves the package with 2FA. The workflow verifies its public integrity before creating the GitHub Release. See [release instructions](../CONTRIBUTING.md#publishing-a-release) and [self-hosted upgrades](SELF_HOSTING.md#upgrades).
 
 ---
 

@@ -32,8 +32,11 @@ jobs:
     with:
       keep_artifacts: true
 
-  publish:
+  stage:
+    name: Publish versioned Docker images and stage npm tarball
     needs: verify
+    outputs:
+      integrity: ${{ steps.stage.outputs.integrity }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -43,6 +46,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Install npm with staged publishing support
+        run: npm install --global npm@11.16.0
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -52,7 +57,20 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Publish verified artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Stage verified release
+        id: stage
         run: bash scripts/release/publish.sh
+
+  finalize:
+    name: Verify npm approval and create GitHub Release
+    needs: stage
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify public tarball
+        env:
+          EXPECTED_INTEGRITY: ${{ needs.stage.outputs.integrity }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release/finalize.sh
