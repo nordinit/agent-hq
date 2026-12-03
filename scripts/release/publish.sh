@@ -76,13 +76,14 @@ if (( ${#pending[@]} )); then
   done
 fi
 
-# Old SQLite-based CLIs consume Docker :latest. Only publish versioned images here.
-# npm latest changes last, when both images and the matching native source tag exist.
+# The images and Git tag must exist before a maintainer can approve the CLI.
 if [[ -z $existing ]]; then
-  npm publish "$package" --access public --tag latest --provenance
+  npm stage publish "$package" --access public --tag latest --provenance
+  {
+    echo "### npm approval pending for @nordinit/agent-hq@$version"
+    echo "Review this version in **Staged Packages** on npmjs.com and approve with 2FA."
+    echo "Expected SHA-1: $(sha1sum "$package" | cut -d ' ' -f 1)"
+    echo "Expected integrity: $integrity"
+  } >> "$GITHUB_STEP_SUMMARY"
 fi
-test "$(npm view "@nordinit/agent-hq@latest" dist.integrity --prefer-online)" = "$integrity"
-if ! gh release view "$tag" >/dev/null 2>&1; then
-  gh release create "$tag" --verify-tag --title "Agent HQ $version" --generate-notes \
-    --notes "Install with npm install -g @nordinit/agent-hq@latest. See CHANGELOG.md at this tag for upgrade requirements."
-fi
+echo "integrity=$integrity" >> "$GITHUB_OUTPUT"
