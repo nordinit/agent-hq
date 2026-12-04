@@ -1,4 +1,5 @@
-import { classifyClaudeRun, retryNotBeforeFromRateLimit, type ClassifyClaudeRunInput } from './errors';
+import { classifyClaudeRun, retryNotBeforeFromRateLimit, type ClassifyClaudeRunInput, claudeRuntimeFailureCode } from './errors';
+import type { ClaudeFailureClassification } from './types';
 import { parseClaudeStreamJson, type ClaudeRateLimitInfo } from './streamJson';
 import { CANONICAL_TIMESTAMP_PATTERN } from '../../lib/timestamps';
 
@@ -145,7 +146,7 @@ describe('classifyClaudeRun precedence', () => {
       input({ timedOut: true, timeoutSeconds: 900, exitCode: null, signal: 'SIGKILL' }),
     );
     expect(verdict).toMatchObject({ code: 'timeout', family: 'runtime' });
-    expect(verdict.summary).toContain('900s');
+    expect(verdict.summary).toContain('maximum duration of 15 minutes');
     expect(verdict.summary).toContain('SIGKILL');
   });
 
@@ -307,6 +308,26 @@ describe('classifyClaudeRun infra classification', () => {
       failedWith(['request failed'], { api_error_status: '401' }),
     );
     expect(verdict.code).toBe('claude_auth_required');
+  });
+
+  it('detects auth when the CLI could not refresh its login', () => {
+    // The exact text of the 2026-11-28 outage, which used to be filed as a plain nonzero exit.
+    const verdict = classifyClaudeRun(
+      failedWith(['Failed to authenticate: OAuth session expired and could not be refreshed']),
+    );
+    expect(verdict).toMatchObject({ code: 'claude_auth_required', family: 'infra' });
+    expect(claudeRuntimeFailureCode(verdict)).toBe('sign_in_required');
+  });
+
+  it('reports only the causes the shared runtime vocabulary names', () => {
+    const verdict = (code: ClaudeFailureClassification['code'], family: ClaudeFailureClassification['family'] = 'infra') =>
+      claudeRuntimeFailureCode({ code, family, summary: '' });
+    expect(verdict('provider_quota')).toBe('provider_limit');
+    expect(verdict('timeout', 'runtime')).toBe('timeout');
+    expect(verdict('nonzero_exit', 'runtime')).toBeUndefined();
+    expect(verdict('model_not_found')).toBeUndefined();
+    // A successful run reuses the no_result code with family none, and reports nothing.
+    expect(verdict('no_result', 'none')).toBeUndefined();
   });
 
   it('detects auth from stderr when the result carried nothing', () => {

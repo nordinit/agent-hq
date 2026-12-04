@@ -32,7 +32,7 @@ It provides:
 │                                                            │
 │  Dashboard | Agents | Teams | Tasks | Projects | Workflows │
 │  Workflow Definitions | Task Routing | Model Routing       │
-│  Telemetry | Capabilities | Workspaces | Chat | Settings   │
+│  Metrics | Capabilities | Workspaces | Chat | Settings   │
 └─────────────────────────┬──────────────────────────────────┘
                           │ HTTP (server-side proxy, operator token)
                           ▼
@@ -50,7 +50,7 @@ It provides:
 │  - contract generation (workflow + transport)              │
 │  - release evidence + integrity                            │
 │  - runtime end-event ingestion for transcript truth        │
-│  - telemetry capture and queries                           │
+│  - metrics capture and queries                             │
 └───────────────┬───────────────────────┬────────────────────┘
                 │                       │
                 ▼                       ▼
@@ -88,9 +88,9 @@ check passes:
 | Watchdog | 60s | Startup, authenticated Agent HQ call freshness, and execution-timeout detection; stops and records stale runs |
 | Worktree prune | 30 min | Removes orphaned task worktrees |
 | Workflow check | 5 min | Completes workflows that reached their time or run limit |
-| Telemetry workers | continuous | Project captured observations; run queued telemetry queries |
+| Metrics workers | continuous | Project captured observations; run queued metric queries |
 
-`AGENT_HQ_DISABLE_AUTOMATION=1` turns off the reconciler and watchdog (telemetry capture keeps
+`AGENT_HQ_DISABLE_AUTOMATION=1` turns off the reconciler and watchdog (metrics capture keeps
 running). Task mutations also trigger an immediate dispatch pass for the affected project.
 
 ---
@@ -157,7 +157,7 @@ Hermes runtime setup, config, and troubleshooting live in [Hermes Runtime Suppor
 ### 5.4 Job dispatch / run tracking
 Job instances track: dispatched/started/completed timestamps, session key, heartbeats, artifacts, token usage, abort state, and worktree path. Local CLI runtimes also record durable runtime executions and checkpoints so a restarted API can decide what happened to a run.
 
-The watchdog uses `job_instances.first_agent_call_at` and `last_agent_call_at`, written at the authenticated, scoped Agent HQ API boundary. Task/context reads, task notes, writes and explicit check-ins count when the request carries the dispatched instance and durable run IDs and still owns that run. Operator requests, MCP discovery/preflight, other agents, stale runs and runtime-generated telemetry do not renew activity. It never reads runtime transcripts, session files or process state to decide liveness. Expiry locks and rereads the instance before failing it; an inbound call committed during the scan prevents a stale abort. The configured execution-time limit remains a separate cap. Existing runs without inbound-call timestamps retain their recorded start/dispatch baseline.
+The watchdog uses `job_instances.first_agent_call_at` and `last_agent_call_at`, written at the authenticated, scoped Agent HQ API boundary. Task/context reads, task notes, writes and explicit check-ins count when the request carries the dispatched instance and durable run IDs and still owns that run. Operator requests, MCP discovery/preflight, other agents, stale runs and runtime-generated telemetry do not renew activity. It never reads runtime transcripts, session files or process state to decide liveness. Expiry locks and rereads the instance before failing it; an inbound call committed during the scan prevents a stale abort. A run is failed after an hour without such a call (the agent's `heartbeat_stale_seconds`), and after 24 hours in total however active it is (the agent's `timeout_seconds`). Existing runs without inbound-call timestamps retain their recorded start/dispatch baseline.
 
 The task dispatcher and review reconciler lock the agent and task in the same database transaction, recheck availability, and create/link a queued instance before preparing the workspace or launching a runtime. Failed or cancelled preparation releases only its own claim. This coordinates mutation-triggered passes with periodic reconciliation across processes.
 
@@ -174,8 +174,8 @@ Requirement rows can be blocking (`block`) or warning-only (`warn`). `required` 
 
 The starter Development workflow gates `completed_for_review` on `review_branch` and `review_commit`, and `qa_pass` on status `review` plus a `qa_verified_commit` that matches `review_commit`.
 
-### 5.6 Telemetry
-Configurable telemetry (`/api/v1/telemetry/v2`): database triggers capture observations from canonical tables into an outbox inside the writer's transaction; versioned metric, profile, report, and dashboard definitions are evaluated against them, and every result keeps its contributing records. See [telemetry-capture-inventory.md](telemetry-capture-inventory.md), [telemetry-analysis-and-dashboards.md](telemetry-analysis-and-dashboards.md), and [dashboard-pages.md](dashboard-pages.md).
+### 5.6 Metrics
+Configurable metrics (`/api/v1/metrics`): database triggers capture observations from canonical tables into an outbox inside the writer's transaction; versioned metric, profile, report, and dashboard definitions are evaluated against them, and every result keeps its contributing records. See [metrics-capture-inventory.md](metrics-capture-inventory.md), [metrics-analysis-and-dashboards.md](metrics-analysis-and-dashboards.md), and [dashboard-pages.md](dashboard-pages.md).
 
 ### 5.7 Authentication
 Every `/api/v1` request carries the operator token or an agent MCP key; `/mcp` authenticates its own key or OAuth grant. See [SELF_HOSTING.md#authentication](SELF_HOSTING.md#authentication).
@@ -211,7 +211,7 @@ All routes are under `api/src/routes/`.
 | `skills.ts` | `/api/v1/skills` | Skill directory management |
 | `tasks.ts` | `/api/v1/tasks` | Task CRUD + outcome + evidence + integrity + notes + relationships + attachments |
 | `teams.ts` | `/api/v1/teams` | Teams, members, shared grants, routing templates |
-| `telemetry-v2.ts` | `/api/v1/telemetry/v2` | Configurable telemetry: catalog, metrics, profiles, reports, dashboard pages, queries, export/import |
+| `metrics.ts` | `/api/v1/metrics` | Configurable metrics: catalog, metrics, profiles, reports, dashboard pages, queries, export/import |
 | `tenants.ts` | `/api/v1/tenants` | Tenants and the active tenant |
 | `tools.ts` | `/api/v1/tools` | Tool registry CRUD + agent assignments |
 | `workflow-files.ts` | `/api/v1/projects/:projectId/workflows/:workflowId/files` | Workflow-scoped file uploads and version history |
@@ -254,11 +254,11 @@ Dispatch startup failures retry without an attempt limit. The wait increases by 
 - `instance_artifacts` — per-instance stage, summary, commit, branch, heartbeat timestamps, stale flag, and `transcript_cursor` (how far an OpenClaw session file has been ingested; migration 50 moved it here from `openclaw_transcript_ingest_state`)
 - `chat_messages` — transcript with event types (text, thought, tool_call, tool_result, turn_start, system, error)
 - `logs` — execution logs per instance/agent
-- `telemetry_*` — configurable telemetry (`/api/v1/telemetry/v2`): versioned definitions, captured observations, retained query results, coverage
+- `telemetry_*` — configurable metrics (`/api/v1/metrics`); the tables keep their original `telemetry_` names: versioned definitions, captured observations, retained query results, coverage
 - `task_outcome_metrics` — legacy per-task summary; task creation maintains `spawned_defects`, read by task reads and reflection context
-- `task_events` — task status transitions, read by routing traces and telemetry backfill
+- `task_events` — task status transitions, read by routing traces and metrics backfill
 
-See [telemetry-legacy-consumers.md](telemetry-legacy-consumers.md) for the removed v1 telemetry API.
+See [metrics-legacy-consumers.md](metrics-legacy-consumers.md) for the removed v1 telemetry API.
 
 ### 7.6 Supporting tables
 tenants, projects, workflows, workflow types and their statuses/outcomes/task types/relationship types, task_field_schemas, task_notes, task_history, task_relationships, task_dependencies, task_attachments, project_files, workflow_files, recurring_task_series, recurring_task_runs, teams, team_members, provider_config, provider_connections, github_identities, tools, agent_tool_assignments, mcp_servers, agent_mcp_assignments, agent_mcp_capability_policies, mcp_api_keys, mcp_oauth_*, skills, app_settings, notification_records, security_events, dispatch_log.
@@ -373,8 +373,8 @@ own model. The default install adds project rules for up to 2, 5, and 13 story p
 |---|---|
 | Poll interval | 60s |
 | Start check-in grace | 5 min (per-agent override) |
-| Heartbeat stale | 10 min (per-agent override) |
-| Execution timeout | 20 min, or the agent's `timeout_seconds` |
+| Idle timeout (no authenticated Agent HQ call) | 60 min, or the agent's `heartbeat_stale_seconds` |
+| Maximum run time | 24 h, or the agent's `timeout_seconds`, plus 2 min grace (Claude Code and Codex stop their own process at the exact limit) |
 | Orphaned worktree prune | every 30 min |
 
 The legacy per-agent job scheduler is disabled; the recurring task series scheduler, run from the
@@ -394,13 +394,9 @@ workspace. Which delivery paths reach the agent depends on the runtime; see
 
 ## 12. CI and releases
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: API lint, tests
-against PostgreSQL 17, and build; the workflow terminology check; UI verify and build; CLI and
-OpenClaw plugin tests; and Docker image builds. CI does not deploy anything.
+CI audits the API and UI lockfiles, tests the API against PostgreSQL 17, verifies the UI, and tests the CLI and OpenClaw plugin. On native Linux amd64 and arm64 runners it packs and installs the npm tarball, starts the versioned images, signs in, and creates and reads a task through the UI proxy.
 
-`.github/workflows/release-images.yml` builds and pushes the multi-arch API and UI images to
-Docker Hub on version tags or a manual run. Deploying a self-hosted install is an operator
-step; see [SELF_HOSTING.md](SELF_HOSTING.md#upgrades).
+Maintainers run `npm run release` to dispatch the release workflow on main. It reruns CI, publishes both architectures of the tested Docker images, and stages the npm tarball. A maintainer approves the package with 2FA. The workflow verifies its public integrity before creating the GitHub Release. See [release instructions](../CONTRIBUTING.md#publishing-a-release) and [self-hosted upgrades](SELF_HOSTING.md#upgrades).
 
 ---
 

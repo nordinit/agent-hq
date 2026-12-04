@@ -82,3 +82,44 @@ describe('applyRuntimeEndToJobInstance token usage persistence', () => {
     });
   });
 });
+
+describe('applyRuntimeEndToJobInstance failure code', () => {
+  beforeEach(async () => {
+    await setupTestDb();
+  });
+
+  afterEach(async () => {
+    await teardownTestDb();
+  });
+
+  async function endRun(id: number, event: Record<string, unknown>): Promise<string | null> {
+    const db = getDb();
+    const agentId = await seedAgent();
+    await db.run(`INSERT INTO job_instances (id, agent_id, status, session_key) VALUES (?, ?, 'running', ?)`, id, agentId, `run:${id}`);
+    await applyRuntimeEndToJobInstance(db, {
+      instanceId: id,
+      runtimeName: 'Claude Code',
+      event: { type: 'runEnded', source: 'claude-code', sessionKey: `run:${id}`, endedAt: '2026-11-28 22:30:10.000', ...event } as never,
+    });
+    return await db.value(`SELECT failure_code FROM job_instances WHERE id = ?`, id) as string | null;
+  }
+
+  it('keeps the cause the runtime reported', async () => {
+    expect(await endRun(916, { success: false, reason: 'error', error: 'reworded', failureCode: 'sign_in_required' }))
+      .toBe('sign_in_required');
+  });
+
+  it('reads the mirrored code when the reconciler rebuilt the event from metadata', async () => {
+    expect(await endRun(917, { success: false, reason: 'error', error: 'reworded', metadata: { failure_code: 'provider_limit' } }))
+      .toBe('provider_limit');
+  });
+
+  it('records no cause for a successful run', async () => {
+    expect(await endRun(918, { success: true, reason: 'completed', failureCode: 'sign_in_required' })).toBeNull();
+  });
+
+  it('records no cause for a code outside the shared vocabulary', async () => {
+    expect(await endRun(919, { success: false, reason: 'error', error: 'x', failureCode: 'made_up' })).toBeNull();
+  });
+});
+

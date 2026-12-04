@@ -30,10 +30,7 @@ export async function POST(req: NextRequest) {
   return signIn(req, String(form?.get('token') ?? ''), form?.get('next')?.toString() ?? null);
 }
 
-/**
- * Pages reached without a session, and `/login?token=…`, both rewritten here by middleware.ts.
- * The redirect either shows the sign-in page or signs in and drops the token from the URL.
- */
+/** Redirect anonymous page visits to the sign-in form. Only POST can create a session. */
 export async function GET(req: NextRequest) {
-  return signIn(req, req.nextUrl.searchParams.get('token'), req.nextUrl.searchParams.get('next'));
+  return signIn(req, null, req.nextUrl.searchParams.get('next'));
 }

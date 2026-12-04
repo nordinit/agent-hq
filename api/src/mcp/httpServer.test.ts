@@ -254,6 +254,29 @@ describe('MCP Streamable HTTP transport', () => {
     expect(first.status).not.toBe(429);
     expect(second.status).toBe(429);
   });
+
+  it('gives each agent run its own budget on the shared agent key', async () => {
+    harness = await startHarness({ rateLimitRpm: 1 });
+
+    const send = (run?: string) => fetch(`${harness!.baseUrl}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${VALID_KEY}`,
+        ...(run ? { 'x-agent-hq-instance-id': run, 'x-agent-hq-durable-run-id': `durable-${run}` } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+
+    expect((await send('7')).status).not.toBe(429);
+    expect((await send('8')).status).not.toBe(429);
+    expect((await send()).status).not.toBe(429);
+    const limited = await send('7');
+    expect(limited.status).toBe(429);
+    await expect(limited.json()).resolves.toMatchObject({ error: { message: expect.stringContaining('for this agent run') } });
+    expect((await send()).status).toBe(429);
+  });
 });
 
 describe('resolveMcpHttpConfigFromEnv', () => {

@@ -24,8 +24,24 @@
 
 import { detectProviderLimitFailureText } from '../providerLimitFailure';
 import { timestampFromEpochMs } from '../../lib/timestamps';
+import { describeRunLimit } from '../../domains/runs/runLimits';
 import { type ClaudeRateLimitInfo, type ClaudeStreamAccumulator } from './streamJson';
 import { type ClaudeErrorCode, type ClaudeFailureClassification } from './types';
+import type { RuntimeFailureCode } from '../runtimeFailure';
+
+/**
+ * This adapter's verdict in the shared vocabulary every runtime reports (runtimeFailure.ts).
+ * Codes with no shared equivalent report nothing, and the failure reason falls back to the text.
+ */
+export function claudeRuntimeFailureCode(classification: ClaudeFailureClassification): RuntimeFailureCode | undefined {
+  if (classification.family === 'none') return undefined;
+  switch (classification.code) {
+    case 'claude_auth_required': return 'sign_in_required';
+    case 'provider_quota': return 'provider_limit';
+    case 'timeout': return 'timeout';
+    default: return undefined;
+  }
+}
 
 // ── Input ────────────────────────────────────────────────────────────────────
 
@@ -65,7 +81,8 @@ const AUTH_PATTERNS: readonly RegExp[] = [
   /\binvalid api key\b/i,
   /\bauthentication[_\s-]?error\b/i,
   /\binvalid bearer token\b/i,
-  /\boauth token (?:has )?expired\b/i,
+  /\boauth (?:session|token) (?:has )?expired\b/i,
+  /\bfailed to authenticate\b/i,
   /\bplease run\s*`?\/login`?/i,
   /\brun\s*`?\/login`?\s*to\b/i,
   /\bnot logged in\b/i,
@@ -305,7 +322,7 @@ export function classifyClaudeRun(input: ClassifyClaudeRunInput): ClaudeFailureC
       code: 'timeout',
       family: 'runtime',
       summary:
-        `Run exceeded its ${input.timeoutSeconds}s limit and was terminated` +
+        `Run reached its maximum duration of ${describeRunLimit(input.timeoutSeconds)} and was terminated` +
         `${signalSuffix(input.signal)}.`,
     };
   }

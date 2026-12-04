@@ -1,4 +1,4 @@
-import { classifyCodexRun } from './errors';
+import { classifyCodexRun, codexRuntimeFailureCode } from './errors';
 import { CodexStreamAccumulator } from './streamJson';
 
 function accumulator(...events: Array<Record<string, unknown>>): CodexStreamAccumulator {
@@ -31,6 +31,10 @@ describe('classifyCodexRun', () => {
 
   it('separates auth, quota, sandbox, timeout, and operator abort', () => {
     expect(classifyCodexRun({ ...base, exitCode: 1, stderr: 'Not logged in; run codex login', accumulator: accumulator() }).code).toBe('codex_auth_required');
+    expect(classifyCodexRun({ ...base, exitCode: 1, stderr: 'Failed to authenticate: token refresh was rejected', accumulator: accumulator() }).code).toBe('codex_auth_required');
+    expect(codexRuntimeFailureCode(classifyCodexRun({ ...base, exitCode: 1, stderr: 'Not logged in; run codex login', accumulator: accumulator() }))).toBe('sign_in_required');
+    expect(codexRuntimeFailureCode(classifyCodexRun({ ...base, exitCode: 1, stderr: 'HTTP 429 rate limit exceeded', accumulator: accumulator() }))).toBe('provider_limit');
+    expect(codexRuntimeFailureCode(classifyCodexRun({ ...base, exitCode: 1, stderr: 'sandbox violation: operation not permitted', accumulator: accumulator() }))).toBeUndefined();
     expect(classifyCodexRun({ ...base, exitCode: 1, stderr: 'HTTP 429 rate limit exceeded', accumulator: accumulator() }).code).toBe('provider_quota');
     expect(classifyCodexRun({ ...base, exitCode: 1, stderr: 'sandbox violation: operation not permitted', accumulator: accumulator() }).code).toBe('sandbox_denied');
     expect(classifyCodexRun({ ...base, timedOut: true, accumulator: accumulator() }).code).toBe('timeout');

@@ -4,13 +4,21 @@ CLI launcher for [Agent HQ](https://github.com/nordinit/agent-hq).
 
 ## Quick start
 
+Install Node.js 22 or newer, then install the current stable CLI and check its version.
+
 ```bash
-npm install -g @nordinit/agent-hq
+npm install -g @nordinit/agent-hq@latest
+npm list -g @nordinit/agent-hq --depth=0
+```
+
+This guide requires 0.2.0 or newer. If npm returns a 0.1.x preview, use the [source checkout](https://github.com/nordinit/agent-hq#docker-compose). Preview databases require a fresh PostgreSQL install.
+
+```bash
 agent-hq start
 agent-hq open
 ```
 
-When Docker is available, `start` pulls and launches the packaged Compose stack: PostgreSQL
+When Docker is available, `start` fetches matching versioned images and launches the packaged Compose stack: PostgreSQL
 17, a one-shot migration service, the API, and the UI. Data persists in the
 `agent-hq-postgres-data` volume; agent workspaces, editable contracts, and uploads persist in the
 `agent-hq-workspaces`, `agent-hq-contracts`, and `agent-hq-uploads` volumes. The UI is available at
@@ -21,7 +29,7 @@ When Docker is available, `start` pulls and launches the packaged Compose stack:
 
 Every API request and every UI session needs the operator token. The first `start` generates
 one and keeps it in `~/.agent-hq/.env` (mode `0600`); an `AGENT_HQ_OPERATOR_TOKEN` in the
-environment takes precedence. `agent-hq open` opens the UI signed in, and `agent-hq token`
+environment takes precedence. `agent-hq open` opens the UI in your browser, and `agent-hq token`
 prints the token, for example to paste on the sign-in page or to send as
 `Authorization: Bearer <token>` from a script.
 
@@ -56,7 +64,7 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/agent_hq \
 If Docker is unavailable, plain `start` exits with setup guidance. Native mode is
 selected only by `--no-docker`, even when a PostgreSQL URL is already present.
 
-Native mode caches source under `~/.agent-hq/source/`, installs dependencies,
+Outside a source checkout, native mode fetches the Git tag matching the installed CLI and caches source under `~/.agent-hq/source/`, installs dependencies,
 builds API/UI, runs the explicit database install command, and manages the two
 Node processes through `~/.agent-hq/local.json`. Connection URLs are never stored
 in that state file.
@@ -71,7 +79,7 @@ in that state file.
 | `agent-hq restart` | Restart Agent HQ |
 | `agent-hq stop` | Stop Agent HQ |
 | `agent-hq status` | Show runtime status |
-| `agent-hq open` | Open the UI, signed in with the operator token |
+| `agent-hq open` | Open the UI and sign in with the operator token when prompted |
 | `agent-hq token` | Print the operator token |
 | `agent-hq help` | Show help |
 

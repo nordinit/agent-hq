@@ -1,5 +1,6 @@
 import { execFile } from 'child_process';
 import { createHash } from 'crypto';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type {
@@ -46,6 +47,29 @@ export function resolveEffectiveClaudeConfigHome(params: {
     throw new Error(`Claude Code profile ${expectedRef} does not match the configured profile (${actualRef}).`);
   }
   return path.resolve(candidate);
+}
+
+/**
+ * The long-lived login an operator stored in the profile with `claude setup-token`, as the
+ * environment the agent process needs to use it.
+ *
+ * Claude Code reads that token from the `env` block of the profile's own settings.json. Agent runs
+ * are launched with `--setting-sources ''` (args.ts), which stops the CLI reading that file, so a
+ * profile signed in this way passed `claude auth status` here and then failed every run with
+ * "OAuth session expired". The launch reads the one variable and hands it to the process it
+ * starts. The token stays in the profile Claude Code owns: it is never stored, logged, or put on
+ * a command line by Agent HQ.
+ */
+export function claudeProfileCredentialEnv(configHome: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(configHome, 'settings.json'), 'utf8')) as unknown;
+    const env = parsed && typeof parsed === 'object' ? (parsed as { env?: unknown }).env : null;
+    const token = env && typeof env === 'object' ? (env as Record<string, unknown>).CLAUDE_CODE_OAUTH_TOKEN : null;
+    return typeof token === 'string' && token.trim() ? { CLAUDE_CODE_OAUTH_TOKEN: token.trim() } : {};
+  } catch {
+    // No settings file, or one the CLI could not read either: the profile's own login applies.
+    return {};
+  }
 }
 
 async function claudeAuthReady(
@@ -174,6 +198,7 @@ export async function prepareClaudeCodeAuthProfiles(
         openclawAuthProvidersSynced: [],
         source: 'operator-managed-cli-profile',
         error: 'The operator-managed Claude Code profile is not authenticated; run `claude auth login` for its effective CLAUDE_CONFIG_DIR.',
+        failureCode: 'sign_in_required',
         details: {
           credential_owner: 'claude-code',
           auth_ready: false,
@@ -201,6 +226,7 @@ export async function prepareClaudeCodeAuthProfiles(
       runtime_cli_version: versionCheck.version,
     },
     ...(ready ? {} : {
+      failureCode: 'sign_in_required' as const,
       error: 'The selected Claude Code profile is not authenticated; run `claude auth login` for its configured CLAUDE_CONFIG_DIR.',
     }),
   };

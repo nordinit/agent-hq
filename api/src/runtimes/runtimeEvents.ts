@@ -1,4 +1,5 @@
 import type { RuntimeTokenUsage } from './runTokenUsage';
+import type { RuntimeFailureCode } from './runtimeFailure';
 
 /**
  * runtimeEvents.ts — Shared runtime completion event contract.
@@ -41,6 +42,7 @@ export type RuntimeEndReason = typeof RUNTIME_END_REASONS[number];
  * - `runId`: runtime-native run identifier when available
  * - `error`: raw runtime error string when the run ended unsuccessfully
  * - `reason`: normalized terminal runtime reason
+ * - `failureCode`: why an unsuccessful run failed, when the runtime can name the cause
  * - `metadata`: transport/runtime-specific details only, never semantic outcomes
  */
 export interface RuntimeEndEvent {
@@ -52,6 +54,13 @@ export interface RuntimeEndEvent {
   runId?: string;
   error?: string;
   reason?: RuntimeEndReason;
+  /**
+   * The cause of an unsuccessful end, in the shared vocabulary of runtimeFailure.ts. Set it
+   * whenever the runtime knows the cause; leave it unset otherwise. Adapters that persist a
+   * durable execution record also mirror it into `metadata.failure_code`, because the reconciler
+   * rebuilds events from that record.
+   */
+  failureCode?: RuntimeFailureCode;
   metadata?: Record<string, unknown>;
   tokenUsage?: RuntimeTokenUsage;
 }

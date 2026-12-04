@@ -223,6 +223,7 @@ describe('Codex managed auth', () => {
       ok: false,
       status: 'failed',
       source: 'operator-managed-cli-profile',
+      failureCode: 'sign_in_required',
       details: { auth_ready: false },
     });
     expect(result.error).toContain('effective CODEX_HOME is not authenticated');

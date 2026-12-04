@@ -39,6 +39,7 @@ import type {
   RuntimeEndEvent,
 } from '../types';
 import { applyRuntimeEndToJobInstance } from '../../domains/runs/runtimeEnd';
+import { runLimitTimerDelayMs } from '../../domains/runs/runLimits';
 import { validateAndLogViolation } from '../../lib/workspaceBoundary';
 import { nowTimestamp } from '../../lib/timestamps';
 import { type Db } from '../../db/adapter/types';
@@ -57,13 +58,13 @@ import {
   localProcessSupervisor,
 } from '../localProcessSupervisor';
 import { normalizeClaudeCodeRuntimeConfig } from './config';
-import { prepareClaudeCodeAuthProfiles, resolveEffectiveClaudeConfigHome } from './auth';
+import { claudeProfileCredentialEnv, prepareClaudeCodeAuthProfiles, resolveEffectiveClaudeConfigHome } from './auth';
 import { buildClaudeArgs } from './args';
 import { resolveClaudeCodeSkillPluginDir } from './skillPlugin';
 import { recordRunMcpToolSnapshots } from '../mcpToolSnapshots';
 import type { McpPreflightResult } from './mcpPreflight';
 import { resolveResumableSessionId } from './resume';
-import { classifyClaudeRun } from './errors';
+import { classifyClaudeRun, claudeRuntimeFailureCode } from './errors';
 import { ClaudeStreamAccumulator, NdjsonDecoder, mcpToolName } from './streamJson';
 import { decodeClaudeStreamEvent, promptTranscriptEvent } from './transcript';
 import { RuntimeTranscriptWriter } from '../transcript/writer';
@@ -453,7 +454,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         ? setTimeout(() => {
             state.timedOut = true;
             localProcessSupervisor.terminate(runId, 'claude-code');
-          }, params.timeoutSeconds * 1000)
+          }, runLimitTimerDelayMs(params.timeoutSeconds))
         : null;
 
     void this.monitorRun({
@@ -652,6 +653,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       }
 
       const success = classification.family === 'none' && !state.aborted;
+      const failureCode = success ? undefined : claudeRuntimeFailureCode(classification);
       runtimeEndEvent = {
         tokenUsage: runtimeTokenUsage(accumulator.finalUsage, accumulator.usage ?? accumulator.partialUsage),
         type: 'runEnded',
@@ -668,11 +670,13 @@ export class ClaudeCodeRuntime implements AgentRuntime {
               ? 'completed'
               : 'error',
         ...(success ? {} : { error: redactSensitiveRuntimeText(classification.summary) }),
+        ...(failureCode ? { failureCode } : {}),
         metadata: {
           exit_code: result.code,
           signal: result.signal,
           stderr: redactSensitiveRuntimeText(args.getStderr()).trim() || null,
           error_code: classification.code,
+          failure_code: failureCode ?? null,
           error_family: classification.family,
           retry_not_before: classification.retryNotBefore ?? null,
           claude_session_id: accumulator.sessionId,
@@ -990,7 +994,8 @@ export class ClaudeCodeRuntime implements AgentRuntime {
   ): NodeJS.ProcessEnv {
     return buildAgentRuntimeEnv({
       agentConfig: config.env,
-      injectedSecrets: params.secretEnv,
+      // The profile's stored setup token first, so a credential resolved for this run outranks it.
+      injectedSecrets: { ...claudeProfileCredentialEnv(claudeConfigHome), ...(params.secretEnv ?? {}) },
       runIdentity: buildRunIdentityEnv(params, cwd),
       // Always pin the exact home validated for the selected opaque provider
       // reference; never let ambient process state retarget the launch.

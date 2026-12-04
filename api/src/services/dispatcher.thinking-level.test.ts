@@ -368,6 +368,78 @@ describe('runDispatcher thinking-level routing', () => {
     await teardownTestDb();
   });
 
+  it('records the cause a runtime reports when its launch check fails', async () => {
+    const db = await setupTestDb();
+    await seedProjectParents(db, {
+      projectTenantId: 4,
+      workflows: [{ id: 10, workflowType: 'generic', tenantId: 4 }],
+    });
+    await db.run(`
+      INSERT INTO agents (id, tenant_id, job_title, project_id, job_instructions, enabled, timeout_seconds, model, skill_names, session_key, name, runtime_type, runtime_config, workspace_path, preferred_provider, sort_rules)
+      VALUES (1, 4, 'Backend Engineer', 86, 'Do the task', 1, 900, 'openai/gpt-5.5', '[]', 'agent:backend:main', 'Cinder', 'openclaw', '{}', '/tmp', 'openai', '[]')
+    `);
+
+    await db.run(`
+      INSERT INTO tasks (id, tenant_id, title, description, status, priority, agent_id, project_id, task_type, workflow_id, created_at, story_points, updated_at)
+      VALUES (382, 4, 'Add thinking routing', 'Implement support', 'ready', 'medium', 1, 86, 'backend', 10, '2026-04-28T20:00:00.000Z', 4, '2026-04-28T20:00:00.000Z')
+    `);
+
+    await db.run(`
+      INSERT INTO story_point_model_routing (tenant_id, project_id, workflow_id, max_points, provider, model, thinking_level, fast_mode, label)
+      VALUES
+        (1, 86, 10, 4, 'openai', 'anthropic/claude-sonnet-4-6', 'medium', 0, 'Tenant 1 Anthropic route'),
+        (4, 86, 10, 4, 'openai', 'openai/gpt-5.5', 'high', 1, 'Tenant 4 OpenAI route')
+    `);
+
+    await db.run(`
+      INSERT INTO workflow_task_routing_rules (tenant_id, workflow_id, project_id, workflow_type, task_type, status, agent_id, priority)
+      VALUES (4, 10, 86, 'generic', 'backend', 'ready', 1, 5)
+    `);
+
+    const dispatchMock = jest.fn(async () => ({ runId: 'never-started' }));
+    const runtime = mockRuntime(dispatchMock);
+    // The wording is deliberately nothing the text matcher knows: only the code can classify it.
+    (runtime.prepareAuthProfiles as jest.Mock).mockResolvedValue({
+      ok: false,
+      status: 'failed',
+      providersSynced: [],
+      runtimeAuthProvidersSynced: [],
+      openclawAuthProvidersSynced: [],
+      error: 'profile session is no longer valid',
+      failureCode: 'sign_in_required',
+    });
+    mockedResolveRuntime.mockReturnValue(runtime);
+
+    await runDispatcher(db, 86);
+    let instance: { status: string; error: string | null; failure_code: string | null } | undefined;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      instance = await db.get(`SELECT status, error, failure_code FROM job_instances LIMIT 1`);
+      if (instance?.status === 'failed') break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    expect(dispatchMock).not.toHaveBeenCalled();
+    expect(instance).toEqual({
+      status: 'failed',
+      error: 'Runtime credential preparation failed for openai: profile session is no longer valid',
+      failure_code: 'sign_in_required',
+    });
+    expect(await db.value(`
+      SELECT runs.run_failure_reason(status, error, runtime_end_error, lifecycle_handoff_status, runtime_end_source, failure_code)
+      FROM job_instances LIMIT 1
+    `)).toBe('sign_in_required');
+
+    let note: { content: string } | undefined;
+    for (let attempt = 0; attempt < 100 && !note; attempt += 1) {
+      note = await db.get(`SELECT content FROM task_notes WHERE task_id = 382 AND content LIKE '%Dispatch startup failed%' ORDER BY id DESC LIMIT 1`);
+      if (!note) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(note?.content).toContain('Root cause assessment: the runtime CLI login is missing, expired or rejected');
+    expect(note?.content).toContain('Next owner: PM/operator');
+    expect(note?.content).toContain('Sign the runtime back in on the Agent HQ host');
+  });
+
+
   it('makes task worktree authoritative for runtime cwd and repo-root metadata', async () => {
     const db = await setupTestDb();
     await seedProjectParents(db, { workflows: [{ id: 10, workflowType: 'generic' }] });

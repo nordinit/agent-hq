@@ -81,7 +81,7 @@ describe('task recurrence through the final MCP client response', () => {
   });
 });
 
-describe('AgentHqApiClient telemetry routes', () => {
+describe('AgentHqApiClient metrics routes', () => {
   const originalFetch = global.fetch;
 
   afterEach(() => { global.fetch = originalFetch; });
@@ -92,11 +92,11 @@ describe('AgentHqApiClient telemetry routes', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     const client = new AgentHqApiClient('http://agent-hq.test', 'test-scoped-key');
 
-    await expect(client.telemetryGet('/catalog', {
+    await expect(client.metricsGet('/catalog', {
       project_id: 99, workflow_type: 'lead search', include_archived: false, task_type: undefined,
     })).resolves.toEqual(catalog);
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://agent-hq.test/api/v1/telemetry/v2/catalog?project_id=99&workflow_type=lead+search&include_archived=false',
+      'http://agent-hq.test/api/v1/metrics/catalog?project_id=99&workflow_type=lead+search&include_archived=false',
       expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer test-scoped-key' }) }),
     );
   });
@@ -105,15 +105,15 @@ describe('AgentHqApiClient telemetry routes', () => {
     ['POST', '/definitions/validate'],
     ['PUT', '/bindings'],
     ['DELETE', '/queries/retained'],
-  ] as const)('sends %s telemetry calls to the versioned API mount', async (method, path) => {
+  ] as const)('sends %s metrics calls to the versioned API mount', async (method, path) => {
     const fetchMock = jest.fn(async () => jsonResponse({ ok: true }));
     global.fetch = fetchMock as unknown as typeof fetch;
     const client = new AgentHqApiClient('http://agent-hq.test', 'test-scoped-key');
     const body = method === 'DELETE' ? undefined : { scope: { project_id: 99 } };
 
-    await client.telemetryWrite(method, path, body);
+    await client.metricsWrite(method, path, body);
     expect(fetchMock).toHaveBeenCalledWith(
-      `http://agent-hq.test/api/v1/telemetry/v2${path}`,
+      `http://agent-hq.test/api/v1/metrics${path}`,
       expect.objectContaining({ method, headers: expect.objectContaining({ Authorization: 'Bearer test-scoped-key' }) }),
     );
     const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];

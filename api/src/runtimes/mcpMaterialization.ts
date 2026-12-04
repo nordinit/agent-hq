@@ -1,4 +1,4 @@
-import {resolvePublishedRows} from '../domains/execution/authority';
+import {isHostedMcpTransport, resolvePublishedRows} from '../domains/execution/authority';
 import { stableJson } from './openclaw/stableJson';
 import {
   pinMcpRunIdentity, pinMcpRunIdentityFile, runIdentityFromEnv, writeRunIdentityFile, type AgentRunIdentity,
@@ -63,10 +63,15 @@ function writeJsonIfChanged(filePath: string, value: unknown): boolean {
 interface AgentMcpRow {
   assignment_id: number;
   slug: string;
+  transport?: string | null;
   command: string | null;
   args: string | null;
   env: string | null;
   cwd: string | null;
+  /** Hosted servers only: the endpoint, its headers (credential merged in), and run-identity forwarding. */
+  url?: string | null;
+  headers?: string | null;
+  forward_run_identity?: number | boolean | null;
   overrides: string | null;
 }
 
@@ -633,6 +638,56 @@ function readStringEnvValue(env: unknown, key: string): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+/** Whether this slug is a server Agent HQ authenticates itself, with a key it issues the agent. */
+export function isAgentHqKeyServerSlug(slug: string): boolean {
+  return AGENT_HQ_API_KEY_SERVER_SLUGS.has(slug);
+}
+
+function bearerToken(headers: unknown): string | null {
+  if (!isRecord(headers)) return null;
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() !== 'authorization' || typeof value !== 'string') continue;
+    const match = value.match(/^Bearer\s+(\S+)\s*$/i);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/**
+ * The Agent HQ key an earlier materialization gave an Agent HQ server, in any shape this module
+ * writes: a credential snapshot `{env: {AGENT_HQ_MCP_API_KEY}}`, the gateway around a stdio server
+ * (the key is in the upstream's env), or the gateway around a hosted one (an Authorization header).
+ * Reusing it keeps every run of an agent on one key instead of issuing a new key per run.
+ */
+export function materializedAgentHqApiKey(server: Record<string, unknown> | undefined): string | null {
+  if (!server) return null;
+  const env = isRecord(server.env) ? server.env : {};
+  const direct = readStringEnvValue(env, 'AGENT_HQ_MCP_API_KEY');
+  if (direct) return direct;
+  if (typeof env.AGENT_HQ_MCP_UPSTREAM !== 'string') return null;
+  let upstream: unknown;
+  try { upstream = JSON.parse(env.AGENT_HQ_MCP_UPSTREAM); } catch { return null; }
+  if (!isRecord(upstream)) return null;
+  return readStringEnvValue(upstream.env, 'AGENT_HQ_MCP_API_KEY') ?? bearerToken(upstream.headers);
+}
+
+async function materializedAgentKey(params: {
+  db: Db;
+  agentId: number;
+  existingServer?: Record<string, unknown>;
+  resolveAgentApiKey?: (existingApiKey: string | null, name: string) => Promise<string>;
+}): Promise<string> {
+  const existingApiKey = materializedAgentHqApiKey(params.existingServer);
+  return params.resolveAgentApiKey
+    ? params.resolveAgentApiKey(existingApiKey, 'Agent HQ MCP materialized key')
+    : (await ensureMaterializedMcpApiKeyForAgent({
+      db: params.db,
+      agentId: params.agentId,
+      existingApiKey,
+      name: 'Agent HQ MCP materialized key',
+    })).apiKey;
+}
+
 async function buildDesiredServerConfig(
   row: AgentMcpRow,
   params: {
@@ -642,6 +697,29 @@ async function buildDesiredServerConfig(
     resolveAgentApiKey?: (existingApiKey: string | null, name: string) => Promise<string>;
   },
 ): Promise<Record<string, unknown> | null> {
+  if (isHostedMcpTransport(row.transport)) {
+    if (!row.url || !row.url.trim()) return null;
+    const rawOverrides = parseJsonRecord(row.overrides);
+    const headers = parseJsonStringMap(row.headers ?? null) ?? {};
+    let forwardRunIdentity = row.forward_run_identity === true || Number(row.forward_run_identity) === 1;
+    if (AGENT_HQ_API_KEY_SERVER_SLUGS.has(row.slug)) {
+      // Agent HQ's own server, served over HTTP (/mcp): it authenticates as the agent with the key
+      // Agent HQ issued it, as the stdio server does, and always learns which run is calling.
+      // Activity checks and run-scoped permissions depend on that identity.
+      for (const name of Object.keys(headers)) {
+        if (['authorization', 'x-api-key'].includes(name.toLowerCase())) delete headers[name];
+      }
+      headers.Authorization = `Bearer ${await materializedAgentKey(params)}`;
+      forwardRunIdentity = true;
+    }
+    const hosted: Record<string, unknown> = {
+      transport: row.transport,
+      url: row.url.trim(),
+      headers,
+      forwardRunIdentity,
+    };
+    return applyAssignmentToolAllowlist(hosted, row, readAssignmentToolAllowlist(rawOverrides));
+  }
   if (!row.command || !row.command.trim()) return null;
 
   const baseConfig: Record<string, unknown> = {
@@ -672,17 +750,7 @@ async function buildDesiredServerConfig(
   }
 
   if (AGENT_HQ_API_KEY_SERVER_SLUGS.has(row.slug)) {
-    let existingEnv = isRecord(params.existingServer?.env) ? params.existingServer?.env : {};
-    if(typeof existingEnv.AGENT_HQ_MCP_UPSTREAM==='string'){try{const upstream=JSON.parse(existingEnv.AGENT_HQ_MCP_UPSTREAM);if(isRecord(upstream.env))existingEnv=upstream.env;}catch{/* invalid reusable config is ignored */}}
-    const existingApiKey = readStringEnvValue(existingEnv, 'AGENT_HQ_MCP_API_KEY');
-    const apiKey = params.resolveAgentApiKey
-      ? await params.resolveAgentApiKey(existingApiKey, 'Agent HQ MCP materialized key')
-      : (await ensureMaterializedMcpApiKeyForAgent({
-                  db: params.db,
-                  agentId: params.agentId,
-                  existingApiKey,
-                  name: 'Agent HQ MCP materialized key',
-                })).apiKey;
+    const apiKey = await materializedAgentKey(params);
     const env = isRecord(merged.env) ? { ...(merged.env as Record<string, unknown>) } : {};
     if (row.slug === 'agent-hq') {
       delete env.AGENT_HQ_MCP_TOOL_PROFILE;
@@ -738,9 +806,15 @@ export async function fetchAssignedMcpServers(
       resolveAgentApiKey,
     });
     if (config !== null) {
-      if(typeof config.command!=='string')throw new Error('Only approved stdio MCP launches are supported.');
       const filter=isRecord(config.toolFilter)&&Array.isArray(config.toolFilter.include)?config.toolFilter.include:null;
-      const upstream={command:config.command,args:config.args??[],cwd:config.cwd,env:config.env??{},allowedTools:filter};
+      // The runtime always launches the gateway over stdio; the gateway reaches the server either by
+      // spawning its command or by connecting to its URL.
+      const upstream=typeof config.url==='string'
+        ?{transport:config.transport,url:config.url,headers:config.headers??{},forwardRunIdentity:config.forwardRunIdentity===true,allowedTools:filter}
+        :typeof config.command==='string'
+          ?{command:config.command,args:config.args??[],cwd:config.cwd,env:config.env??{},allowedTools:filter}
+          :null;
+      if(!upstream)throw new Error('Only approved stdio or hosted MCP launches are supported.');
       entries.push([scopedName,{
         command:process.execPath,args:[path.resolve(__dirname,'../bin/mcp-tool-gateway.js')],
         toolFilter:config.toolFilter,

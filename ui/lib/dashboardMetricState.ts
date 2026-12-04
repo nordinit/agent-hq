@@ -1,6 +1,6 @@
-import type { MetricDefinition, TelemetryQuery, TelemetryResult } from './telemetryTypes';
+import type { MetricDefinition, MetricsQuery, MetricsResult } from './metricsTypes';
 
-export interface DashboardMetricState { definition?: MetricDefinition; result?: TelemetryResult; query?: TelemetryQuery; error?: string; busy: boolean }
+export interface DashboardMetricState { definition?: MetricDefinition; result?: MetricsResult; query?: MetricsQuery; error?: string; busy: boolean }
 export interface DashboardMetricSnapshot { requestKey: string; data: Record<string, DashboardMetricState> }
 
 /** Reuse visible values only while refreshing exactly the same pinned queries. */

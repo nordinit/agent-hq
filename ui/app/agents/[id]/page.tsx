@@ -10,10 +10,13 @@ import { Card } from '@/components/ui/card';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { getRunLifecycle, getRunStatusLabel } from '@/lib/runLifecycle';
 import { Button } from '@/components/ui/button';
+import { HostedMcpCredentials } from '@/components/agents/HostedMcpCredentials';
+import { CodexRuntimeDetails } from '@/components/agents/CodexRuntimeDetails';
+import { chatFilterHref } from '@/lib/chatDeepLinkSelection';
 import {
   ArrowLeft, Bot, Clock, Activity, FileText, Zap, CheckCircle, AlertCircle, Loader2,
   Link2, RefreshCw, Edit2, Save, X, Pencil, Trash2, Power, Settings, BookOpen,
-  Wrench, Plus, Search, ChevronDown, ChevronRight, Server, Shield,
+  Wrench, Plus, Search, ChevronDown, ChevronRight, Server, Shield, MessageSquare,
 } from 'lucide-react';
 import Link from 'next/link';
 import { AgentTeamsCard } from '@/components/AgentTeamsCard';
@@ -228,7 +231,7 @@ function agentToForm(agent: Agent, providers: ProviderRecord[] = []): EditFormSt
     raw_json_expanded: false,
     job_instructions: agent.job_instructions ?? '',
     skill_names: (agent.skill_names ?? []).join(', '),
-    timeout_seconds: agent.timeout_seconds ? String(agent.timeout_seconds) : '900',
+    timeout_seconds: agent.timeout_seconds ? String(agent.timeout_seconds) : '86400',
     startup_grace_seconds: agent.startup_grace_seconds ? String(agent.startup_grace_seconds) : '',
     heartbeat_stale_seconds: agent.heartbeat_stale_seconds ? String(agent.heartbeat_stale_seconds) : '',
   };
@@ -409,7 +412,7 @@ export default function AgentDetailPage() {
       skill_names: form.skill_names
         ? form.skill_names.split(',').map(s => s.trim()).filter(Boolean)
         : [],
-      timeout_seconds: form.timeout_seconds ? Number(form.timeout_seconds) : 900,
+      timeout_seconds: form.timeout_seconds ? Number(form.timeout_seconds) : 86400,
       startup_grace_seconds: form.startup_grace_seconds ? Number(form.startup_grace_seconds) : null,
       heartbeat_stale_seconds: form.heartbeat_stale_seconds ? Number(form.heartbeat_stale_seconds) : null,
     };
@@ -1335,8 +1338,8 @@ export default function AgentDetailPage() {
                 </label>
                 <label className="block">
                   <span className="text-slate-400 text-xs mb-1 block">
-                    Heartbeat stale (seconds)
-                    <span className="text-slate-600 ml-1">(default: 600 = 10 min)</span>
+                    Idle timeout (seconds)
+                    <span className="text-slate-600 ml-1">(default: 3600 = 60 min)</span>
                   </span>
                   <input
                     type="number"
@@ -1344,17 +1347,17 @@ export default function AgentDetailPage() {
                     className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
                     value={editForm.heartbeat_stale_seconds}
                     onChange={e => setF({ heartbeat_stale_seconds: e.target.value })}
-                    placeholder="600"
+                    placeholder="3600"
                   />
                   {editForm.heartbeat_stale_seconds && Number(editForm.heartbeat_stale_seconds) >= 60 && (
                     <p className="text-slate-600 text-xs mt-1">≈ {Math.round(Number(editForm.heartbeat_stale_seconds) / 60)} min</p>
                   )}
-                  <p className="text-slate-600 text-xs mt-1">How long a running agent can go silent (no heartbeat or output) before being auto-failed. Leave blank to use global default.</p>
+                  <p className="text-slate-600 text-xs mt-1">A run is stopped after this long without an Agent HQ call from it (task reads, notes, check-ins). Model output alone does not count. Leave blank to use the default.</p>
                 </label>
                 <label className="block">
                   <span className="text-slate-400 text-xs mb-1 block">
-                    Execution timeout (seconds)
-                    <span className="text-slate-600 ml-1">(default: 900 = 15 min)</span>
+                    Maximum run time (seconds)
+                    <span className="text-slate-600 ml-1">(default: 86400 = 24 h)</span>
                   </span>
                   <input
                     type="number"
@@ -1362,12 +1365,12 @@ export default function AgentDetailPage() {
                     className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
                     value={editForm.timeout_seconds}
                     onChange={e => setF({ timeout_seconds: e.target.value })}
-                    placeholder="900"
+                    placeholder="86400"
                   />
                   {editForm.timeout_seconds && Number(editForm.timeout_seconds) >= 60 && (
                     <p className="text-slate-600 text-xs mt-1">≈ {Math.round(Number(editForm.timeout_seconds) / 60)} min</p>
                   )}
-                  <p className="text-slate-600 text-xs mt-1">Maximum total run time for a single agent session. The agent is killed if it exceeds this limit.</p>
+                  <p className="text-slate-600 text-xs mt-1">The longest a single run can last, even while it is active. The run is stopped when it reaches this limit.</p>
                 </label>
               </div>
             </div>
@@ -1449,7 +1452,7 @@ export default function AgentDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={() => router.back()}>
             <ArrowLeft className="w-4 h-4" />
@@ -1463,7 +1466,10 @@ export default function AgentDetailPage() {
           </div>
           <Badge variant={agent.status}>{agent.status}</Badge>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={chatFilterHref(agent.project_id, agent.id, true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-sm text-amber-300 hover:bg-slate-800">
+            <MessageSquare className="h-4 w-4" /> Chat
+          </Link>
           <Link href={`/agents/${id}/resolution`} className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-amber-300">Capability map</Link>
           <Button variant="secondary" size="sm" onClick={handleRuntimeDiagnostic} loading={runtimeDiagnosticLoading}>
             <Activity className="w-3.5 h-3.5" /> Test Runtime
@@ -1548,6 +1554,14 @@ export default function AgentDetailPage() {
             <div>
               <dt className="text-slate-500 text-xs mb-0.5">Role</dt>
               <dd className="text-slate-300">{agent.role || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-500 text-xs mb-0.5">Runtime</dt>
+              <dd className="text-slate-300">
+                {RUNTIME_TYPE_OPTIONS.find(option => option.value === agent.runtime_type)?.label
+                  ?? (agent.runtime_type || 'OpenClaw (default)')}
+                {agent.runtime_type === 'codex' && <CodexRuntimeDetails config={agent.runtime_config as CodexRuntimeConfig | null} explain />}
+              </dd>
             </div>
             <div>
               <dt className="text-slate-500 text-xs mb-0.5">Provider</dt>
@@ -1702,20 +1716,22 @@ export default function AgentDetailPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500 mb-0.5">Heartbeat stale</p>
+                    <p className="text-slate-500 mb-0.5">Idle timeout</p>
                     <p className="text-slate-300">
                       {agent.heartbeat_stale_seconds
                         ? `${agent.heartbeat_stale_seconds}s (${Math.round(agent.heartbeat_stale_seconds / 60)}m)`
-                        : <span className="text-slate-500">Global default (10 min)</span>
+                        : <span className="text-slate-500">Default (60 min)</span>
                       }
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500 mb-0.5">Execution timeout</p>
+                    <p className="text-slate-500 mb-0.5">Maximum run time</p>
                     <p className="text-slate-300">
                       {agent.timeout_seconds
-                        ? `${agent.timeout_seconds}s (${Math.round(agent.timeout_seconds / 60)}m)`
-                        : <span className="text-slate-500">Default (15 min)</span>
+                        ? agent.timeout_seconds >= 3600 && agent.timeout_seconds % 3600 === 0
+                          ? `${agent.timeout_seconds}s (${agent.timeout_seconds / 3600}h)`
+                          : `${agent.timeout_seconds}s (${Math.round(agent.timeout_seconds / 60)}m)`
+                        : <span className="text-slate-500">Default (24 h)</span>
                       }
                     </p>
                   </div>
@@ -1789,7 +1805,7 @@ export default function AgentDetailPage() {
                   <div key={group} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{group}</div>
-                      {group === 'Telemetry' && (
+                      {group === 'Metrics' && (
                         <div className="flex items-center gap-3">
                           <span className="text-xs text-slate-500">{capabilities.filter(capability => capability.enabled).length} of {capabilities.length} enabled</span>
                           <Button
@@ -1799,11 +1815,11 @@ export default function AgentDetailPage() {
                             onClick={() => {
                               const enabled = !capabilities.every(capability => capability.enabled);
                               setMcpPermissionDraft(current => current.map(capability => (
-                                capability.group === 'Telemetry' ? { ...capability, enabled } : capability
+                                capability.group === 'Metrics' ? { ...capability, enabled } : capability
                               )));
                             }}
                           >
-                            {capabilities.every(capability => capability.enabled) ? 'Disable all telemetry' : 'Enable all telemetry'}
+                            {capabilities.every(capability => capability.enabled) ? 'Disable all metrics' : 'Enable all metrics'}
                           </Button>
                         </div>
                       )}
@@ -1882,8 +1898,8 @@ export default function AgentDetailPage() {
               </div>
               <p className="text-xs text-slate-400 mt-1">
                 Limits which tools each assigned MCP server exposes to this agent. Separate from the Agent HQ
-                capability policy above, which governs Agent HQ&apos;s own MCP routes. One tool name per line;
-                leave blank to allow every tool on that server.
+                capability policy above, which governs Agent HQ&apos;s own MCP routes. One tool name per line.
+                A blank list allows no tools, except on the Agent HQ server, where it allows all of them.
               </p>
             </div>
           </div>
@@ -1912,7 +1928,9 @@ export default function AgentDetailPage() {
                       <div className="flex items-center gap-2 text-xs">
                         {!server.enabled ? <Badge variant="warn">Disabled</Badge> : null}
                         <Badge variant={draftCount === 0 ? 'warn' : 'info'}>
-                          {draftCount === 0 ? 'All tools allowed' : `${draftCount} tool${draftCount === 1 ? '' : 's'}`}
+                          {draftCount === 0
+                            ? (server.server_slug === 'agent-hq' ? 'All tools allowed' : 'No tools allowed')
+                            : `${draftCount} tool${draftCount === 1 ? '' : 's'}`}
                         </Badge>
                       </div>
                     </div>
@@ -1924,7 +1942,7 @@ export default function AgentDetailPage() {
                       }))}
                       rows={Math.min(14, Math.max(4, draftCount + 1))}
                       spellCheck={false}
-                      placeholder="Leave blank to allow every tool on this server"
+                      placeholder={server.server_slug === 'agent-hq' ? 'Leave blank to allow every Agent HQ tool' : 'One tool name per line; blank allows no tools'}
                       className="w-full rounded-md border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs font-mono text-slate-200 focus:border-slate-600 focus:outline-none"
                     />
                     <div className="flex items-center gap-2">
@@ -2270,6 +2288,13 @@ export default function AgentDetailPage() {
           ) : (
             <p className="text-slate-600 text-xs">No MCP servers assigned</p>
           )}
+          <HostedMcpCredentials
+            agentId={id}
+            assignments={agentMcpServers}
+            onChanged={(mcpServerId, headerNames) => setAgentMcpServers(prev => prev.map(item => (
+              item.mcp_server_id === mcpServerId ? { ...item, credential_header_names: headerNames } : item
+            )))}
+          />
         </div>
       </Card>
 

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../db/client';
-import { withTelemetryCausation } from '../domains/telemetry/capture';
+import { withMetricsCausation } from '../domains/metrics/capture';
 import { validateReviewEvidence } from '../lib/evidenceValidation';
 import { getMcpIdentityFromRequest, isTrustedMcpIdentity, type McpApiIdentity } from '../lib/mcpApiAuth';
 import { notifyTaskStatusChange } from '../lib/taskNotifications';
@@ -828,7 +828,7 @@ router.post('/task-events', async (req: Request, res: Response) => {
         validateReviewEvidenceForMapping(normalized);
       }
 
-      const applied = await withTelemetryCausation(db, `external:${fingerprint}`, async (tx) => {
+      const applied = await withMetricsCausation(db, `external:${fingerprint}`, async (tx) => {
         let actionApplied = false;
         let nextStatus = task.status;
         let outcome: string | null = null;

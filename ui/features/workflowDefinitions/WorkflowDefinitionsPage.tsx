@@ -11,7 +11,7 @@ import { TaskStatusesTable } from './sections/TaskStatusesSection';
 import { TaskFieldSchemasTable } from './sections/TaskFieldsSection';
 import { RelationshipTypesTable } from './sections/RelationshipTypesSection';
 import { RunOutcomesTable } from './sections/RunOutcomesSection';
-import TelemetryScopeSummary from '@/features/telemetry/TelemetryScopeSummary';
+import MetricsScopeSummary from '@/features/metrics/MetricsScopeSummary';
 import {
   BACKEND_ONLY_OUTCOMES,
   TAB_HELP,
@@ -803,7 +803,7 @@ export default function WorkflowDefinitionsPage() {
             </div>
           </div>
 
-          {activeTab === 'metrics' && <Card><TelemetryScopeSummary scope={{ workflow_type: selectedKey }} /></Card>}
+          {activeTab === 'metrics' && <Card><MetricsScopeSummary scope={{ workflow_type: selectedKey }} /></Card>}
           {activeTab === 'overview' && (
             <Card className="space-y-6">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

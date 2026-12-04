@@ -64,16 +64,16 @@ declare(['get_recurring_task_series', 'get_recurring_task_series_history', 'list
 declare(['create_recurring_task_series', 'update_recurring_task_series', 'disable_recurring_task_series', 'enable_recurring_task_series',
   'run_recurring_task_series_now'], any('recurring_task_series.manage_project_scope'));
 declare(['get_external_task_event_receipt', 'list_external_task_event_receipts'], any('external.manage_project_task_events'));
-declare(['get_telemetry_contributors', 'get_telemetry_coverage', 'get_telemetry_metric', 'get_telemetry_profile', 'get_telemetry_query',
-  'get_telemetry_report', 'list_telemetry_bindings', 'list_telemetry_catalog', 'list_telemetry_routing_signals', 'list_telemetry_metrics', 'list_telemetry_profiles',
-  'list_telemetry_reports', 'list_telemetry_snapshots', 'preview_telemetry_binding'], any('telemetry.read'));
-declare(['cancel_telemetry_query', 'preview_telemetry_metric', 'query_telemetry_metrics', 'validate_telemetry_definition'], any('telemetry.query'));
-declare(['archive_telemetry_metric', 'archive_telemetry_profile', 'revise_telemetry_metric', 'revise_telemetry_profile',
-  'save_telemetry_binding', 'save_telemetry_metric', 'save_telemetry_profile'], any('telemetry.manage_metrics'));
-declare(['archive_telemetry_report', 'freeze_telemetry_report', 'revise_telemetry_report', 'save_telemetry_report', 'archive_telemetry_dashboard', 'revise_telemetry_dashboard', 'save_telemetry_dashboard'], any('telemetry.manage_reports'));
-declare(['get_telemetry_dashboard', 'list_telemetry_dashboards'], any('telemetry.read'));
-declare(['export_telemetry_definitions'], any('telemetry.export'));
-declare(['import_telemetry_definitions'], [['telemetry.manage_metrics', 'telemetry.manage_reports']]);
+declare(['get_metrics_contributors', 'get_metrics_coverage', 'get_metric', 'get_metrics_profile', 'get_metrics_query',
+  'get_metrics_report', 'list_metrics_bindings', 'list_metrics_catalog', 'list_metrics_routing_signals', 'list_metrics', 'list_metrics_profiles',
+  'list_metrics_reports', 'list_metrics_snapshots', 'preview_metrics_binding'], any('telemetry.read'));
+declare(['cancel_metrics_query', 'preview_metric', 'query_metrics', 'validate_metrics_definition'], any('telemetry.query'));
+declare(['archive_metric', 'archive_metrics_profile', 'revise_metric', 'revise_metrics_profile',
+  'save_metrics_binding', 'save_metric', 'save_metrics_profile'], any('telemetry.manage_metrics'));
+declare(['archive_metrics_report', 'freeze_metrics_report', 'revise_metrics_report', 'save_metrics_report', 'archive_metrics_dashboard', 'revise_metrics_dashboard', 'save_metrics_dashboard'], any('telemetry.manage_reports'));
+declare(['get_metrics_dashboard', 'list_metrics_dashboards'], any('telemetry.read'));
+declare(['export_metrics_definitions'], any('telemetry.export'));
+declare(['import_metrics_definitions'], [['telemetry.manage_metrics', 'telemetry.manage_reports']]);
 
 // Administrative endpoints and the unrestricted REST escape hatch.
 declare(['add_blocker', 'remove_blocker', 'api_request', 'provision_full_agent', 'sync_agent_mcp',
@@ -128,7 +128,7 @@ for(const [name,requirement] of Object.entries(explicitToolRequirements)) requir
 for(const name of ['get_project','get_workflow','get_task','get_task_context','get_task_history','get_task_notes','get_task_instances','get_task_active_owner','get_task_relationship_types','list_task_relationships','list_projects','list_workflows','list_tasks','get_workflow_metadata','list_agents','get_agent','list_recurring_task_series','get_recurring_task_series','get_recurring_task_series_history']) {
  const key='agent_hq_'+name; requirements.set(key,[...(requirements.get(key)??[]),['projects.read_all']]);
 }
-for(const name of ['get_telemetry_contributors','get_telemetry_coverage','get_telemetry_metric','get_telemetry_profile','get_telemetry_query','get_telemetry_report','list_telemetry_bindings','list_telemetry_catalog','list_telemetry_routing_signals','list_telemetry_metrics','list_telemetry_profiles','list_telemetry_reports','list_telemetry_snapshots','get_telemetry_dashboard','list_telemetry_dashboards']) {
+for(const name of ['get_metrics_contributors','get_metrics_coverage','get_metric','get_metrics_profile','get_metrics_query','get_metrics_report','list_metrics_bindings','list_metrics_catalog','list_metrics_routing_signals','list_metrics','list_metrics_profiles','list_metrics_reports','list_metrics_snapshots','get_metrics_dashboard','list_metrics_dashboards']) {
  const key='agent_hq_'+name;requirements.set(key,[...(requirements.get(key)??[]),['projects.read_all']]);
 }
 const explicitTools=new Set([...Object.keys(explicitToolRequirements),...Object.keys(boundaryTools)].map(n=>'agent_hq_'+n));

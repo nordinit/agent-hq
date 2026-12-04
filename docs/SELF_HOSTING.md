@@ -110,13 +110,12 @@ for the operator.
   The API refuses to start without it (and anything under 32 characters), and Docker Compose
   refuses to run. `agent-hq start` generates one and keeps it in `~/.agent-hq/.env` (mode
   `0600`); `agent-hq token` prints it.
-- **UI.** Every page asks for a signed-in session. Paste the token on the sign-in page, or run
-  `agent-hq open`, which opens `/login?token=…`; the UI signs in and redirects the token out of
-  the address bar. The session is an httpOnly, `SameSite=Lax` cookie (`Secure` over HTTPS)
+- **UI.** Every page asks for a signed-in session. Run `agent-hq open` to open the UI.
+  When prompted, paste the token from `agent-hq token` into the sign-in form. The session is an httpOnly, `SameSite=Lax` cookie (`Secure` over HTTPS)
   holding an expiry and an HMAC keyed from the token. It lasts seven days and renews while you
   use it. Nothing is stored server-side, so **rotating the token signs every browser out**;
   sign out in the sidebar ends only the current browser's session. The UI server attaches the
-  token when it forwards `/api/v1` calls, and never sends it to the browser.
+  token when it forwards authenticated `/api/v1` calls.
 - **API.** Every `/api/v1` request presents exactly one credential:
   - the operator token, as `Authorization: Bearer <token>`, for full operator access; or
   - an agent's MCP API key, as `x-api-key: <key>` or `Authorization: Bearer <key>`. The
@@ -209,7 +208,7 @@ DATABASE_URL=postgresql://user:password@127.0.0.1:5432/agent_hq \
 Native mode fails clearly if neither `DATABASE_URL` nor `AGENT_HQ_DATABASE_URL` is set.
 
 In both modes the first start generates the operator token into `~/.agent-hq/.env` and passes
-it to the API and UI. `agent-hq open` opens the UI signed in, and `agent-hq token` prints the
+it to the API and UI. `agent-hq open` opens the UI in your browser, and `agent-hq token` prints the
 token. The CLI also points the OpenClaw capability-tools plugin at that file
 (`apiTokenFile`), so assigned tools keep loading.
 

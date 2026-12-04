@@ -66,7 +66,7 @@ Default ports:
 - UI: `3500`
 - API: `3501`
 
-To try the packaged launcher from a checkout, run `node cli/bin/cli.js start` (or `npx @nordinit/agent-hq start` for the published version). Docker mode pulls the published images; `docker compose up --build -d` builds from your checkout instead.
+To try the packaged launcher from a checkout, run `node cli/bin/cli.js start` (or `npx @nordinit/agent-hq@latest start` for the published version). Docker mode pulls the published images; `docker compose up --build -d` builds from your checkout instead.
 
 ## Tests and verification
 
@@ -146,3 +146,19 @@ If AI tools helped write a contribution, you are responsible for having the righ
 ## Security
 
 Do not open public issues for credential disclosure, auth bypasses, or data-exposure bugs. Report them privately as described in [SECURITY.md](SECURITY.md).
+
+## Publishing a release
+
+For the first release, configure GitHub repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with push access to both image repositories. In the npm settings for `@nordinit/agent-hq`, authorize the GitHub Actions trusted publisher for user `nordinit`, repository `agent-hq`, workflow `release-images.yml`, with only `npm stage publish` allowed. Leave the environment field empty and the direct publishing and dist-tag permissions unchecked. The release uses short-lived npm authentication. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+
+Set the stable release version in `cli/package.json`, update the changelog, and merge to main. From the updated main checkout with the GitHub CLI signed in, run:
+
+```bash
+npm run release
+```
+
+Follow **Release npm package and Docker images** in GitHub Actions. After CI passes, the workflow publishes the Git tag and both versioned Docker images, then stages the tested npm tarball for `latest`. The legacy Docker `latest` tags continue to serve SQLite preview launchers.
+
+Sign in to npmjs.com and open **Staged Packages**. Match the package, version, tag, and SHA-1 against the Actions summary, then approve with 2FA. Approval makes the package public on npm. The final GitHub job checks the public version and tarball integrity before creating the GitHub Release. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
+
+The final job checks for approval for 30 minutes. If you approve later, rerun the failed final job on the same Actions run. If staging was interrupted and npm reports the version is already staged, verify the pending tarball against the tested artifact before approving, then rerun the failed jobs. A new commit after tagging requires a new version.

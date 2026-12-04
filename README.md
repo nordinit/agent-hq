@@ -14,6 +14,57 @@ Agent HQ sits between your planning system and your AI agent runtimes. It gives 
 
 ---
 
+## Quickstart
+
+Use Node.js 22 or newer. For the dashboard and webhook agents, install Docker with Compose v2. For Claude Code or Codex agents, use native mode on the machine where the agent CLI is installed and signed in.
+
+The PostgreSQL quickstart requires **0.2.0 or newer**. Check the version before starting. If npm still returns a 0.1.x preview, use the [source checkout instructions](#docker-compose). Existing preview users need a fresh PostgreSQL database and should keep their old data volume.
+
+```bash
+npm install -g @nordinit/agent-hq@latest
+npm list -g @nordinit/agent-hq --depth=0
+```
+
+Start the Docker deployment and sign in:
+
+```bash
+agent-hq start
+agent-hq open
+```
+
+`agent-hq start` uses Docker Compose (PostgreSQL 17 included) when Docker is available. On first start it generates an operator token and keeps it in `~/.agent-hq/.env`. `agent-hq open` opens the UI at `http://localhost:3500`. At the sign-in prompt, paste the token printed by `agent-hq token`.
+
+You can also run without a global install:
+
+```bash
+npx @nordinit/agent-hq@latest start
+```
+
+Common commands:
+
+```bash
+agent-hq start      # start Agent HQ (Docker by default)
+agent-hq restart
+agent-hq status
+agent-hq stop
+agent-hq open       # open the UI in your browser
+agent-hq token      # print the operator token
+```
+
+For Claude Code or Codex, set `DATABASE_URL` to a fresh PostgreSQL 17 database, then run:
+
+```bash
+agent-hq start --no-docker
+agent-hq onboard
+agent-hq open
+```
+
+Docker installs fetch the images matching the CLI version. To update a 0.2.x Docker install, back up the database, reinstall the CLI with `npm install -g @nordinit/agent-hq@latest`, and run `agent-hq start` again. See [CLI setup](cli/README.md).
+
+`agent-hq onboard` asks where your agents run — Claude Code (recommended), Codex, or OpenClaw — and creates starter records through the API. Claude Code and Codex agents use that CLI's own login, so it must be installed and logged in on the machine where Agent HQ runs; the Docker images don't include either CLI, so use `agent-hq start --no-docker` for them. OpenClaw also asks for a model provider and a gateway. The starter agents it creates are allowed to run on this machine; an agent you add later needs the `host.execute` permission on its Capability map first (see [`docs/agent-capability-map.md`](docs/agent-capability-map.md#letting-an-agent-run)). `agent-hq init` writes a first-install setup plan to `~/.agent-hq/config.json` (`--dry-run` prints it without writing). The design contract for the guided setup is [`docs/cli-onboarding.md`](docs/cli-onboarding.md); not all of it is implemented yet.
+
+---
+
 ## Why Agent HQ exists
 
 AI agents can now write code, run tests, call tools, update files, and operate inside real environments.
@@ -85,46 +136,12 @@ The same workflow model can also be used for:
 | **MCP server** | Agents and MCP clients call back into Agent HQ to start runs, check in, record evidence, post notes, and submit outcomes. |
 | **Worktree-backed execution** | For code workflows, Agent HQ creates an isolated git worktree or clone per task. |
 | **Teams** | Group agents with a shared goal, shared tool and MCP grants, and a routing template for the workflows the team owns. |
-| **Configurable telemetry** | Define your own metrics, reports, and dashboard pages, and drill into the records behind every number. |
+| **Configurable metrics** | Define your own metrics, reports, and dashboard pages, and drill into the records behind every number. |
 | **Project export/import** | Export a project's workflows, agents, routing, and model routing as a JSON manifest and import it elsewhere with a preview. |
 | **Open-source self-hosting** | Run Agent HQ locally or with Docker Compose under the MIT License. |
 
 ---
 
-## Quickstart
-
-Install the Agent HQ CLI:
-
-```bash
-npm install -g @nordinit/agent-hq
-agent-hq start
-agent-hq open
-```
-
-`agent-hq start` uses Docker Compose (PostgreSQL 17 included) when Docker is available. On first start it generates an operator token and keeps it in `~/.agent-hq/.env`. `agent-hq open` opens the UI at `http://localhost:3500` already signed in.
-
-You can also run without a global install:
-
-```bash
-npx @nordinit/agent-hq start
-```
-
-Common commands:
-
-```bash
-agent-hq start      # start Agent HQ (Docker by default)
-agent-hq restart
-agent-hq status
-agent-hq stop
-agent-hq open       # open the UI, signed in
-agent-hq token      # print the operator token
-```
-
-To run the API and UI as native Node processes against your own PostgreSQL server, use `agent-hq start --no-docker` with `DATABASE_URL` set. See [`cli/README.md`](cli/README.md).
-
-`agent-hq onboard` asks where your agents run — Claude Code (recommended), Codex, or OpenClaw — and creates starter records through the API. Claude Code and Codex agents use that CLI's own login, so it must be installed and logged in on the machine where Agent HQ runs; the Docker images don't include either CLI, so use `agent-hq start --no-docker` for them. OpenClaw also asks for a model provider and a gateway. The starter agents it creates are allowed to run on this machine; an agent you add later needs the `host.execute` permission on its Capability map first (see [`docs/agent-capability-map.md`](docs/agent-capability-map.md#letting-an-agent-run)). `agent-hq init` writes a first-install setup plan to `~/.agent-hq/config.json` (`--dry-run` prints it without writing). The design contract for the guided setup is [`docs/cli-onboarding.md`](docs/cli-onboarding.md); not all of it is implemented yet.
-
----
 
 ## Docker Compose
 
@@ -162,7 +179,7 @@ See [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) for configuration, external P
 
 Agents run real CLIs with shell access on the host, so operator access to Agent HQ is effectively shell access.
 
-- **Operator token.** Every `/api/v1` request needs `AGENT_HQ_OPERATOR_TOKEN` (as `Authorization: Bearer <token>`) or an agent's MCP API key, which is limited to the capabilities granted to that agent. The API refuses to start without a token of at least 32 characters. `agent-hq start` generates one. The UI has a sign-in page for the same token; the UI server attaches it to API calls and never sends it to the browser.
+- **Operator token.** Every `/api/v1` request needs `AGENT_HQ_OPERATOR_TOKEN` (as `Authorization: Bearer <token>`) or an agent's MCP API key, which is limited to the capabilities granted to that agent. The API refuses to start without a token of at least 32 characters. `agent-hq start` generates one. The UI has a sign-in page for the same token; the sign-in form exchanges it for an HttpOnly session cookie. The UI server authenticates subsequent API calls.
 - **Loopback by default.** The API and UI listen on `127.0.0.1` (`HOST` and `AGENT_HQ_UI_HOST` for native installs, `AGENT_HQ_BIND_ADDRESS` for Compose). The API refuses cross-origin browser requests unless the origin is listed in `AGENT_HQ_ALLOWED_ORIGINS`. Put TLS in front before exposing either beyond the host.
 - **Confined host paths.** Agent workspaces, runtime config homes, and runtime executables must be in allowed locations; extra ones are listed in `AGENT_HQ_ALLOWED_*` variables (see [Host paths and runtime executables](docs/SELF_HOSTING.md#host-paths-and-runtime-executables)).
 - **Remote MCP connectors.** Publish only `/mcp` and the MCP OAuth endpoints, never the whole API port. OAuth is enabled when `AGENT_HQ_PUBLIC_URL` is set.
@@ -381,7 +398,7 @@ Agent HQ includes an operator UI for configuring and monitoring agent workflows.
 | **Workflow Definitions** | Configure workflow types: allowed task types, status labels, task fields, relationship types, and run outcomes, with a per-type Metrics tab. Gates and routing live on Task Routing. |
 | **Task Routing** | Edit assignment rules, automatic transitions, gate requirements, workflow events, and the agent contract; view the routing graph and trace tasks. |
 | **Model Routing** | Pick model, thinking level, fast mode, turn limit, and budget by scope and story points. |
-| **Telemetry** | Build metrics, analyze them by agent and over time, save reports, manage scoped meanings and profiles, check coverage, and import/export definitions. |
+| **Metrics** | Build metrics, analyze them by agent and over time, save reports, manage scoped meanings and profiles, check coverage, and import/export definitions. |
 | **Capabilities** | Manage skills, tools, and MCP servers. |
 | **Workspaces** | Browse and edit agent workspace files. |
 | **Chat** | Send messages to agents or into a running task, attach files, and read transcripts with linked task context. |
@@ -394,7 +411,7 @@ Agent HQ includes an operator UI for configuring and monitoring agent workflows.
 ```mermaid
 flowchart LR
     Human["Operator / PM"]
-    UI["Agent HQ UI<br/>Tasks · Agents · Routing · Telemetry"]
+    UI["Agent HQ UI<br/>Tasks · Agents · Routing · Metrics"]
     API["Agent HQ API<br/>REST · lifecycle · MCP · transcripts"]
     DB[("PostgreSQL 17<br/>Agent HQ system of record")]
     Reconciler["Reconciler<br/>eligible work"]
@@ -429,7 +446,7 @@ Agent HQ has four main layers:
 
 | Layer | Responsibility |
 |---|---|
-| **UI** | Operator surface for configuring workflows, agents, tasks, routing, and telemetry. |
+| **UI** | Operator surface for configuring workflows, agents, tasks, routing, and metrics. |
 | **API** | System of record for task state, lifecycle transitions, transcripts, MCP endpoints, and runtime integration. |
 | **Reconciler / Dispatcher / Watchdog** | Finds eligible tasks, resolves routes, launches runs, and recovers stale or orphaned runs. |
 | **Agent runtimes** | Execute the actual task using OpenClaw, Claude Code, Codex, Hermes, or a webhook agent. |
@@ -539,7 +556,7 @@ This lets you define what each agent is allowed to use while keeping workflow or
 
 ### Agent HQ MCP server
 
-Agent HQ's own MCP server exposes more than 200 tools for projects, workflows, tasks, lifecycle, routing, agents, teams, and telemetry. Each caller authenticates with an agent's MCP API key and sees only the tools its permissions allow.
+Agent HQ's own MCP server exposes more than 200 tools for projects, workflows, tasks, lifecycle, routing, agents, teams, and metrics. Each caller authenticates with an agent's MCP API key and sees only the tools its permissions allow.
 
 - **stdio:** `node api/dist/mcp/server.js` (built from `api/src/mcp/server.ts`) with `AGENT_HQ_MCP_API_KEY` set, for local clients.
 - **Streamable HTTP:** `/mcp` on the API port, on by default, key required. OAuth for remote connectors is enabled when `AGENT_HQ_PUBLIC_URL` is set.
@@ -549,16 +566,16 @@ See [`docs/agent-hq-mcp.md`](docs/agent-hq-mcp.md).
 
 ---
 
-## Telemetry
+## Metrics
 
-Telemetry is configurable rather than a fixed set of reports. You define metrics over tasks, workflow activity, projects, agents, and runs, using your own statuses, outcomes, and custom fields. Every number can be expanded into the records that contributed to it.
+Metrics is configurable rather than a fixed set of reports. You define metrics over tasks, workflow activity, projects, agents, and runs, using your own statuses, outcomes, and custom fields. Every number can be expanded into the records that contributed to it.
 
 - **Metrics** are versioned definitions; saved views and reports pin a metric revision.
 - **Analyze** breaks a metric down by agent and over time.
 - **Dashboards** are configurable pages of metrics, saved views, comparison tables, and operational blocks.
 - **Import/export** moves metric, report, profile, and dashboard definitions between installs.
 
-The same features are available through the REST API (`/api/v1/telemetry/v2`) and MCP tools. See [`docs/telemetry-analysis-and-dashboards.md`](docs/telemetry-analysis-and-dashboards.md) and [`docs/dashboard-pages.md`](docs/dashboard-pages.md).
+The same features are available through the REST API (`/api/v1/metrics`) and MCP tools. See [`docs/metrics-analysis-and-dashboards.md`](docs/metrics-analysis-and-dashboards.md) and [`docs/dashboard-pages.md`](docs/dashboard-pages.md).
 
 ---
 

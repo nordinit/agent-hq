@@ -9,7 +9,7 @@ The in-product API console lives at Settings > API (`/settings/api`). Legacy `/d
 
 The document is written by hand in `api/src/openapi/document.ts`. A proposed convention for generating it from route-local Zod schemas was not adopted.
 
-The document covers a public subset of the API. Internal callback hooks, logs, browser controls, telemetry, artifact file access, credential registries, gateway tokens, and other deferred route groups stay out of the published spec until their auth, redaction, and examples are approved.
+The document covers a public subset of the API. Internal callback hooks, logs, browser controls, metrics, artifact file access, credential registries, gateway tokens, and other deferred route groups stay out of the published spec until their auth, redaction, and examples are approved.
 
 Workflow endpoints are the board/operating-cycle surface in the published document.
 

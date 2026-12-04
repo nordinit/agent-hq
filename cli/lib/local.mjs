@@ -5,7 +5,7 @@
  * Processes are managed via PID files stored in ~/.agent-hq/local.json.
  */
 
-import { execSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -358,31 +358,16 @@ function ensureSource() {
     );
   }
 
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const tag = `v${version}`;
   if (isGitWorktree(SOURCE_DIR) && isAgentHqSourceDir(SOURCE_DIR)) {
-    info('Updating Agent HQ source…');
-    try {
-      // Older releases cloned from a repository URL that no longer exists.
-      // Repoint origin so cached installs keep receiving updates.
-      const origin = execSync('git remote get-url origin', {
-        cwd: SOURCE_DIR,
-        stdio: 'pipe',
-      }).toString().trim();
-      if (origin !== REPO_URL) {
-        info(`Repointing source origin to ${REPO_URL}`);
-        execSync(`git remote set-url origin "${REPO_URL}"`, {
-          cwd: SOURCE_DIR,
-          stdio: 'pipe',
-        });
-      }
-    } catch { /* fall through to fetch with the existing origin */ }
-    try {
-      execSync('git fetch origin && git reset --hard origin/main', {
-        cwd: SOURCE_DIR,
-        stdio: 'pipe',
-      });
-    } catch {
-      warn('Could not update source — using cached version.');
-    }
+    const git = (...args) => execFileSync('git', args, { cwd: SOURCE_DIR, encoding: 'utf8' }).trim();
+    git('remote', 'set-url', 'origin', REPO_URL);
+    const hasTag = spawnSync('git', ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`], {
+      cwd: SOURCE_DIR, stdio: 'ignore',
+    }).status === 0;
+    if (!hasTag) git('fetch', '--depth', '1', 'origin', `refs/tags/${tag}:refs/tags/${tag}`);
+    git('checkout', '--detach', `refs/tags/${tag}`);
     return SOURCE_DIR;
   }
 
@@ -391,8 +376,8 @@ function ensureSource() {
     rmSync(SOURCE_DIR, { recursive: true, force: true });
   }
 
-  info('Downloading Agent HQ source (first run)…');
-  run(`git clone --depth 1 ${REPO_URL} "${SOURCE_DIR}"`);
+  info(`Downloading Agent HQ source for ${tag}…`);
+  execFileSync('git', ['clone', '--depth', '1', '--branch', tag, REPO_URL, SOURCE_DIR], { stdio: 'inherit' });
 
   if (!isAgentHqSourceDir(SOURCE_DIR)) {
     die('Downloaded source is missing the api/ui packages.');
@@ -409,7 +394,7 @@ function buildPackage(sourceDir, name) {
   }
 
   info(`Installing ${name} dependencies…`);
-  run('npm install --production=false', { cwd: dir });
+  run('npm ci --include=dev', { cwd: dir });
 
   info(`Building ${name}…`);
   run('npm run build', { cwd: dir });
@@ -702,7 +687,7 @@ export function localStart(flags) {
   console.log('  DB:  PostgreSQL');
   console.log(`  Gateway: start and configure OpenClaw separately from Agent HQ.`);
   console.log(
-    `\n  Run \x1b[1magent-hq open\x1b[0m to open the UI signed in, or \x1b[1magent-hq token\x1b[0m to print the operator token.`,
+    `\n  Run \x1b[1magent-hq open\x1b[0m to open the UI, or \x1b[1magent-hq token\x1b[0m to print the operator token.`,
   );
 }
 

@@ -21,7 +21,7 @@ agent-hq init
 Package runners may also invoke the same binary:
 
 ```bash
-npx @nordinit/agent-hq init
+npx @nordinit/agent-hq@latest init
 ```
 
 `agent-hq init` is the guided setup entrypoint. `agent-hq start` remains the
@@ -393,7 +393,7 @@ Defer to the UI:
 - manual assignment-rule inspection and editing
 - agent prompt/job-instruction refinement
 - provider rotation and disconnect flows after first setup
-- telemetry, run history, and audit review
+- metrics, run history, and audit review
 
 Defer to follow-up features after the starter experience is stable:
 

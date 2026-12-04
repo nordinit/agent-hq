@@ -47,7 +47,7 @@ flowchart TB
 
 ## Core components
 
-- `UI`: the operator surface for tasks, agents, chat, routing, projects, workflows, logs, and telemetry.
+- `UI`: the operator surface for tasks, agents, chat, routing, projects, workflows, logs, and metrics.
 - `API`: the central control plane. It owns task state, lifecycle transitions, transcript persistence, MCP endpoints, and runtime integration.
 - `Reconciler`: periodically finds tasks that are eligible to move forward and hands them to the dispatcher.
 - `Dispatcher`: resolves the correct agent from routing rules, creates job instances, materializes runtime context, and launches the run.

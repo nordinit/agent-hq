@@ -6,7 +6,7 @@
       "canonical_path": "/api/v1/agents",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 684,
+      "line": 685,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -18,7 +18,7 @@
       "canonical_path": "/api/v1/agents",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 1476,
+      "line": 1477,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -30,7 +30,7 @@
       "canonical_path": "/api/v1/agents/:id",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2843,
+      "line": 2844,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -42,7 +42,7 @@
       "canonical_path": "/api/v1/agents/:id",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 1458,
+      "line": 1459,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -54,7 +54,7 @@
       "canonical_path": "/api/v1/agents/:id",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 1719,
+      "line": 1720,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -66,7 +66,7 @@
       "canonical_path": "/api/v1/agents/:id/claude-md",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2315,
+      "line": 2316,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -78,7 +78,7 @@
       "canonical_path": "/api/v1/agents/:id/claude-md",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2339,
+      "line": 2340,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -90,7 +90,7 @@
       "canonical_path": "/api/v1/agents/:id/claude-md/regen",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2366,
+      "line": 2367,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -102,7 +102,7 @@
       "canonical_path": "/api/v1/agents/:id/docs",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2002,
+      "line": 2003,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -126,7 +126,7 @@
       "canonical_path": "/api/v1/agents/:id/instances",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2776,
+      "line": 2777,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -138,7 +138,7 @@
       "canonical_path": "/api/v1/agents/:id/mcp-permissions",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 1425,
+      "line": 1426,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -150,7 +150,7 @@
       "canonical_path": "/api/v1/agents/:id/mcp-permissions",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 1322,
+      "line": 1323,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -158,18 +158,6 @@
     },
     {
       "method": "POST",
-      "path": "/api/v1/agents/:id/mcp-permissions",
-      "canonical_path": "/api/v1/agents/:id/mcp-permissions",
-      "aliases": [],
-      "source": "api/src/routes/agents.ts",
-      "line": 1366,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "PUT",
       "path": "/api/v1/agents/:id/mcp-permissions",
       "canonical_path": "/api/v1/agents/:id/mcp-permissions",
       "aliases": [],
@@ -181,12 +169,24 @@
       "deprecation_replacement": null
     },
     {
+      "method": "PUT",
+      "path": "/api/v1/agents/:id/mcp-permissions",
+      "canonical_path": "/api/v1/agents/:id/mcp-permissions",
+      "aliases": [],
+      "source": "api/src/routes/agents.ts",
+      "line": 1368,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
       "method": "POST",
       "path": "/api/v1/agents/:id/mcp-permissions/preview",
       "canonical_path": "/api/v1/agents/:id/mcp-permissions/preview",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 1293,
+      "line": 1294,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -198,7 +198,7 @@
       "canonical_path": "/api/v1/agents/:id/mcp-recovery/retry",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2754,
+      "line": 2755,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -210,7 +210,7 @@
       "canonical_path": "/api/v1/agents/:id/mcp-servers",
       "aliases": [],
       "source": "api/src/routes/mcp-servers.ts",
-      "line": 156,
+      "line": 146,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -222,7 +222,7 @@
       "canonical_path": "/api/v1/agents/:id/mcp-servers",
       "aliases": [],
       "source": "api/src/routes/mcp-servers.ts",
-      "line": 182,
+      "line": 177,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -234,7 +234,31 @@
       "canonical_path": "/api/v1/agents/:id/mcp-servers/:mcpServerId",
       "aliases": [],
       "source": "api/src/routes/mcp-servers.ts",
-      "line": 223,
+      "line": 218,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/agents/:id/mcp-servers/:mcpServerId/credential",
+      "canonical_path": "/api/v1/agents/:id/mcp-servers/:mcpServerId/credential",
+      "aliases": [],
+      "source": "api/src/routes/mcp-servers.ts",
+      "line": 262,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/agents/:id/mcp-servers/:mcpServerId/credential",
+      "canonical_path": "/api/v1/agents/:id/mcp-servers/:mcpServerId/credential",
+      "aliases": [],
+      "source": "api/src/routes/mcp-servers.ts",
+      "line": 242,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -246,7 +270,7 @@
       "canonical_path": "/api/v1/agents/:id/mcp-tool-allowlists",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 1372,
+      "line": 1373,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -254,18 +278,6 @@
     },
     {
       "method": "POST",
-      "path": "/api/v1/agents/:id/mcp-tool-allowlists/:serverId",
-      "canonical_path": "/api/v1/agents/:id/mcp-tool-allowlists/:serverId",
-      "aliases": [],
-      "source": "api/src/routes/agents.ts",
-      "line": 1422,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "PUT",
       "path": "/api/v1/agents/:id/mcp-tool-allowlists/:serverId",
       "canonical_path": "/api/v1/agents/:id/mcp-tool-allowlists/:serverId",
       "aliases": [],
@@ -277,12 +289,24 @@
       "deprecation_replacement": null
     },
     {
+      "method": "PUT",
+      "path": "/api/v1/agents/:id/mcp-tool-allowlists/:serverId",
+      "canonical_path": "/api/v1/agents/:id/mcp-tool-allowlists/:serverId",
+      "aliases": [],
+      "source": "api/src/routes/agents.ts",
+      "line": 1424,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
       "method": "POST",
       "path": "/api/v1/agents/:id/mcp/sync",
       "canonical_path": "/api/v1/agents/:id/mcp/sync",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2698,
+      "line": 2699,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -294,7 +318,7 @@
       "canonical_path": "/api/v1/agents/:id/provision",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2120,
+      "line": 2121,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -306,7 +330,7 @@
       "canonical_path": "/api/v1/agents/:id/provision-status",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2068,
+      "line": 2069,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -318,7 +342,7 @@
       "canonical_path": "/api/v1/agents/:id/resolution",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 1444,
+      "line": 1445,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -330,7 +354,7 @@
       "canonical_path": "/api/v1/agents/:id/routing-config",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2814,
+      "line": 2815,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -342,7 +366,7 @@
       "canonical_path": "/api/v1/agents/:id/routing-config",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2830,
+      "line": 2831,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -354,7 +378,7 @@
       "canonical_path": "/api/v1/agents/:id/skills",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2490,
+      "line": 2491,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -366,7 +390,7 @@
       "canonical_path": "/api/v1/agents/:id/skills",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2509,
+      "line": 2510,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -378,7 +402,7 @@
       "canonical_path": "/api/v1/agents/:id/skills/:skillName",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2562,
+      "line": 2563,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -390,7 +414,7 @@
       "canonical_path": "/api/v1/agents/:id/skills/sync",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 2619,
+      "line": 2620,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -462,7 +486,7 @@
       "canonical_path": "/api/v1/agents/local-mlx/status",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 733,
+      "line": 734,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -474,7 +498,7 @@
       "canonical_path": "/api/v1/agents/provision-full",
       "aliases": [],
       "source": "api/src/routes/agents.ts",
-      "line": 763,
+      "line": 764,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -666,7 +690,7 @@
       "canonical_path": "/api/v1/chat/agents/:agentId/send",
       "aliases": [],
       "source": "api/src/routes/chat/sendAbort.ts",
-      "line": 228,
+      "line": 229,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -726,7 +750,7 @@
       "canonical_path": "/api/v1/chat/instances/:id/abort",
       "aliases": [],
       "source": "api/src/routes/chat/sendAbort.ts",
-      "line": 284,
+      "line": 285,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -738,7 +762,7 @@
       "canonical_path": "/api/v1/chat/instances/:id/send",
       "aliases": [],
       "source": "api/src/routes/chat/sendAbort.ts",
-      "line": 209,
+      "line": 210,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1472,7 +1496,7 @@
       "canonical_path": "/api/v1/mcp-servers",
       "aliases": [],
       "source": "api/src/routes/mcp-servers.ts",
-      "line": 27,
+      "line": 30,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -1484,7 +1508,7 @@
       "canonical_path": "/api/v1/mcp-servers",
       "aliases": [],
       "source": "api/src/routes/mcp-servers.ts",
-      "line": 56,
+      "line": 59,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -1496,7 +1520,7 @@
       "canonical_path": "/api/v1/mcp-servers/:id",
       "aliases": [],
       "source": "api/src/routes/mcp-servers.ts",
-      "line": 141,
+      "line": 131,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -1508,7 +1532,7 @@
       "canonical_path": "/api/v1/mcp-servers/:id",
       "aliases": [],
       "source": "api/src/routes/mcp-servers.ts",
-      "line": 44,
+      "line": 47,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -1520,7 +1544,7 @@
       "canonical_path": "/api/v1/mcp-servers/:id",
       "aliases": [],
       "source": "api/src/routes/mcp-servers.ts",
-      "line": 93,
+      "line": 88,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -1558,6 +1582,510 @@
       "source": "api/src/index.ts",
       "line": 165,
       "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/backfills",
+      "canonical_path": "/api/v1/metrics/backfills",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 60,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/backfills",
+      "canonical_path": "/api/v1/metrics/backfills",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 61,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/bindings",
+      "canonical_path": "/api/v1/metrics/bindings",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 47,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/metrics/bindings",
+      "canonical_path": "/api/v1/metrics/bindings",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 49,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/bindings/preview",
+      "canonical_path": "/api/v1/metrics/bindings/preview",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 48,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/catalog",
+      "canonical_path": "/api/v1/metrics/catalog",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 25,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/catalog/routing",
+      "canonical_path": "/api/v1/metrics/catalog/routing",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 31,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/coverage",
+      "canonical_path": "/api/v1/metrics/coverage",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 59,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/dashboards",
+      "canonical_path": "/api/v1/metrics/dashboards",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 41,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/dashboards",
+      "canonical_path": "/api/v1/metrics/dashboards",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 42,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/metrics/dashboards/:id",
+      "canonical_path": "/api/v1/metrics/dashboards/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 45,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/dashboards/:id",
+      "canonical_path": "/api/v1/metrics/dashboards/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 43,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/dashboards/:id/revisions",
+      "canonical_path": "/api/v1/metrics/dashboards/:id/revisions",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 44,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/definitions/validate",
+      "canonical_path": "/api/v1/metrics/definitions/validate",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 35,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/export",
+      "canonical_path": "/api/v1/metrics/export",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 70,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/import",
+      "canonical_path": "/api/v1/metrics/import",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 71,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/metrics",
+      "canonical_path": "/api/v1/metrics/metrics",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 41,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/metrics",
+      "canonical_path": "/api/v1/metrics/metrics",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 42,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/metrics/metrics/:id",
+      "canonical_path": "/api/v1/metrics/metrics/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 45,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/metrics/:id",
+      "canonical_path": "/api/v1/metrics/metrics/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 43,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/metrics/:id/revisions",
+      "canonical_path": "/api/v1/metrics/metrics/:id/revisions",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 44,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/profiles",
+      "canonical_path": "/api/v1/metrics/profiles",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 41,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/profiles",
+      "canonical_path": "/api/v1/metrics/profiles",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 42,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/metrics/profiles/:id",
+      "canonical_path": "/api/v1/metrics/profiles/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 45,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/profiles/:id",
+      "canonical_path": "/api/v1/metrics/profiles/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 43,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/profiles/:id/revisions",
+      "canonical_path": "/api/v1/metrics/profiles/:id/revisions",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 44,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/queries",
+      "canonical_path": "/api/v1/metrics/queries",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 52,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/metrics/queries/:id",
+      "canonical_path": "/api/v1/metrics/queries/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 54,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/queries/:id",
+      "canonical_path": "/api/v1/metrics/queries/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 53,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/queries/:id/contributors",
+      "canonical_path": "/api/v1/metrics/queries/:id/contributors",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 55,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/queries/batch",
+      "canonical_path": "/api/v1/metrics/queries/batch",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 51,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/queries/preview",
+      "canonical_path": "/api/v1/metrics/queries/preview",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 50,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/reports",
+      "canonical_path": "/api/v1/metrics/reports",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 41,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/reports",
+      "canonical_path": "/api/v1/metrics/reports",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 42,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/metrics/reports/:id",
+      "canonical_path": "/api/v1/metrics/reports/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 45,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/reports/:id",
+      "canonical_path": "/api/v1/metrics/reports/:id",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 43,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/reports/:id/revisions",
+      "canonical_path": "/api/v1/metrics/reports/:id/revisions",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 44,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/reports/:id/snapshots",
+      "canonical_path": "/api/v1/metrics/reports/:id/snapshots",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 57,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/metrics/reports/:id/snapshots",
+      "canonical_path": "/api/v1/metrics/reports/:id/snapshots",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 58,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/settings",
+      "canonical_path": "/api/v1/metrics/settings",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 68,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/metrics/settings",
+      "canonical_path": "/api/v1/metrics/settings",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 69,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/snapshots",
+      "canonical_path": "/api/v1/metrics/snapshots",
+      "aliases": [],
+      "source": "api/src/routes/metrics.ts",
+      "line": 56,
+      "public": false,
       "compatibility": false,
       "retired": false,
       "deprecation_replacement": null
@@ -5183,510 +5711,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/telemetry/v2/backfills",
-      "canonical_path": "/api/v1/telemetry/v2/backfills",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 60,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/backfills",
-      "canonical_path": "/api/v1/telemetry/v2/backfills",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 61,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/bindings",
-      "canonical_path": "/api/v1/telemetry/v2/bindings",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 47,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "PUT",
-      "path": "/api/v1/telemetry/v2/bindings",
-      "canonical_path": "/api/v1/telemetry/v2/bindings",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 49,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/bindings/preview",
-      "canonical_path": "/api/v1/telemetry/v2/bindings/preview",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 48,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/catalog",
-      "canonical_path": "/api/v1/telemetry/v2/catalog",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 25,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/catalog/routing",
-      "canonical_path": "/api/v1/telemetry/v2/catalog/routing",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 31,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/coverage",
-      "canonical_path": "/api/v1/telemetry/v2/coverage",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 59,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/dashboards",
-      "canonical_path": "/api/v1/telemetry/v2/dashboards",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 41,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/dashboards",
-      "canonical_path": "/api/v1/telemetry/v2/dashboards",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 42,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/v1/telemetry/v2/dashboards/:id",
-      "canonical_path": "/api/v1/telemetry/v2/dashboards/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 45,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/dashboards/:id",
-      "canonical_path": "/api/v1/telemetry/v2/dashboards/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 43,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/dashboards/:id/revisions",
-      "canonical_path": "/api/v1/telemetry/v2/dashboards/:id/revisions",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 44,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/definitions/validate",
-      "canonical_path": "/api/v1/telemetry/v2/definitions/validate",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 35,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/export",
-      "canonical_path": "/api/v1/telemetry/v2/export",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 70,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/import",
-      "canonical_path": "/api/v1/telemetry/v2/import",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 71,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/metrics",
-      "canonical_path": "/api/v1/telemetry/v2/metrics",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 41,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/metrics",
-      "canonical_path": "/api/v1/telemetry/v2/metrics",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 42,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/v1/telemetry/v2/metrics/:id",
-      "canonical_path": "/api/v1/telemetry/v2/metrics/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 45,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/metrics/:id",
-      "canonical_path": "/api/v1/telemetry/v2/metrics/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 43,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/metrics/:id/revisions",
-      "canonical_path": "/api/v1/telemetry/v2/metrics/:id/revisions",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 44,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/profiles",
-      "canonical_path": "/api/v1/telemetry/v2/profiles",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 41,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/profiles",
-      "canonical_path": "/api/v1/telemetry/v2/profiles",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 42,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/v1/telemetry/v2/profiles/:id",
-      "canonical_path": "/api/v1/telemetry/v2/profiles/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 45,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/profiles/:id",
-      "canonical_path": "/api/v1/telemetry/v2/profiles/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 43,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/profiles/:id/revisions",
-      "canonical_path": "/api/v1/telemetry/v2/profiles/:id/revisions",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 44,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/queries",
-      "canonical_path": "/api/v1/telemetry/v2/queries",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 52,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/v1/telemetry/v2/queries/:id",
-      "canonical_path": "/api/v1/telemetry/v2/queries/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 54,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/queries/:id",
-      "canonical_path": "/api/v1/telemetry/v2/queries/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 53,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/queries/:id/contributors",
-      "canonical_path": "/api/v1/telemetry/v2/queries/:id/contributors",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 55,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/queries/batch",
-      "canonical_path": "/api/v1/telemetry/v2/queries/batch",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 51,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/queries/preview",
-      "canonical_path": "/api/v1/telemetry/v2/queries/preview",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 50,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/reports",
-      "canonical_path": "/api/v1/telemetry/v2/reports",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 41,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/reports",
-      "canonical_path": "/api/v1/telemetry/v2/reports",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 42,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/v1/telemetry/v2/reports/:id",
-      "canonical_path": "/api/v1/telemetry/v2/reports/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 45,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/reports/:id",
-      "canonical_path": "/api/v1/telemetry/v2/reports/:id",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 43,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/reports/:id/revisions",
-      "canonical_path": "/api/v1/telemetry/v2/reports/:id/revisions",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 44,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/reports/:id/snapshots",
-      "canonical_path": "/api/v1/telemetry/v2/reports/:id/snapshots",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 57,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/telemetry/v2/reports/:id/snapshots",
-      "canonical_path": "/api/v1/telemetry/v2/reports/:id/snapshots",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 58,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/settings",
-      "canonical_path": "/api/v1/telemetry/v2/settings",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 68,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "PUT",
-      "path": "/api/v1/telemetry/v2/settings",
-      "canonical_path": "/api/v1/telemetry/v2/settings",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 69,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/telemetry/v2/snapshots",
-      "canonical_path": "/api/v1/telemetry/v2/snapshots",
-      "aliases": [],
-      "source": "api/src/routes/telemetry-v2.ts",
-      "line": 56,
-      "public": false,
-      "compatibility": false,
-      "retired": false,
-      "deprecation_replacement": null
-    },
-    {
-      "method": "GET",
       "path": "/api/v1/tenants",
       "canonical_path": "/api/v1/companies",
       "aliases": [
@@ -6872,54 +6896,54 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_archive_telemetry_dashboard": {
-      "source_contract_digest": "30dd1245a64c605367273b4eb5f705e3357aa6685320e52db7d28aa2315a943e",
+    "agent_hq_archive_metric": {
+      "source_contract_digest": "51fbbc34317e5528491106b61424991d93cbce6ac6b7b997ad5cfbf6df5b7cf9",
       "methods": [
         "DELETE"
       ],
       "operations": [
         {
           "method": "DELETE",
-          "path": "/api/v1/telemetry/v2/dashboards/:id"
+          "path": "/api/v1/metrics/metrics/:id"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_archive_telemetry_metric": {
-      "source_contract_digest": "30dd1245a64c605367273b4eb5f705e3357aa6685320e52db7d28aa2315a943e",
+    "agent_hq_archive_metrics_dashboard": {
+      "source_contract_digest": "51fbbc34317e5528491106b61424991d93cbce6ac6b7b997ad5cfbf6df5b7cf9",
       "methods": [
         "DELETE"
       ],
       "operations": [
         {
           "method": "DELETE",
-          "path": "/api/v1/telemetry/v2/metrics/:id"
+          "path": "/api/v1/metrics/dashboards/:id"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_archive_telemetry_profile": {
-      "source_contract_digest": "30dd1245a64c605367273b4eb5f705e3357aa6685320e52db7d28aa2315a943e",
+    "agent_hq_archive_metrics_profile": {
+      "source_contract_digest": "51fbbc34317e5528491106b61424991d93cbce6ac6b7b997ad5cfbf6df5b7cf9",
       "methods": [
         "DELETE"
       ],
       "operations": [
         {
           "method": "DELETE",
-          "path": "/api/v1/telemetry/v2/profiles/:id"
+          "path": "/api/v1/metrics/profiles/:id"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_archive_telemetry_report": {
-      "source_contract_digest": "30dd1245a64c605367273b4eb5f705e3357aa6685320e52db7d28aa2315a943e",
+    "agent_hq_archive_metrics_report": {
+      "source_contract_digest": "51fbbc34317e5528491106b61424991d93cbce6ac6b7b997ad5cfbf6df5b7cf9",
       "methods": [
         "DELETE"
       ],
       "operations": [
         {
           "method": "DELETE",
-          "path": "/api/v1/telemetry/v2/reports/:id"
+          "path": "/api/v1/metrics/reports/:id"
         }
       ],
       "mapping": "source_client_methods"
@@ -7002,15 +7026,15 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_cancel_telemetry_query": {
-      "source_contract_digest": "3a1b549ddaad63ebad712994d690e1e2042302a7759bdcb7493add7c7e1fb282",
+    "agent_hq_cancel_metrics_query": {
+      "source_contract_digest": "0a87f6322e23204fc5df102846968cb9c4578842d3a1422695554e51e1525235",
       "methods": [
         "DELETE"
       ],
       "operations": [
         {
           "method": "DELETE",
-          "path": "/api/v1/telemetry/v2/queries/:id"
+          "path": "/api/v1/metrics/queries/:id"
         }
       ],
       "mapping": "source_client_methods"
@@ -7093,7 +7117,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_create_mcp_server": {
-      "source_contract_digest": "9c28fb7f64e6a297ff74fd789a6138780553125c9faa583c0ccef17afe8d0948",
+      "source_contract_digest": "0403d8ade0436341f6e6775f4e6c6154a24e399679074fd9f61f71b3b9ba615e",
       "methods": [
         "POST"
       ],
@@ -7726,28 +7750,28 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_export_telemetry_definitions": {
-      "source_contract_digest": "e7fbc875b22e603b75db1c95f9cd0b6d45a645fdabdfd5e89987e2c2498ecb4c",
+    "agent_hq_export_metrics_definitions": {
+      "source_contract_digest": "3759bdaa7cba3763b8084811dd1b5180fab54705ba5fb060b4fad3a1dad8e441",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/export"
+          "path": "/api/v1/metrics/export"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_freeze_telemetry_report": {
-      "source_contract_digest": "27c390539a719a83fbb419158560907171a605596efeef332b6478d64b4ebcdb",
+    "agent_hq_freeze_metrics_report": {
+      "source_contract_digest": "48cbc17437986341a64cec86343f6d5855b10e96dbee32447ee0f899d36fdda6",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/reports/:id/snapshots"
+          "path": "/api/v1/metrics/reports/:id/snapshots"
         }
       ],
       "mapping": "source_client_methods"
@@ -7890,6 +7914,97 @@
         {
           "method": "GET",
           "path": "/api/v1/mcp-servers/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_get_metric": {
+      "source_contract_digest": "bababebbaf3a9be0ae8863b848a9474da987286a84648ce727bc60723a5ac80c",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/metrics/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_get_metrics_contributors": {
+      "source_contract_digest": "dc72a8a34c4d738705fdb7acf7ed3a1831c99beb7f9ca2008be6e9cf632ef19e",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/queries/:id/contributors"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_get_metrics_coverage": {
+      "source_contract_digest": "7bec1ffcf3719abc1865fbff3d2ba553a4fbf8be5e13d9a5bb113ce1d9d8fd12",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/coverage"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_get_metrics_dashboard": {
+      "source_contract_digest": "bababebbaf3a9be0ae8863b848a9474da987286a84648ce727bc60723a5ac80c",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/dashboards/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_get_metrics_profile": {
+      "source_contract_digest": "bababebbaf3a9be0ae8863b848a9474da987286a84648ce727bc60723a5ac80c",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/profiles/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_get_metrics_query": {
+      "source_contract_digest": "96c35613cfce1e9844c5383a7600b966870ae6405cb13e8221da1278aa5618d4",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/queries/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_get_metrics_report": {
+      "source_contract_digest": "bababebbaf3a9be0ae8863b848a9474da987286a84648ce727bc60723a5ac80c",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/reports/:id"
         }
       ],
       "mapping": "source_client_methods"
@@ -8158,97 +8273,6 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_get_telemetry_contributors": {
-      "source_contract_digest": "b05f9b43883b4d61a3e223083bd572e4b04a056d1d1f94b21620f8fd3aefbbee",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/queries/:id/contributors"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_get_telemetry_coverage": {
-      "source_contract_digest": "22028d2d40122de78ce6bb854ba8f8856b768d756484fed5de206eabe54328cf",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/coverage"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_get_telemetry_dashboard": {
-      "source_contract_digest": "3b9deab7f5e5b4f28abecb8a3c1d45aa7749b5e724d6805a32933fff7b2bc4a5",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/dashboards/:id"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_get_telemetry_metric": {
-      "source_contract_digest": "3b9deab7f5e5b4f28abecb8a3c1d45aa7749b5e724d6805a32933fff7b2bc4a5",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/metrics/:id"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_get_telemetry_profile": {
-      "source_contract_digest": "3b9deab7f5e5b4f28abecb8a3c1d45aa7749b5e724d6805a32933fff7b2bc4a5",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/profiles/:id"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_get_telemetry_query": {
-      "source_contract_digest": "b87b6cdc0ea6515e5adf99de7e58dee71832ee45f459c00e3d6f48c96c8a190f",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/queries/:id"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_get_telemetry_report": {
-      "source_contract_digest": "3b9deab7f5e5b4f28abecb8a3c1d45aa7749b5e724d6805a32933fff7b2bc4a5",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/reports/:id"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
     "agent_hq_get_tool": {
       "source_contract_digest": "28d5d0c89442eb797afdaf70992514df618b57a38e54f853e616ab0317dccaa0",
       "methods": [
@@ -8400,15 +8424,15 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_import_telemetry_definitions": {
-      "source_contract_digest": "f4d41385dea7bccb99d9dee690571082e74f3f330f12185236df17c590e7ab6d",
+    "agent_hq_import_metrics_definitions": {
+      "source_contract_digest": "461f3b63cbdf2e3703431fc6af9cafc5759fb7963bacb51a6c8ee05db4ee8468",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/import"
+          "path": "/api/v1/metrics/import"
         }
       ],
       "mapping": "source_client_methods"
@@ -8564,6 +8588,114 @@
         {
           "method": "GET",
           "path": "/api/v1/mcp-servers"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_metrics": {
+      "source_contract_digest": "0ccca27a02807cf81a1fdcdc885bcd6387c2194963fecf603d33af64a8311f71",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/metrics"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_metrics_bindings": {
+      "source_contract_digest": "03ce0f26aea9dc686327376f009a697955fb0c58d6743536d9d0506c0169d572",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/bindings"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_metrics_catalog": {
+      "source_contract_digest": "36af27f081debc0cb1e8afd5f600c08f5ebbb68482a071c922f4fa3fe7a06a46",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/catalog"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_metrics_dashboards": {
+      "source_contract_digest": "0ccca27a02807cf81a1fdcdc885bcd6387c2194963fecf603d33af64a8311f71",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/dashboards"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_metrics_profiles": {
+      "source_contract_digest": "0ccca27a02807cf81a1fdcdc885bcd6387c2194963fecf603d33af64a8311f71",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/profiles"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_metrics_reports": {
+      "source_contract_digest": "0ccca27a02807cf81a1fdcdc885bcd6387c2194963fecf603d33af64a8311f71",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/reports"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_metrics_routing_signals": {
+      "source_contract_digest": "ac0c9abc1dcf8e83ca31d45aea47beaca5741cc9f012c0048bae0359db7bb72c",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/catalog/routing"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_metrics_snapshots": {
+      "source_contract_digest": "946d7579b7561f68a766dfaa66be3fdabab3246be80f483cb0b1d33be7b961fe",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/reports/:id/snapshots"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/metrics/snapshots"
         }
       ],
       "mapping": "source_client_methods"
@@ -8776,114 +8908,6 @@
         {
           "method": "GET",
           "path": "/api/v1/teams"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_list_telemetry_bindings": {
-      "source_contract_digest": "99981f200515288da76b72a52e97e26157e0d885cceb0ff2cd7d59f2d829d3b2",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/bindings"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_list_telemetry_catalog": {
-      "source_contract_digest": "f99720b7f69aaf65cec1a40e4c04fdea2cd4360a68d25b558e4b867f6e2eb8b6",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/catalog"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_list_telemetry_dashboards": {
-      "source_contract_digest": "86cb10224086aa69c3e335dc9357c561217e74a9da5eba18ea7cc64268ab23fa",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/dashboards"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_list_telemetry_metrics": {
-      "source_contract_digest": "86cb10224086aa69c3e335dc9357c561217e74a9da5eba18ea7cc64268ab23fa",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/metrics"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_list_telemetry_profiles": {
-      "source_contract_digest": "86cb10224086aa69c3e335dc9357c561217e74a9da5eba18ea7cc64268ab23fa",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/profiles"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_list_telemetry_reports": {
-      "source_contract_digest": "86cb10224086aa69c3e335dc9357c561217e74a9da5eba18ea7cc64268ab23fa",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/reports"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_list_telemetry_routing_signals": {
-      "source_contract_digest": "452f8b4f55a30b586d217d3789b8ae1a2fb28478119aa77f8b8e246e4011b499",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/catalog/routing"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_list_telemetry_snapshots": {
-      "source_contract_digest": "429db4181681de730204c6ac57d7e0bc0b86378ae0ff37be0323396c692f672a",
-      "methods": [
-        "GET"
-      ],
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/reports/:id/snapshots"
-        },
-        {
-          "method": "GET",
-          "path": "/api/v1/telemetry/v2/snapshots"
         }
       ],
       "mapping": "source_client_methods"
@@ -9105,6 +9129,32 @@
       ],
       "mapping": "source_client_methods"
     },
+    "agent_hq_preview_metric": {
+      "source_contract_digest": "f724ba0fb17081d7a0d4ea1063165d48d152e754c4b786ed341d29aa0a8ef750",
+      "methods": [
+        "POST"
+      ],
+      "operations": [
+        {
+          "method": "POST",
+          "path": "/api/v1/metrics/queries/preview"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_preview_metrics_binding": {
+      "source_contract_digest": "939dc108f3f29cb12c73cc6d318940164982d0b4e2906eb323b4be78bc4f9aef",
+      "methods": [
+        "POST"
+      ],
+      "operations": [
+        {
+          "method": "POST",
+          "path": "/api/v1/metrics/bindings/preview"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
     "agent_hq_preview_routing_change": {
       "source_contract_digest": "82fea1de93ad85ff303e4b03d23b682b9408ab05722028c9d987a61fd2b28ff7",
       "methods": [
@@ -9131,34 +9181,8 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_preview_telemetry_binding": {
-      "source_contract_digest": "6b6a377a0f0c62c585dc5862f5f1a58a376a223a24096c25d18512be1e624d9f",
-      "methods": [
-        "POST"
-      ],
-      "operations": [
-        {
-          "method": "POST",
-          "path": "/api/v1/telemetry/v2/bindings/preview"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_preview_telemetry_metric": {
-      "source_contract_digest": "2363d92b2081c5501596a7c70aedc39136c3e45d8644ab01b36f383d87414018",
-      "methods": [
-        "POST"
-      ],
-      "operations": [
-        {
-          "method": "POST",
-          "path": "/api/v1/telemetry/v2/queries/preview"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
     "agent_hq_provision_full_agent": {
-      "source_contract_digest": "d4fa29f1c30c506458c7a9fcff267c91165d1279eca7886715fe0e47d36761db",
+      "source_contract_digest": "1f451f4b40494597d4ca6c185dfd73563e80561ae56ee53a3327da69d361d106",
       "methods": [
         "POST"
       ],
@@ -9183,15 +9207,15 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_query_telemetry_metrics": {
-      "source_contract_digest": "7d41d414263f33e9b033a8004dd541ddeed29d59006b22d8494aa9cfe27edd70",
+    "agent_hq_query_metrics": {
+      "source_contract_digest": "0e0288df234d5bf9b3a95868ee43b079e061faaa87a87c006113ca7fb8304325",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/queries"
+          "path": "/api/v1/metrics/queries"
         }
       ],
       "mapping": "source_client_methods"
@@ -9391,54 +9415,54 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_revise_telemetry_dashboard": {
-      "source_contract_digest": "adfa1bfe7b6f2acd893e4b22a877a2169724c4760f42ca590dd8febfb7131b5f",
+    "agent_hq_revise_metric": {
+      "source_contract_digest": "1ac97cfe5a22dc83422ab629006b9ecadc05807919ca44835ce47c43c29e7d6f",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/dashboards/:id/revisions"
+          "path": "/api/v1/metrics/metrics/:id/revisions"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_revise_telemetry_metric": {
-      "source_contract_digest": "adfa1bfe7b6f2acd893e4b22a877a2169724c4760f42ca590dd8febfb7131b5f",
+    "agent_hq_revise_metrics_dashboard": {
+      "source_contract_digest": "1ac97cfe5a22dc83422ab629006b9ecadc05807919ca44835ce47c43c29e7d6f",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/metrics/:id/revisions"
+          "path": "/api/v1/metrics/dashboards/:id/revisions"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_revise_telemetry_profile": {
-      "source_contract_digest": "adfa1bfe7b6f2acd893e4b22a877a2169724c4760f42ca590dd8febfb7131b5f",
+    "agent_hq_revise_metrics_profile": {
+      "source_contract_digest": "1ac97cfe5a22dc83422ab629006b9ecadc05807919ca44835ce47c43c29e7d6f",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/profiles/:id/revisions"
+          "path": "/api/v1/metrics/profiles/:id/revisions"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_revise_telemetry_report": {
-      "source_contract_digest": "adfa1bfe7b6f2acd893e4b22a877a2169724c4760f42ca590dd8febfb7131b5f",
+    "agent_hq_revise_metrics_report": {
+      "source_contract_digest": "1ac97cfe5a22dc83422ab629006b9ecadc05807919ca44835ce47c43c29e7d6f",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/reports/:id/revisions"
+          "path": "/api/v1/metrics/reports/:id/revisions"
         }
       ],
       "mapping": "source_client_methods"
@@ -9469,67 +9493,67 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_save_telemetry_binding": {
-      "source_contract_digest": "e2b206aeef725b31dd0ecaffa7feb0c52e9ca288f8b8c9d6f90bf805bf4c2fa5",
+    "agent_hq_save_metric": {
+      "source_contract_digest": "b8595b802b0116c44fcc6d49e345e4113a228ed57b18ecd5eb839481822950fd",
+      "methods": [
+        "POST"
+      ],
+      "operations": [
+        {
+          "method": "POST",
+          "path": "/api/v1/metrics/metrics"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_save_metrics_binding": {
+      "source_contract_digest": "82e6c5437bc443aea3b158714aa034fe863b7de45ba6663499975e9a2276b07e",
       "methods": [
         "PUT"
       ],
       "operations": [
         {
           "method": "PUT",
-          "path": "/api/v1/telemetry/v2/bindings"
+          "path": "/api/v1/metrics/bindings"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_save_telemetry_dashboard": {
-      "source_contract_digest": "b6bd85578915c8dd196841baa354de9edbdc6921874e3bc286ffc2054d85367f",
+    "agent_hq_save_metrics_dashboard": {
+      "source_contract_digest": "b8595b802b0116c44fcc6d49e345e4113a228ed57b18ecd5eb839481822950fd",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/dashboards"
+          "path": "/api/v1/metrics/dashboards"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_save_telemetry_metric": {
-      "source_contract_digest": "b6bd85578915c8dd196841baa354de9edbdc6921874e3bc286ffc2054d85367f",
+    "agent_hq_save_metrics_profile": {
+      "source_contract_digest": "b8595b802b0116c44fcc6d49e345e4113a228ed57b18ecd5eb839481822950fd",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/metrics"
+          "path": "/api/v1/metrics/profiles"
         }
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_save_telemetry_profile": {
-      "source_contract_digest": "b6bd85578915c8dd196841baa354de9edbdc6921874e3bc286ffc2054d85367f",
+    "agent_hq_save_metrics_report": {
+      "source_contract_digest": "b8595b802b0116c44fcc6d49e345e4113a228ed57b18ecd5eb839481822950fd",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/profiles"
-        }
-      ],
-      "mapping": "source_client_methods"
-    },
-    "agent_hq_save_telemetry_report": {
-      "source_contract_digest": "b6bd85578915c8dd196841baa354de9edbdc6921874e3bc286ffc2054d85367f",
-      "methods": [
-        "POST"
-      ],
-      "operations": [
-        {
-          "method": "POST",
-          "path": "/api/v1/telemetry/v2/reports"
+          "path": "/api/v1/metrics/reports"
         }
       ],
       "mapping": "source_client_methods"
@@ -9725,7 +9749,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_update_mcp_server": {
-      "source_contract_digest": "394c73cf782daa802a964bc24eda72ca274c238d13cd7bdd384513238d34cbd2",
+      "source_contract_digest": "992949818bb298e3db01ec83953a93baf508cdb771248e3871bc05dcec4e9de3",
       "methods": [
         "PUT"
       ],
@@ -10013,15 +10037,15 @@
       ],
       "mapping": "source_client_methods"
     },
-    "agent_hq_validate_telemetry_definition": {
-      "source_contract_digest": "036fa5dea729c0734bd2529d5dc5af54a84a3e3badac2425110be2ecd20d4250",
+    "agent_hq_validate_metrics_definition": {
+      "source_contract_digest": "a315e357915310d73e5a2b390ffc7668baf14580e2a450854204b2b32cabe3a3",
       "methods": [
         "POST"
       ],
       "operations": [
         {
           "method": "POST",
-          "path": "/api/v1/telemetry/v2/definitions/validate"
+          "path": "/api/v1/metrics/definitions/validate"
         }
       ],
       "mapping": "source_client_methods"

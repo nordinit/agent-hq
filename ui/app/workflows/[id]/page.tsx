@@ -4,7 +4,7 @@ import type { EnvironmentSetup } from '@/lib/api';
 import { formatDateTime, formatDate, formatTime, timeAgo } from '@/lib/date';
 
 import { useEffect, useState, useCallback } from 'react';
-import TelemetryScopeSummary from '@/features/telemetry/TelemetryScopeSummary';
+import MetricsScopeSummary from '@/features/metrics/MetricsScopeSummary';
 import { useParams, useRouter } from 'next/navigation';
 import { useLiveRefresh } from '@/lib/useLiveRefresh';
 import {
@@ -696,7 +696,7 @@ export default function WorkflowDetailPage() {
         {tab === 'overview' && <OverviewTab workflow={workflow} metrics={metrics} />}
         {tab === 'tasks' && <TasksTab workflow={workflow} tasks={tasks} buckets={buckets} onLoadMore={loadMoreInColumn} onRefresh={load} />}
         {tab === 'files' && <ProjectFiles projectId={workflow.project_id} workflowId={workflow.id} scope="workflow" />}
-        {tab === 'metrics' && <div className="space-y-5"><Card><TelemetryScopeSummary scope={{ project_id: workflow.project_id, workflow_id: workflow.id, workflow_type: workflow.workflow_type ?? undefined }} /></Card><details><summary className="cursor-pointer text-sm text-slate-500">Legacy workflow summary</summary><div className="mt-4"><MetricsTab metrics={metrics} /></div></details></div>}
+        {tab === 'metrics' && <div className="space-y-5"><Card><MetricsScopeSummary scope={{ project_id: workflow.project_id, workflow_id: workflow.id, workflow_type: workflow.workflow_type ?? undefined }} /></Card><details><summary className="cursor-pointer text-sm text-slate-500">Legacy workflow summary</summary><div className="mt-4"><MetricsTab metrics={metrics} /></div></details></div>}
       </div>
     </div>
   );

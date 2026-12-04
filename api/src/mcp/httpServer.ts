@@ -26,7 +26,7 @@
 import { Router, type Request, type Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { AgentHqApiClient } from './apiClient';
-import { parseAgentRunIdentity } from '../lib/agentRunIdentity';
+import { parseAgentRunIdentity, type AgentRunIdentity } from '../lib/agentRunIdentity';
 import { RateLimiter } from './rateLimiter';
 import { createAgentHqMcpServer } from './serverFactory';
 import { traceMcpHttpRequest } from './httpTrace';
@@ -46,7 +46,7 @@ const JSONRPC_INTERNAL_ERROR = -32603;
 export interface McpHttpRouterOptions {
   /** Base URL the tool handlers call back into. Normally this process's own API. */
   apiBaseUrl: string;
-  /** Per-key request ceiling. Defaults to 120/min. */
+  /** Per-key (per agent run, for run traffic) request ceiling. Defaults to 120/min. */
   rateLimitRpm?: number;
   /** Server instructions returned during initialize. */
   instructions?: string;
@@ -68,17 +68,26 @@ export interface McpHttpRouterOptions {
 /**
  * Per-key limiters. Keyed by MCP key id so one connector cannot spend another's budget, and
  * bounded so a stream of invalid-but-distinct keys can't grow it without limit — identities are
- * few (one per connector) and rebuilding a limiter only costs that key a refilled bucket.
+ * few (one per connector or agent run) and rebuilding a limiter only costs a refilled bucket.
  */
-const MAX_TRACKED_KEYS = 64;
+const MAX_TRACKED_BUCKETS = 256;
 
-function limiterFor(limiters: Map<number, RateLimiter>, keyId: number, rpm: number): RateLimiter {
-  const existing = limiters.get(keyId);
+function limiterFor(limiters: Map<string, RateLimiter>, bucket: string, rpm: number): RateLimiter {
+  const existing = limiters.get(bucket);
   if (existing) return existing;
-  if (limiters.size >= MAX_TRACKED_KEYS) limiters.clear();
+  if (limiters.size >= MAX_TRACKED_BUCKETS) limiters.clear();
   const limiter = new RateLimiter(rpm);
-  limiters.set(keyId, limiter);
+  limiters.set(bucket, limiter);
   return limiter;
+}
+
+/**
+ * The budget a request spends. Agent runs reach this endpoint through Agent HQ's MCP tool gateway
+ * with the agent's one key and its run identity; each run gets its own budget, as each run's own
+ * stdio server had, so an agent's concurrent runs do not starve each other.
+ */
+export function rateLimitBucket(keyId: number, run: AgentRunIdentity | null): string {
+  return run ? `${keyId}:run:${run.instanceId}` : String(keyId);
 }
 
 function readHeaderValue(req: Request, name: string): string {
@@ -119,7 +128,7 @@ export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
   const rateLimitRpm = options.rateLimitRpm && options.rateLimitRpm > 0 ? options.rateLimitRpm : 120;
   const resolveIdentity = options.resolveIdentity
     ?? ((apiKey: string) => resolveMcpApiIdentityForKey(getDb(), apiKey));
-  const limiters = new Map<number, RateLimiter>();
+  const limiters = new Map<string, RateLimiter>();
   const wwwAuthenticate = options.resourceMetadataUrl
     ? `Bearer realm="Agent HQ MCP", resource_metadata="${options.resourceMetadataUrl}"`
     : 'Bearer realm="Agent HQ MCP"';
@@ -151,18 +160,18 @@ export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
       return sendJsonRpcError(res, 500, JSONRPC_INTERNAL_ERROR, 'Agent HQ could not verify the MCP API key.');
     }
 
-    if (!limiterFor(limiters, identity.keyId, rateLimitRpm).allow()) {
+    const run = parseAgentRunIdentity(req.get('x-agent-hq-instance-id'), req.get('x-agent-hq-durable-run-id'));
+    if (!limiterFor(limiters, rateLimitBucket(identity.keyId, run), rateLimitRpm).allow()) {
       return sendJsonRpcError(
         res,
         429,
         JSONRPC_UNAUTHORIZED,
-        `Rate limit exceeded. Maximum ${rateLimitRpm} requests per minute for this MCP key.`,
+        `Rate limit exceeded. Maximum ${rateLimitRpm} requests per minute for this ${run ? 'agent run' : 'MCP key'}.`,
       );
     }
 
     const server = createAgentHqMcpServer({
-      api: new AgentHqApiClient(options.apiBaseUrl, key,
-        parseAgentRunIdentity(req.get('x-agent-hq-instance-id'), req.get('x-agent-hq-durable-run-id'))),
+      api: new AgentHqApiClient(options.apiBaseUrl, key, run),
       hasApiKey: true,
       // Limiting already happened per key above; a second bucket would double-count.
       rateLimiter: null,

@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Cpu, Download, Layers, Paperclip, Upload } from 'lucide-react';
+import { Bot, ChevronDown, Cpu, Download, Layers, Paperclip, Upload } from 'lucide-react';
 import { api, Task, TaskAttachment, TaskHistory, TaskNote, JobInstance, CustomFieldDefinition } from '@/lib/api';
 import { formatDateTime, timeAgo } from '@/lib/date';
 import { getRunLifecycle, getTaskOutcomeLabel } from '@/lib/runLifecycle';
@@ -528,11 +528,16 @@ export const RelatedRunsSection = memo(function RelatedRunsSection({
                   {getTaskOutcomeLabel(taskOutcome, outcomeMap)}
                 </span>
               )}
-              {/* Instance ID + job */}
-              <span className="text-xs text-slate-400 flex-1 truncate min-w-0">
-                #{inst.id}{inst.agent_name ? ` · ${inst.agent_name}` : ''}
-                {inst.agent_name ? <span className="text-slate-500"> · {inst.agent_name}</span> : null}
+              {/* Which agent ran it: its own chip, so the name never truncates away on a crowded row. */}
+              <span
+                className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full shrink-0 bg-slate-700/70 text-slate-200"
+                title={`Run by ${inst.agent_name || `agent #${inst.agent_id}`}`}
+              >
+                <Bot className="w-3 h-3 text-cyan-300" />
+                {inst.agent_name || `Agent #${inst.agent_id}`}
               </span>
+              {/* Instance ID */}
+              <span className="text-xs text-slate-500 flex-1 truncate min-w-0">#{inst.id}</span>
               {/* Accepted timestamp */}
               <span className="text-xs text-slate-500 shrink-0 hidden sm:block">
                 {formatDateTime(inst.dispatched_at ?? inst.created_at)}

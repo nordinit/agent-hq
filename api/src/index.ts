@@ -28,9 +28,9 @@ import { startWatchdog } from './scheduler/watchdog';
 import { startReconciler } from './scheduler/reconciler';
 import projectFilesRouter from './routes/project-files';
 import workflowFilesRouter from './routes/workflow-files';
-import telemetryV2Router from './routes/telemetry-v2';
-import { startTelemetryCaptureWorker } from './domains/telemetry/capture';
-import { startTelemetryQueryWorker } from './domains/telemetry/queries';
+import metricsRouter from './routes/metrics';
+import { startMetricsCaptureWorker } from './domains/metrics/capture';
+import { startMetricsQueryWorker } from './domains/metrics/queries';
 import setupRouter from './routes/setup';
 import settingsRouter from './routes/settings';
 import tenantsRouter from './routes/tenants';
@@ -496,7 +496,7 @@ app.delete('/api/v1/assignment-rules/:id', (req, res, next) => {
 });
 app.use('/api/v1/projects/:id/files', projectFilesRouter);
 app.use('/api/v1/projects/:projectId/workflows/:workflowId/files', workflowFilesRouter);
-app.use('/api/v1/telemetry/v2', telemetryV2Router);
+app.use('/api/v1/metrics', metricsRouter);
 app.use('/api/v1/routing', routingRouter);
 app.use('/api/v1/dispatch', dispatchRouter);
 app.use('/api/v1/model-routing', modelRoutingRouter);
@@ -590,8 +590,8 @@ async function startServer(): Promise<void> {
   assertOpenClawMaintenanceOwner();
   // Analytics workers never dispatch agents or mutate workflow status. Capture
   // stays active even when operational automation is disabled.
-  startTelemetryCaptureWorker(getDb(), { onError: () => console.error('[telemetry] Observation projection failed; pending facts will retry.') });
-  startTelemetryQueryWorker(getDb());
+  startMetricsCaptureWorker(getDb(), { onError: () => console.error('[metrics] Observation projection failed; pending facts will retry.') });
+  startMetricsQueryWorker(getDb());
 
   const automationDisabled = process.env.AGENT_HQ_DISABLE_AUTOMATION === '1';
   if (automationDisabled) {

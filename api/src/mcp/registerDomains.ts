@@ -15,7 +15,7 @@ import { registerTeamsTools } from './domains/teams';
 import { registerTasksTools } from './domains/tasks';
 import { registerToolRegistryTools } from './domains/tool-registry';
 import { registerWorkflowsTools } from './domains/workflows';
-import { registerTelemetryTools } from './domains/telemetry';
+import { registerMetricsTools } from './domains/metrics';
 
 export function registerAgentHqMcpDomains(context: McpDomainContext) {
   registerExecutionTools(context);
@@ -33,6 +33,6 @@ export function registerAgentHqMcpDomains(context: McpDomainContext) {
   registerTeamsTools(context);
   registerRoutingTools(context);
   registerTaskDefinitionsTools(context);
-  registerTelemetryTools(context);
+  registerMetricsTools(context);
   registerResourcesTools(context);
 }

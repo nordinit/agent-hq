@@ -250,9 +250,9 @@ Supported schedules are the same as the API/UI recurring task scheduler: `every 
 
 ---
 
-## Telemetry definitions and analysis
+## Metrics definitions and analysis
 
-Start with `agent_hq_list_telemetry_catalog` using the desired project, workflow/type, and task type. Its `definition_contract` contains self-contained JSON Schema documents for metrics, predicates, value expressions, journeys, profiles, reports, and scope, plus examples and guidance. Resolve each document's local `$ref` against that same document. MCP `tools/list` also publishes the corresponding structured input schemas for validation, previews, queries, saves, and revisions.
+Start with `agent_hq_list_metrics_catalog` using the desired project, workflow/type, and task type. Its `definition_contract` contains self-contained JSON Schema documents for metrics, predicates, value expressions, journeys, profiles, reports, and scope, plus examples and guidance. Resolve each document's local `$ref` against that same document. MCP `tools/list` also publishes the corresponding structured input schemas for validation, previews, queries, saves, and revisions.
 
 The catalog examples cover title regex, combined AND/OR/NOT filters, custom-field arithmetic, agent grouping, journey-entry attribution, profile signals, component metric references, a saved view, and a dashboard page. Replace uppercase placeholders with IDs from the scoped catalog or saved revisions before submitting them.
 
@@ -261,13 +261,13 @@ The catalog examples cover title regex, combined AND/OR/NOT filters, custom-fiel
 - Use `group_by: [{"field":"agent_id"}]` to group by the metric's attribution policy. `assigned_agent_at_entry` requires journey grain and an explicit `journey.start`; current task counts use `assigned_agent_current`.
 - The UI's **Journeys to include** setting uses the existing `journey.denominator` key (`evaluated`, `successful`, or `all_started`). It is separate from a ratio measure's numeric denominator.
 - `signal_ref` resolves a named signal through a pinned profile revision. `metric_ref` resolves a compatible saved aggregate metric revision. Profiles and query/widget filter overrides use explicit predicates.
-- Reports store saved views (`presentation: "view"`, one widget) and multi-metric reports (up to ten widgets). Widgets support display type, grouping, filters, and time settings. Build dashboards with `agent_hq_save_telemetry_dashboard` and `agent_hq_revise_telemetry_dashboard` as pages of sections, columns and blocks; the UI does not show reports saved with `presentation: "dashboard"`. Historical line charts require a historical measurement and a time bucket.
+- Reports store saved views (`presentation: "view"`, one widget) and multi-metric reports (up to ten widgets). Widgets support display type, grouping, filters, and time settings. Build dashboards with `agent_hq_save_metrics_dashboard` and `agent_hq_revise_metrics_dashboard` as pages of sections, columns and blocks; the UI does not show reports saved with `presentation: "dashboard"`. Historical line charts require a historical measurement and a time bucket.
 
 The schemas describe structure. The shared REST compiler still checks scope, references, history, field types, attribution, expression limits, and display compatibility. Validate and preview a metric before saving it; neither structural validation nor a successful save establishes historical coverage.
 
-`agent_hq_freeze_telemetry_report` accepts an optional `report_revision_id` alongside `report_id` and `query_id`. It checks that the completed calculation belongs to that pinned revision before freezing it. A mismatch leaves the query unfrozen; omitting the revision retains the previous behavior. The guard compares against the query's revision, not whichever revision is currently latest.
+`agent_hq_freeze_metrics_report` accepts an optional `report_revision_id` alongside `report_id` and `query_id`. It checks that the completed calculation belongs to that pinned revision before freezing it. A mismatch leaves the query unfrozen; omitting the revision retains the previous behavior. The guard compares against the query's revision, not whichever revision is currently latest.
 
-All 30 telemetry tools are exposed by both the full and mobile profiles. Permissions are configured under **Agents → [identity] → Agent HQ MCP Access → Telemetry**. Use **Enable all telemetry**, then **Save MCP Access**, to grant the five project-scoped permissions together; each remains individually selectable. Existing identities need an explicit permission update; exposing tools does not automatically grant access.
+All 30 metrics tools are exposed by both the full and mobile profiles. Permissions are configured under **Agents → [identity] → Agent HQ MCP Access → Metrics**. Use **Enable all metrics**, then **Save MCP Access**, to grant the five project-scoped permissions together; each remains individually selectable. Existing identities need an explicit permission update; exposing tools does not automatically grant access.
 
 ## File Scopes
 
@@ -739,15 +739,15 @@ The script creates (or updates) an identity named `Claude Mobile` and issues a s
 
 The identity is created enabled because `resolveMcpApiIdentityForKey` refuses a key mapped to a disabled agent; a disabled identity is one whose connector can never authenticate. Nothing dispatches to it regardless — automatic assignment runs through assignment rules, and none names this agent. Keep it out of assignment rules and teams and it stays a credential rather than a worker.
 
-Available permissions for project operators include:
+The metrics permissions keep their original `telemetry.` keys, because those keys are stored with each agent's grants. Available permissions for project operators include:
 
 | Capability | Grants |
 |---|---|
 | `telemetry.read` | catalog, saved definitions, results, contributors, coverage and snapshot reads |
-| `telemetry.query` | validate, preview, calculate and cancel project telemetry queries |
+| `telemetry.query` | validate, preview, calculate and cancel project metric queries |
 | `telemetry.manage_metrics` | metrics, measurement profiles and bindings; imports also require report management |
 | `telemetry.manage_reports` | reports, saved views, dashboards and snapshots; imports also require metric management |
-| `telemetry.export` | export project telemetry definitions |
+| `telemetry.export` | export project metric definitions |
 | `discovery.read_catalog` | catalog/health discovery |
 | `projects.read_project_board` | the tenant project list, plus task/workflow/metadata collections scoped to the assigned project |
 | `projects.read_active_project` | project detail |

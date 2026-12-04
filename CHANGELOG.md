@@ -9,11 +9,11 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
-## [0.2.0] - Unreleased
+## [0.2.0]
 
-The first release from this repository. Earlier `@nordinit/agent-hq` 0.1.x packages were preview
-builds. Their databases can't be upgraded in place by this release, because the migrations are
-now one consolidated schema; start 0.2.0 on a fresh database.
+**Upgrading from a 0.1.x preview requires a fresh PostgreSQL 17 database.** Keep the old data
+volume before starting 0.2.0. This release uses a consolidated schema and has no in-place
+migration from the preview database.
 
 ### Added
 
@@ -33,17 +33,24 @@ now one consolidated schema; start 0.2.0 on a fresh database.
   template for the workflows the team owns.
 - **Model routing.** Rules pick the model and thinking level from a task's project, workflow,
   and story points.
-- **Configurable telemetry.** Versioned metrics, saved views, reports, and dashboard pages, with a
-  drill-down into the records behind every number.
+- **Configurable metrics.** Versioned metrics, saved views, reports, and dashboard pages on the
+  Metrics page (`/api/v1/metrics`), with a drill-down into the records behind every number.
 - **Project export and import.** Move a project's workflows, agents, routing, and model routing
   between installs as a JSON manifest, with a preview before import.
-- **CLI.** `npx @nordinit/agent-hq start` runs Agent HQ with Docker Compose and PostgreSQL 17, or
+- **CLI.** Docker installs use images matching the installed CLI. CI boots the packaged launcher on Linux amd64 and arm64 before publication. `npx @nordinit/agent-hq@latest start` runs Agent HQ with Docker Compose and PostgreSQL 17, or
   natively with `--no-docker`.
 - **Guided onboarding.** The setup wizard and `agent-hq onboard` create a project, workflows,
   starter agents, and routing from a template. Starter agents run on Claude Code (recommended),
   Codex, or OpenClaw; Claude Code and Codex agents use the CLI's own login on this machine.
 
+### Changed
+
+- Agent Info shows the runtime and explains the sandbox and reasoning effort for Codex agents. Codex cards also show both settings.
+- Chats can be filtered by project and agent. The Chat button on an agent’s detail page opens its direct conversation with both filters set.
+
 ### Security
+
+- The CLI opens the dashboard at a credential-free URL. Operators sign in through the form using the token from `agent-hq token`.
 
 - Every API request needs the operator token or an agent's MCP key, and an agent key is limited to
   the capabilities granted to that agent.
@@ -57,7 +64,7 @@ now one consolidated schema; start 0.2.0 on a fresh database.
   reason, and **Approvals** shows every agent against each check Agent HQ makes before it starts
   one (allowed to run, agent setup, workflow setups), explains them, and lets the operator review
   each waiting change next to the approved setup and approve it.
-- Dependencies are updated so that `npm audit` reports no known vulnerabilities in the API or UI.
+- Updated the locked versions of `cross-spawn` and `ws` to address dependency advisories. CI audits the API and UI lockfiles on each run.
 
 [Unreleased]: https://github.com/nordinit/agent-hq/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.0
