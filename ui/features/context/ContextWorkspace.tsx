@@ -254,7 +254,7 @@ export default function ContextWorkspace() {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="max-h-56 w-full shrink-0 overflow-y-auto border-b border-slate-800 bg-slate-900/40 p-3 md:max-h-none md:w-64 md:border-b-0 md:border-r">
+        <aside data-tour-target="context-selection" className="max-h-56 w-full shrink-0 overflow-y-auto border-b border-slate-800 bg-slate-900/40 p-3 md:max-h-none md:w-64 md:border-b-0 md:border-r">
           <RailHeading>Project</RailHeading>
           <select
             value={selection.projectId ?? ''}

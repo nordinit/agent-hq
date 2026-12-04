@@ -220,7 +220,7 @@ export default function ApprovalsPage() {
     </div>}
 
     <div className="flex flex-wrap items-center gap-3">
-      <div role="radiogroup" aria-label="Which agents to show" className="inline-flex rounded-lg border border-slate-700 bg-slate-800/60 p-0.5 text-sm">
+      <div data-tour-target="approvals-views" role="radiogroup" aria-label="Which agents to show" className="inline-flex rounded-lg border border-slate-700 bg-slate-800/60 p-0.5 text-sm">
         {([['attention', `Needs attention (${attention.length})`], ['all', `All agents (${inProject.length})`]] as const).map(([key, label]) => (
           <button key={key} type="button" role="radio" aria-checked={view === key} onClick={() => setView(key)}
             className={`rounded-md px-3 py-1.5 ${view === key ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>{label}</button>
