@@ -267,7 +267,7 @@ The schemas describe structure. The shared REST compiler still checks scope, ref
 
 `agent_hq_freeze_metrics_report` accepts an optional `report_revision_id` alongside `report_id` and `query_id`. It checks that the completed calculation belongs to that pinned revision before freezing it. A mismatch leaves the query unfrozen; omitting the revision retains the previous behavior. The guard compares against the query's revision, not whichever revision is currently latest.
 
-All 30 metrics tools are exposed by both the full and mobile profiles. Permissions are configured under **Agents → [identity] → Agent HQ MCP Access → Metrics**. Use **Enable all metrics**, then **Save MCP Access**, to grant the five project-scoped permissions together; each remains individually selectable. Existing identities need an explicit permission update; exposing tools does not automatically grant access.
+All 30 metrics tools are exposed by both the full and mobile profiles. Permissions are configured under **Agents → [identity] → Agent HQ MCP Access → Edit permissions**. In **Metrics**, use **Enable all metrics**, then **Save changes**, to grant the five project-scoped permissions together. Each permission is also individually selectable. Existing identities need an explicit permission update; exposing tools does not automatically grant access.
 
 ## File Scopes
 
@@ -716,7 +716,7 @@ Publish only what a connector needs: `/mcp`, `/.well-known/oauth-authorization-s
 
 There is no MCP profile selection. Each identity's saved capability policy controls both tool discovery and execution over HTTP and stdio. `tools/list` includes tools whose explicit permission requirements are met; the API still checks the requested task, project, tenant, active run, and writable fields on every call. A visible tool can support only some arguments under a narrow permission, such as updating custom fields on the active task.
 
-Edit **Agent → Agent HQ MCP Access** to change permissions. The tool preview shows available and unavailable tools, their required permissions, and the effect of unsaved changes. For identities with different key roles, select the key authority to preview: scoped credentials never inherit another key's administrative defaults.
+Under **Agent HQ MCP Access** on the agent page, choose **Edit permissions**. Search by name or permission key, then review the additions and removals above **Save changes**. **Tool preview** shows available and unavailable tools, their required permissions, and the effect of unsaved changes. For identities with different key roles, select the key authority to preview: scoped credentials never inherit another key's administrative defaults.
 
 `GET /api/v1/mcp/access` returns the authenticated caller's effective capabilities, tool names, scope descriptions, identity, and policy fingerprint. It requires a valid MCP credential but no optional discovery capability. It cannot select another identity. Stdio requests this endpoint before tool listing, calls, and resource reads; HTTP resolves access for each request. Failed permission lookups fail closed. Changed policies trigger a tool-list notification on connected transports when supported. Clients that cache tool metadata may still need a refresh or a new conversation; revoked access is enforced even with a stale list.
 
