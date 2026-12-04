@@ -31,10 +31,21 @@ export interface GettingStartedSnapshot {
   completedParts: GettingStartedPartId[];
 }
 
+export const INITIAL_GETTING_STARTED_SNAPSHOT: GettingStartedSnapshot = {
+  status: 'not_started', partId: 'essentials', stepIndex: 0, completedParts: [],
+};
+
 const STATUS_KEY = 'agent-hq:getting-started:status';
 const PART_KEY = 'agent-hq:getting-started:part';
 const STEP_KEY = 'agent-hq:getting-started:step';
+const STEP_ID_KEY = 'agent-hq:getting-started:step-id';
 const COMPLETED_PARTS_KEY = 'agent-hq:getting-started:completed-parts';
+
+// Older installs stored the position in these original tours. Keep their order fixed.
+const LEGACY_STEPS: Record<GettingStartedPartId, string[]> = {
+  essentials: ['dashboard', 'projects', 'agents', 'providers', 'workflows', 'routing', 'tasks', 'chat', 'workspaces', 'connect-assistant'],
+  advanced: ['workflow-definitions', 'routing-automation', 'model-routing', 'capabilities', 'teams', 'recurring-tasks', 'metrics', 'dashboard-editing', 'settings', 'settings-mcp', 'tenants'],
+};
 
 export const GETTING_STARTED_CHANGED_EVENT = 'agent-hq:getting-started:changed';
 
@@ -45,88 +56,103 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
     id: 'essentials',
     label: 'Part 1',
     title: 'Essentials',
-    summary: 'Projects, agents, providers, workflows, and routing, through to running and following your first task.',
+    summary: 'Follow one task from project setup and launch approvals to its run, recorded prompt, conversation, and output.',
     steps: [
       {
         id: 'dashboard',
         route: '/',
         pageLabel: 'Dashboard',
         selectors: [target('dashboard-overview'), target('dashboard-toolbar')],
-        title: 'The dashboard shows what is happening',
-        description: 'The Operational overview summarizes active work, recent outcomes, and agent activity. Click a number to inspect the records behind it. You can build your own dashboards later; Part 2 shows how.',
+        title: 'Start on the dashboard',
+        description: 'After guided setup, the Operational overview shows active work and recent outcomes. An empty dashboard is expected before your first task. To return to this install, run agent-hq open. If prompted to sign in, paste the operator token printed by agent-hq token.',
       },
       {
         id: 'projects',
         route: '/projects',
         pageLabel: 'Projects',
         selectors: [target('projects-list')],
-        title: 'Projects hold your work',
-        description: 'A project groups related tasks, workflows, agents, and context. If you used guided setup, your first project is already here; otherwise use New Project, or Import to bring in an exported project. Open a project to write its Project Context, which is prepended to every agent dispatch.',
+        title: 'Choose a project for your first task',
+        description: 'Use the project created by guided setup, or select New Project. For this walkthrough, give your team a small task such as drafting a project introduction. Open the project and edit Project Context to give every dispatched agent the same background.',
       },
       {
         id: 'agents',
         route: '/agents',
         pageLabel: 'Agents',
         selectors: [target('agents-list')],
-        title: 'Set up the agents that do the work',
-        description: 'Each agent has a role, instructions, and a Runtime Adapter that executes its tasks. We recommend Claude Code for your first agents: it runs tasks through the Claude Code CLI and uses an Anthropic provider connection. Any other runtime your install supports also works, including OpenClaw, Codex, Hermes, and Webhook, and you can change an agent\'s runtime later. Use New Agent, or edit the starter agents from guided setup.',
+        title: 'Choose the agent that will do the work',
+        description: 'Open a starter agent or use New Agent. Agent Info shows its runtime. We recommend Claude Code for a first agent. Other options include Codex, OpenClaw, Hermes, and Webhook. For Codex, Sandbox controls file access and Reasoning effort controls how much reasoning it uses. Runtime default lets Codex choose the effort unless the run overrides it.',
       },
       {
         id: 'providers',
         route: '/settings/providers',
         pageLabel: 'Providers',
         selectors: [target('settings-providers-main'), target('settings-tabs')],
-        title: 'Connect the providers your agents use',
-        description: 'Agents need a connected provider to run. Add, rotate, or revalidate credentials here. For Claude Code agents, connect Anthropic. An agent can only select providers that are connected on this page.',
+        title: 'Check the login for your agent’s runtime',
+        description: 'Claude Code and Codex use their own CLI login on the machine that runs the agent. If either reports a sign-in failure, reconnect that CLI there. For OpenClaw, check the connection in Settings → OpenClaw Gateway and connect its model provider here.',
       },
       {
         id: 'workflows',
         route: '/workflows',
         pageLabel: 'Workflows',
         selectors: [target('workflows-list')],
-        title: 'Workflows focus a batch of work',
-        description: 'A workflow collects a project\'s tasks around a shared goal. Use New Workflow, pick a Workflow Type, and write a Workflow Goal; the goal is added to the payload of every task an agent receives. Clone Workflow Setup copies assignment rules and model routing from an existing workflow, without its tasks. Only tasks in an active workflow are dispatched.',
+        title: 'Give the task a workflow and a goal',
+        description: 'Choose an active workflow in your project, or use New Workflow and pick a Workflow Type. Set the Workflow Goal to describe what a good project introduction should cover. The agent receives that goal with each task. Clone Workflow Setup can reuse assignment rules and model routing.',
       },
       {
         id: 'routing',
         route: '/routing',
         pageLabel: 'Task Routing',
         selectors: [target('routing-tabs')],
-        title: 'Task Routing decides who works on each task',
-        description: 'The Graph tab, open below, shows how tasks move through statuses and which agent picks them up at each step. Choose a project and workflow type above to see a flow. The Assignment Rules tab maps task type and status to an agent; guided setup creates starter rules. Part 2 covers transitions, gates, and events.',
+        title: 'Find the rule that will pick up your task',
+        description: 'Choose the project and workflow type on the Graph tab. In Assignment Rules, find the task type and starting status routed to your agent. Guided setup creates starter rules. On a blank project, add a rule before putting your task in that status.',
+      },
+      {
+        id: 'approvals',
+        route: '/approvals',
+        pageLabel: 'Approvals',
+        selectors: [target('approvals-views')],
+        title: 'Check whether your agent can start',
+        description: 'Needs attention lists checks that need review. If it’s empty, All agents shows each enabled agent. Check Allowed to run for machine access, Agent setup for the runtime and instructions, and Workflow setups for this workflow’s repository and setup commands. Guided setup grants starter agents machine access. For agents added later, open their row to review it.',
       },
       {
         id: 'tasks',
         route: '/tasks',
         pageLabel: 'Tasks',
         selectors: [target('tasks-board')],
-        title: 'Run your first task',
-        description: 'Tasks are the core unit of work. Use Create Task, choose its project and workflow, then put it in a status that has an assignment rule. Agent HQ dispatches it to the matching agent once its workflow is active. Click a task to follow its progress, notes, and outcome.',
+        title: 'Create the task and follow its first run',
+        description: 'Use Create Task, enter “Draft a project introduction,” and choose the active workflow, type, and status from your rule. Open the task’s full page. Can’t start means the task is waiting before launch. Review and approve opens the blocking check. Once a run starts, its record shows who ran it, the outcome or failure reason, and a link to its chat.',
+      },
+      {
+        id: 'context-run',
+        route: '/context',
+        pageLabel: 'Context',
+        selectors: [target('context-selection')],
+        title: 'See the prompt Agent HQ sent',
+        description: 'Select the project, the agent, and the introduction task under Recorded runs. Prompt shows the prompt Agent HQ wrote for that run. Instructions & skills and Tools explain the other sources available to the agent. Before a run is recorded, select an agent to explore its sources. Workflow & project shows the project context and the selected workflow’s goal.',
       },
       {
         id: 'chat',
         route: '/chat',
         pageLabel: 'Chat',
-        // On a phone the conversation pane is hidden until a chat is opened, so fall back to the agent list.
-        selectors: [target('chat-main-panel'), target('chat-agents-panel')],
-        title: 'Follow agent conversations',
-        description: 'Chat shows each agent conversation, including what the agent saw and said while it worked on a task. You can also continue a direct conversation with an agent here.',
+        selectors: [target('chat-filters'), target('chat-main-panel')],
+        title: 'Talk to the agent or read the run',
+        description: 'In Chats, filter by Project and then Agent. For a direct conversation, open the agent detail page and choose Chat. It opens the direct chat with both filters set. To read what happened on the introduction task, choose View beside that run on the task page.',
       },
       {
         id: 'workspaces',
         route: '/workspaces',
         pageLabel: 'Workspaces',
         selectors: [target('workspaces-main')],
-        title: 'Workspaces hold what agents produce',
-        description: 'Each agent has a workspace. Browse and preview the files agents write while they work, and filter by project.',
+        title: 'Find the agent’s output',
+        description: 'Filter Workspaces by your project and open the agent’s workspace. If the introduction task produced a file there, select it to preview the result.',
       },
       {
         id: 'connect-assistant',
         route: '/settings/mcp',
         pageLabel: 'MCP',
         selectors: [target('settings-mcp-connect'), target('settings-mcp-main')],
-        title: 'Get setup help from Claude or ChatGPT',
-        description: 'Agent HQ has no built-in assistant. For plain-English help, connect Claude or ChatGPT to the Agent HQ MCP server; this page shows how. Once connected, describe your project and team workflow and ask it to set up your first agents, workflow, and assignment rules, separating what base defaults already created from optional manual configuration. When you are ready, Part 2 covers advanced tuning.',
+        title: 'Connect an assistant for help with setup',
+        description: 'Settings → MCP shows how to connect Claude or ChatGPT to Agent HQ with a scoped credential. Ask which base defaults your starter created and which optional manual configuration your team still needs. You can replay Essentials or start Advanced from Getting Started.',
         continueLabel: 'Finish',
       },
     ],
@@ -276,13 +302,16 @@ function readCompletedParts(): GettingStartedPartId[] {
 
 export function getGettingStartedSnapshot(): GettingStartedSnapshot {
   if (typeof window === 'undefined') {
-    return { status: 'not_started', partId: 'essentials', stepIndex: 0, completedParts: [] };
+    return INITIAL_GETTING_STARTED_SNAPSHOT;
   }
   const partId = readPartId();
+  const legacyIndex = Number(localStorage.getItem(STEP_KEY));
+  const stepId = localStorage.getItem(STEP_ID_KEY) ?? LEGACY_STEPS[partId][legacyIndex];
+  const stepIndex = getGettingStartedPart(partId).steps.findIndex(step => step.id === stepId);
   return {
     status: readStatus(),
     partId,
-    stepIndex: clampStepIndex(partId, Number(localStorage.getItem(STEP_KEY) ?? '0')),
+    stepIndex: Math.max(0, stepIndex),
     completedParts: readCompletedParts(),
   };
 }
@@ -291,8 +320,7 @@ export function beginGettingStartedGuide(partId: GettingStartedPartId = 'essenti
   if (typeof window === 'undefined') return;
   localStorage.setItem(STATUS_KEY, 'active');
   localStorage.setItem(PART_KEY, partId);
-  localStorage.setItem(STEP_KEY, String(clampStepIndex(partId, stepIndex)));
-  emitChange();
+  setGettingStartedStep(stepIndex);
 }
 
 // The sidebar's Getting Started button opens this chooser so either part can be started or replayed.
@@ -304,7 +332,10 @@ export function openGettingStartedChooser() {
 
 export function setGettingStartedStep(stepIndex: number) {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(STEP_KEY, String(clampStepIndex(readPartId(), stepIndex)));
+  const partId = readPartId();
+  const step = getGettingStartedPart(partId).steps[clampStepIndex(partId, stepIndex)];
+  localStorage.setItem(STEP_ID_KEY, step.id);
+  localStorage.removeItem(STEP_KEY);
   emitChange();
 }
 
