@@ -364,6 +364,9 @@ function GettingStartedChooser({ completedParts }: { completedParts: GettingStar
             </div>
             <h2 id="getting-started-chooser-title" className="mt-2 text-lg font-semibold text-white">Choose a tutorial</h2>
             <p className="mt-1 text-xs text-slate-400">New to Agent HQ? Start with Part 1.</p>
+            <a href="https://github.com/nordinit/agent-hq/blob/main/docs/getting-started.md" target="_blank" rel="noreferrer" className="text-xs text-amber-300 underline">
+              Read the written walkthrough
+            </a>
           </div>
           <button
             onClick={dismissGettingStartedGuide}
