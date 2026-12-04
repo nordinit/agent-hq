@@ -3,7 +3,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { GETTING_STARTED_PARTS, getGettingStartedPart } from './gettingStarted.ts';
+import {
+  GETTING_STARTED_PARTS, beginGettingStartedGuide, completeGettingStartedPart, dismissGettingStartedGuide,
+  getGettingStartedPart, getGettingStartedSnapshot, openGettingStartedChooser, setGettingStartedStep,
+} from './gettingStarted.ts';
 
 const uiRoot = fileURLToPath(new URL('..', import.meta.url));
 const allSteps = GETTING_STARTED_PARTS.flatMap(part => part.steps);
@@ -32,6 +35,58 @@ test('part 1 covers the essentials for running a first task', () => {
   for (const route of ['/', '/projects', '/agents', '/settings/providers', '/workflows', '/routing', '/tasks', '/chat', '/workspaces']) {
     assert.ok(routes.includes(route), `expected part 1 route ${route}`);
   }
+  assert.deepEqual(routes.slice(routes.indexOf('/routing'), routes.indexOf('/chat') + 1),
+    ['/routing', '/approvals', '/tasks', '/context', '/chat']);
+});
+
+test('saved positions survive tour revisions, completion, dismissal and replay', t => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  };
+  for (const [key, value] of Object.entries({ window: new EventTarget(), localStorage: storage })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const prefix = 'agent-hq:getting-started:';
+  const currentStep = () => {
+    const { partId, stepIndex } = getGettingStartedSnapshot();
+    return getGettingStartedPart(partId).steps[stepIndex].id;
+  };
+
+  storage.setItem(prefix + 'status', 'active');
+  storage.setItem(prefix + 'step', '6');
+  assert.equal(currentStep(), 'tasks');
+  storage.setItem(prefix + 'step', '7');
+  assert.equal(currentStep(), 'chat');
+  storage.setItem(prefix + 'part', 'advanced');
+  assert.equal(currentStep(), 'dashboard-editing');
+  storage.setItem(prefix + 'step', 'bad');
+  assert.equal(currentStep(), 'workflow-definitions');
+
+  beginGettingStartedGuide('essentials', routesOf('essentials').indexOf('/approvals'));
+  assert.equal(storage.getItem(prefix + 'step-id'), 'approvals');
+  assert.equal(storage.getItem(prefix + 'step'), null);
+  setGettingStartedStep(getGettingStartedSnapshot().stepIndex + 1);
+  assert.equal(currentStep(), 'tasks');
+  dismissGettingStartedGuide();
+  assert.equal(getGettingStartedSnapshot().status, 'dismissed');
+  openGettingStartedChooser();
+  assert.equal(getGettingStartedSnapshot().status, 'choosing');
+  beginGettingStartedGuide('advanced', Infinity);
+  assert.equal(currentStep(), 'workflow-definitions');
+  completeGettingStartedPart();
+  assert.equal(getGettingStartedSnapshot().status, 'completed');
+  beginGettingStartedGuide();
+  assert.deepEqual(getGettingStartedSnapshot(), {
+    status: 'active', partId: 'essentials', stepIndex: 0, completedParts: ['advanced'],
+  });
 });
 
 test('part 2 covers the advanced surface, including teams and tenants', () => {
