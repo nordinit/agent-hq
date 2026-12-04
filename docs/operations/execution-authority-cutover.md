@@ -1,8 +1,7 @@
 # Project observation and executable authority
 
-This change implements the API/MCP permission redesign. Deployment and granting
-ChatGPT Mobile new access are separate actions. Migration 49 grants nothing and
-approves no existing executable.
+Agent HQ checks API and MCP permissions at execution time. Operators review each
+agent’s grants and executable revisions after deploying migration 49.
 
 ## Authority model
 
@@ -205,8 +204,6 @@ Rollback should keep the additive schema, approval history and explicit gates.
 Pause affected automation or deploy a forward fix; do not restore anonymous
 access, the admin execution bypass or legacy local executors as a rollback.
 
-ChatGPT Mobile agent `99974450` receives no automatic change. After deployment
-and verification, separately preview adding `projects.read_all` while preserving
-the existing Agency-only write grants. Keep registration, publication,
-assignment, invocation, host, delegation, permission-administration and
-cross-tenant grants off unless separately authorized.
+For example, a support agent may need tenant-wide board visibility while updating
+tasks only in its support project. Preview the addition of `projects.read_all` and
+check that its write permissions still name only that project before applying the grant.

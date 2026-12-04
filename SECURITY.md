@@ -24,8 +24,8 @@ Understand these before exposing Agent HQ to anyone but yourself.
   operate Agent HQ can make it run commands on that host.
 - **Every API request is authenticated.** `/api/v1` accepts the operator token
   (`AGENT_HQ_OPERATOR_TOKEN`, sent as `Authorization: Bearer <token>`) or an agent's MCP API key.
-  Agent keys are limited to the capabilities granted to that agent. The UI signs in with the
-  operator token and never sends it to the browser. See
+  Agent keys are limited to the capabilities granted to that agent. The browser submits the operator token in the sign-in form
+  and receives an HttpOnly session cookie. The UI server authenticates subsequent API calls. See
   [Authentication](docs/SELF_HOSTING.md#authentication).
 - **Loopback by default.** The API and UI listen on `127.0.0.1`, and browser requests from other
   origins are refused. Reach Agent HQ from another machine only through TLS (a reverse proxy or a

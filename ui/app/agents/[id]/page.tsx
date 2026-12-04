@@ -11,10 +11,12 @@ import { Badge, StatusDot } from '@/components/ui/badge';
 import { getRunLifecycle, getRunStatusLabel } from '@/lib/runLifecycle';
 import { Button } from '@/components/ui/button';
 import { HostedMcpCredentials } from '@/components/agents/HostedMcpCredentials';
+import { CodexRuntimeDetails } from '@/components/agents/CodexRuntimeDetails';
+import { chatFilterHref } from '@/lib/chatDeepLinkSelection';
 import {
   ArrowLeft, Bot, Clock, Activity, FileText, Zap, CheckCircle, AlertCircle, Loader2,
   Link2, RefreshCw, Edit2, Save, X, Pencil, Trash2, Power, Settings, BookOpen,
-  Wrench, Plus, Search, ChevronDown, ChevronRight, Server, Shield,
+  Wrench, Plus, Search, ChevronDown, ChevronRight, Server, Shield, MessageSquare,
 } from 'lucide-react';
 import Link from 'next/link';
 import { AgentTeamsCard } from '@/components/AgentTeamsCard';
@@ -1450,7 +1452,7 @@ export default function AgentDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={() => router.back()}>
             <ArrowLeft className="w-4 h-4" />
@@ -1464,7 +1466,10 @@ export default function AgentDetailPage() {
           </div>
           <Badge variant={agent.status}>{agent.status}</Badge>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={chatFilterHref(agent.project_id, agent.id, true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-sm text-amber-300 hover:bg-slate-800">
+            <MessageSquare className="h-4 w-4" /> Chat
+          </Link>
           <Link href={`/agents/${id}/resolution`} className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-amber-300">Capability map</Link>
           <Button variant="secondary" size="sm" onClick={handleRuntimeDiagnostic} loading={runtimeDiagnosticLoading}>
             <Activity className="w-3.5 h-3.5" /> Test Runtime
@@ -1549,6 +1554,14 @@ export default function AgentDetailPage() {
             <div>
               <dt className="text-slate-500 text-xs mb-0.5">Role</dt>
               <dd className="text-slate-300">{agent.role || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-500 text-xs mb-0.5">Runtime</dt>
+              <dd className="text-slate-300">
+                {RUNTIME_TYPE_OPTIONS.find(option => option.value === agent.runtime_type)?.label
+                  ?? (agent.runtime_type || 'OpenClaw (default)')}
+                {agent.runtime_type === 'codex' && <CodexRuntimeDetails config={agent.runtime_config as CodexRuntimeConfig | null} explain />}
+              </dd>
             </div>
             <div>
               <dt className="text-slate-500 text-xs mb-0.5">Provider</dt>
