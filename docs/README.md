@@ -5,6 +5,7 @@ When a document and the code disagree, the code is right; please open an issue o
 
 ## Install and operate
 
+- [Getting Started](getting-started.md) — follow a first task and find the operator guides for each part of the in-app tutorial.
 - [SELF_HOSTING.md](SELF_HOSTING.md) — Docker Compose and native installs, configuration, authentication, upgrades, and troubleshooting.
 - [../cli/README.md](../cli/README.md) — the `agent-hq` CLI launcher: modes, commands, and the operator token.
 - [../SECURITY.md](../SECURITY.md) — security model and how to report a vulnerability.
