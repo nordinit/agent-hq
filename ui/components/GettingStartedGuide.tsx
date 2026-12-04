@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Sparkles, X } from 'lucid
 import { Button } from '@/components/ui/button';
 import {
   GETTING_STARTED_CHANGED_EVENT,
+  INITIAL_GETTING_STARTED_SNAPSHOT,
   GETTING_STARTED_PARTS,
   beginGettingStartedGuide,
   completeGettingStartedPart,
@@ -14,7 +15,6 @@ import {
   getGettingStartedSnapshot,
   getNextGettingStartedPart,
   setGettingStartedStep,
-  type GettingStartedSnapshot,
   type GettingStartedStep,
 } from '@/lib/gettingStarted';
 
@@ -29,10 +29,6 @@ const FOCUS_PADDING = 14;
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(value, max));
-}
-
-function getInitialSnapshot(): GettingStartedSnapshot {
-  return getGettingStartedSnapshot();
 }
 
 // Hidden panels (for example the chat pane on a phone) still match their selector but
@@ -59,7 +55,8 @@ function expandRect(rect: FocusRect): FocusRect {
 export default function GettingStartedGuide() {
   const router = useRouter();
   const pathname = usePathname();
-  const [snapshot, setSnapshot] = useState<GettingStartedSnapshot>(getInitialSnapshot);
+  // Render the same first frame on server and client. The effect restores browser progress.
+  const [snapshot, setSnapshot] = useState(INITIAL_GETTING_STARTED_SNAPSHOT);
   const [targetRect, setTargetRect] = useState<FocusRect | null>(null);
   const [cardHeight, setCardHeight] = useState(CARD_HEIGHT_ESTIMATE);
   const measureFrameRef = useRef<number | null>(null);

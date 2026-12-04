@@ -31,6 +31,10 @@ export interface GettingStartedSnapshot {
   completedParts: GettingStartedPartId[];
 }
 
+export const INITIAL_GETTING_STARTED_SNAPSHOT: GettingStartedSnapshot = {
+  status: 'not_started', partId: 'essentials', stepIndex: 0, completedParts: [],
+};
+
 const STATUS_KEY = 'agent-hq:getting-started:status';
 const PART_KEY = 'agent-hq:getting-started:part';
 const STEP_KEY = 'agent-hq:getting-started:step';
@@ -298,7 +302,7 @@ function readCompletedParts(): GettingStartedPartId[] {
 
 export function getGettingStartedSnapshot(): GettingStartedSnapshot {
   if (typeof window === 'undefined') {
-    return { status: 'not_started', partId: 'essentials', stepIndex: 0, completedParts: [] };
+    return INITIAL_GETTING_STARTED_SNAPSHOT;
   }
   const partId = readPartId();
   const legacyIndex = Number(localStorage.getItem(STEP_KEY));
