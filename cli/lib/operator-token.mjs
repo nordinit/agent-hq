@@ -76,13 +76,6 @@ export function ensureOperatorToken(dataDir, env = process.env) {
   return { token, created: true, file };
 }
 
-/** URL that opens the UI signed in; the UI redirects the token out of the address bar. */
-export function signedInUiUrl(uiBaseUrl, token) {
-  const url = new URL('/login', uiBaseUrl);
-  if (token) url.searchParams.set('token', token);
-  return url.toString();
-}
-
 /** `fetch` that authenticates to the Agent HQ API as the operator. */
 export function withOperatorAuth(fetchImpl, token) {
   if (!token) return fetchImpl;

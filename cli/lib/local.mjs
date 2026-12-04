@@ -687,7 +687,7 @@ export function localStart(flags) {
   console.log('  DB:  PostgreSQL');
   console.log(`  Gateway: start and configure OpenClaw separately from Agent HQ.`);
   console.log(
-    `\n  Run \x1b[1magent-hq open\x1b[0m to open the UI signed in, or \x1b[1magent-hq token\x1b[0m to print the operator token.`,
+    `\n  Run \x1b[1magent-hq open\x1b[0m to open the UI, or \x1b[1magent-hq token\x1b[0m to print the operator token.`,
   );
 }
 

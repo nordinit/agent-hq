@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { localStart, localStop, localStatus, ensureBundledOpenClawPluginConfig } from './local.mjs';
 import { cmdInit } from './init.mjs';
 import { printRuntimeStatus, runInit as runApiOnboarding } from './onboarding.mjs';
-import { ensureOperatorToken, readOperatorToken, signedInUiUrl, withOperatorAuth } from './operator-token.mjs';
+import { ensureOperatorToken, readOperatorToken, withOperatorAuth } from './operator-token.mjs';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -28,7 +28,7 @@ Commands:
   restart   Restart Agent HQ
   stop      Stop Agent HQ
   status    Show current runtime status
-  open      Open the Agent HQ UI in a browser, signed in
+  open      Open the Agent HQ UI in a browser
   token     Print the operator token that signs in to the UI and API
   help      Show this help message
 
@@ -293,7 +293,7 @@ function cmdStart(flags) {
   success(`Agent HQ is starting!`);
   console.log(`  UI:  http://localhost:${uiPort}`);
   console.log(`  API: http://localhost:${apiPort}`);
-  console.log(`\n  Run \x1b[1magent-hq open\x1b[0m to open the UI signed in, or \x1b[1magent-hq token\x1b[0m to print the operator token.`);
+  console.log(`\n  Run \x1b[1magent-hq open\x1b[0m to open the UI, or \x1b[1magent-hq token\x1b[0m to print the operator token.`);
 }
 
 function cmdStop(flags) {
@@ -360,17 +360,11 @@ async function cmdStatus(flags) {
 
 function cmdOpen(flags) {
   setPortEnv(flags);
-  const base = `http://localhost:${getUiPort()}`;
-  const token = existingOperatorToken();
-  if (!token) {
-    warn('No operator token found yet; the UI will ask for one. Run `agent-hq start` first.');
-    info(`Opening ${base}…`);
-    openBrowser(base);
-    return;
-  }
-  // The URL carries the token once; the UI signs in and redirects it out of the address bar.
-  info(`Opening ${base}, signed in…`);
-  openBrowser(signedInUiUrl(base, token));
+  const port = getUiPort();
+  if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) die('Invalid UI port.');
+  const url = `http://localhost:${port}/`;
+  info('If prompted to sign in, use the token from agent-hq token.');
+  openBrowser(url);
 }
 
 function cmdToken() {

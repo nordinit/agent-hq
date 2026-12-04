@@ -119,6 +119,39 @@ jobs:
         working-directory: plugins/openclaw-capability-tools
         run: npm test
 
+  native:
+    name: Pack, install and start — native PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agent_hq_native
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            ui/package-lock.json
+      - name: Verify the packaged native quickstart
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/agent_hq_native
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          npm pack ./cli --pack-destination "$RUNNER_TEMP/release"
+          export VERSION=$(node -p "require('./cli/package.json').version")
+          bash scripts/release/smoke.sh native
+
   package:
     name: Pack, install and start — ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
