@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, FileCheck2, GitBranch, Server } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileCheck2, GitBranch, Server, Wrench } from 'lucide-react';
 import { TONE_CLASSES, type ApprovalTone } from '@/lib/approvalStatus';
 
 const STORAGE_KEY = 'agent-hq:approvals:explainer-closed';
@@ -12,6 +12,12 @@ const CHECKS = [
     title: 'Allowed to run here',
     body: 'The agent has permission to run commands on this machine. Without it, Agent HQ never starts the agent.',
     technical: 'Permission: host.execute',
+  },
+  {
+    icon: Wrench,
+    title: 'Tool access',
+    body: 'An agent with an enabled registry tool or MCP server needs permission to invoke approved tools. Check Permissions in its Capability map.',
+    technical: 'Permission: tools.execute',
   },
   {
     icon: FileCheck2,
@@ -29,7 +35,7 @@ const CHECKS = [
 
 export const LEGEND: Array<{ tone: ApprovalTone; label: string; meaning: string }> = [
   { tone: 'blocked', label: 'Can’t start', meaning: 'A task is waiting on this right now.' },
-  { tone: 'attention', label: 'Changed or not approved', meaning: 'Work routed to the agent will wait for you. Nothing is waiting yet.' },
+  { tone: 'attention', label: 'Needs attention', meaning: 'Review a setup or a missing permission. This can appear before a task is waiting.' },
   { tone: 'ok', label: 'Approved or allowed', meaning: 'This check passes.' },
   { tone: 'muted', label: 'Not in use', meaning: 'Not approved, but nothing is routed there, so nothing waits on it.' },
 ];
@@ -58,9 +64,9 @@ export function HowApprovalsWork() {
     {open && <div className="space-y-4 border-t border-slate-700 px-4 py-4 text-sm text-slate-300">
       <p>
         Agent HQ runs agents on your machine, so it starts one only after you’ve signed off on what it will do.
-        Before each task starts, it checks three things:
+        Review these checks for each agent.
       </p>
-      <ol className="grid gap-3 md:grid-cols-3">
+      <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {CHECKS.map(({ icon: Icon, title, body, technical }, index) => <li key={title} className="rounded-lg border border-slate-700 bg-slate-900/60 p-3">
           <p className="flex items-center gap-2 font-medium text-white"><Icon className="h-4 w-4 text-amber-300" />{index + 1}. {title}</p>
           <p className="mt-1 text-slate-300">{body}</p>
@@ -68,7 +74,7 @@ export function HowApprovalsWork() {
         </li>)}
       </ol>
       <ul className="list-disc space-y-1 pl-5 text-slate-300">
-        <li>If a check fails, the task waits and shows <span className="font-medium text-red-200">Can’t start</span>. Agent HQ tries again about every 12 seconds, so it starts within a minute of your approval.</li>
+        <li>A launch hold shows <span className="font-medium text-red-200">Can’t start</span> on the task. Agent HQ rechecks held tasks about every 12 seconds. Missing tool access can also cause a run to fail during setup and appears here even without a launch hold.</li>
         <li>Changes you save yourself are approved as you save them. Changes made with an agent’s key, or outside Agent HQ, wait here for you.</li>
         <li>Approval is per agent and per workflow. Approving an agent for one workflow doesn’t cover another workflow it is routed to.</li>
         <li>An agent can be listed here while it works normally: its approved work keeps running, and only work routed to an unapproved setup would wait.</li>

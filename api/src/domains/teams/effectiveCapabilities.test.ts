@@ -1,6 +1,7 @@
 import { getDb } from '../../db/client';
 import { setupTestDb, teardownTestDb } from '../../db/testDb';
 import {
+  countEffectiveAssignments,
   fetchEffectiveAgentMcpRows,
   fetchEffectiveAgentToolRows,
   findAgentIdsWithEffectiveMcpServer,
@@ -100,6 +101,7 @@ describe('effective capability resolution across teams', () => {
 
       const rows = await fetchEffectiveAgentToolRows(db, agentId);
       expect(rows.map((row) => row.name)).toEqual(['Own Tool', 'Team One Tool', 'Team Two Tool']);
+      expect((await countEffectiveAssignments(db, 1, [agentId], 'tool')).get(agentId)).toBe(3);
     });
 
     it('lets an agent-level row override the team\'s configuration for the same tool', async () => {
@@ -121,6 +123,7 @@ describe('effective capability resolution across teams', () => {
       const rows = await fetchEffectiveAgentToolRows(db, agentId);
       expect(rows).toHaveLength(1);
       expect(rows[0].source).toBe('agent');
+      expect((await countEffectiveAssignments(db, 1, [agentId], 'tool')).get(agentId)).toBe(1);
       expect(JSON.parse(String(rows[0].overrides))).toEqual({ timeout_ms: 9000 });
     });
 
@@ -135,6 +138,7 @@ describe('effective capability resolution across teams', () => {
       await db.run(`INSERT INTO agent_tool_assignments (agent_id, tool_id, enabled) VALUES (?, ?, 0)`, agentId, toolId);
 
       expect(await fetchEffectiveAgentToolRows(db, agentId)).toEqual([]);
+      expect((await countEffectiveAssignments(db, 1, [agentId], 'tool')).size).toBe(0);
     });
 
     it('carries team provenance so the UI can say where a grant came from', async () => {
@@ -178,6 +182,7 @@ describe('effective capability resolution across teams', () => {
       await getDb().run(`INSERT INTO team_tool_assignments (team_id, tool_id) VALUES (?, ?)`, teamId, foreignTool);
 
       expect(await fetchEffectiveAgentToolRows(getDb(), agentId)).toEqual([]);
+      expect((await countEffectiveAssignments(getDb(), 1, [agentId], 'tool')).size).toBe(0);
     });
 
     it('never lets a team in another tenant reach an agent', async () => {
@@ -234,6 +239,7 @@ describe('effective capability resolution across teams', () => {
       await db.run(`INSERT INTO agent_mcp_assignments (agent_id, mcp_server_id, enabled) VALUES (?, ?, 0)`, agentId, optedOut);
 
       const rows = await fetchEffectiveAgentMcpRows(db, agentId);
+      expect((await countEffectiveAssignments(db, 1, [agentId], 'mcp_server')).get(agentId)).toBe(rows.length);
       expect(rows.map((row) => row.slug)).toEqual(['own-server', 'team-server']);
     });
 

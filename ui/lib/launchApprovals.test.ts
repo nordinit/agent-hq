@@ -26,7 +26,7 @@ test('a task Agent HQ refused to start says why and links to the approval', () =
 test('the approvals page is a grid of every agent against each check', () => {
   assert.match(client, /getApprovals:[\s\S]*\/api\/v1\/execution\/approvals/);
   assert.match(client, /approvePending:[\s\S]*method: 'POST'/);
-  for (const column of ['Agent', 'Allowed to run', 'Agent setup', 'Workflow setups', 'Tasks']) {
+  for (const column of ['Agent', 'Allowed to run', 'Tool access', 'Agent setup', 'Workflow setups', 'Tasks']) {
     assert.match(page, new RegExp(`<ColumnHeaderLabel label="${column}" description=\\{COLUMN_HELP\\.`));
   }
   // Agents needing attention by default, with every agent one click away.
