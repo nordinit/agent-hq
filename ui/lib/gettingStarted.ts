@@ -217,7 +217,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'MCP',
         selectors: [target('settings-mcp-main')],
         title: 'Give an outside assistant access to Agent HQ',
-        description: 'Settings → MCP connects clients such as Claude or ChatGPT to Agent HQ. The credential’s role and the agent’s MCP permissions govern its tools. If a client cannot create an agent, inspect the credential and preview tool access in its agent’s Capability map. Executable setup changes made with an agent key can require operator review in Approvals.',
+        description: 'Settings → MCP connects clients such as Claude or ChatGPT to Agent HQ. To create an agent with a project-scoped credential, check that the client is assigned to that project. In its agent’s Capability map, find Manage project agents and preview tool access before saving. Executable setup changes made with an agent key can require operator review in Approvals.',
       },
       {
         id: 'tenants',
