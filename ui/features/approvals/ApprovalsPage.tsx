@@ -17,6 +17,7 @@ import {
   setupStatus,
   sortApprovals,
   tasksStatus,
+  toolAccessStatus,
   workflowExplanation,
   workflowsStatus,
   workflowStatus,
@@ -30,6 +31,7 @@ type View = 'attention' | 'all';
 const COLUMN_HELP = {
   agent: 'The agent, its project and the runtime it uses. Click a row to see each check and what to do about it.',
   run: 'Whether Agent HQ may start this agent on this machine at all. This is the host.execute permission.',
+  tools: 'Assigned registry tools and MCP servers require the tools.execute permission, including assignments inherited from teams.',
   setup: 'Its instructions, skills, model, runtime settings and credentials, compared with what you approved.',
   workflows: 'For each workflow that sends work to this agent: its repository and setup commands, approved for this agent.',
   tasks: 'Tasks that can’t start right now because one of these checks failed.',
@@ -84,6 +86,7 @@ function AgentChecks({ entry, approvedFor, onReview }: {
   onReview: (target: ApprovalTarget) => void;
 }) {
   const name = entry.agent.name;
+  const toolAccess = toolAccessStatus(entry);
   return <div className="rounded-lg border border-slate-700 bg-slate-900/70">
     <table className="w-full text-sm">
       <thead>
@@ -100,6 +103,12 @@ function AgentChecks({ entry, approvedFor, onReview }: {
           {entry.host_execute
             ? <Link href={`/agents/${entry.agent.id}/resolution`} className="text-xs text-amber-300 hover:underline">Capability map</Link>
             : <Button size="sm" variant="primary" onClick={() => onReview({ kind: 'permission' })}>Review</Button>}
+        </CheckRow>
+        <CheckRow name="Invoke approved tools" sub="Permission: tools.execute" status={toolAccess}
+          explanation={toolAccess.tone === 'attention' ? `${toolAccess.detail} Open Permissions on the agent’s Capability map to review and preview the change.` : toolAccess.detail} holds={[]}>
+          {toolAccess.tone === 'attention' && <Link href={`/agents/${entry.agent.id}/resolution`} className="text-xs text-amber-300 hover:underline">
+            Review tools.execute in Capability map
+          </Link>}
         </CheckRow>
         <CheckRow name="Agent setup" sub="Instructions, skills, model, credentials" status={setupStatus(entry)}
           explanation={setupExplanation(entry)} holds={entry.setup.holds}>
@@ -201,7 +210,7 @@ export default function ApprovalsPage() {
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-100"><ShieldCheck className="h-6 w-6 text-amber-300" /> Approvals</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-400">
-          Before Agent HQ starts an agent on a task, it checks three things. This page shows where every agent stands, and lets you approve what’s missing.
+          Review the permissions and setup each agent needs to run tasks and use its assigned tools.
         </p>
       </div>
       <Button onClick={() => void load()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</Button>
@@ -216,7 +225,7 @@ export default function ApprovalsPage() {
       <span className={attention.length > 0 ? 'text-amber-200' : 'text-slate-400'}>
         {attention.length} {attention.length === 1 ? 'agent needs' : 'agents need'} your attention
       </span>
-      <span className="text-slate-400">{inProject.length - attention.length} of {inProject.length} agents fully approved</span>
+      <span className="text-slate-400">{inProject.length - attention.length} of {inProject.length} agents have no pending checks</span>
     </div>}
 
     <div className="flex flex-wrap items-center gap-3">
@@ -245,7 +254,7 @@ export default function ApprovalsPage() {
       {view === 'attention' && <>
         <p className="mt-1 text-slate-400">
           Every agent with work routed to it is allowed to run and approved. An agent shows up here when a task can’t start,
-          when a setup changes after you approved it, or when work is routed to a setup you haven’t approved yet.
+          when a setup needs approval for routed work, when an approved setup changes, or when an assigned tool or MCP server needs permission.
         </p>
         {inProject.length > 0 && <Button size="sm" className="mt-3" onClick={() => setView('all')}>Show all agents</Button>}
       </>}
@@ -258,6 +267,7 @@ export default function ApprovalsPage() {
             <tr className="border-b border-slate-700 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">
               <th className="w-[22%] px-3 py-2.5"><ColumnHeaderLabel label="Agent" description={COLUMN_HELP.agent} /></th>
               <th className="px-3 py-2.5"><ColumnHeaderLabel label="Allowed to run" description={COLUMN_HELP.run} /></th>
+              <th className="px-3 py-2.5"><ColumnHeaderLabel label="Tool access" description={COLUMN_HELP.tools} /></th>
               <th className="px-3 py-2.5"><ColumnHeaderLabel label="Agent setup" description={COLUMN_HELP.setup} /></th>
               <th className="px-3 py-2.5"><ColumnHeaderLabel label="Workflow setups" description={COLUMN_HELP.workflows} /></th>
               <th className="px-3 py-2.5"><ColumnHeaderLabel label="Tasks" description={COLUMN_HELP.tasks} align="right" /></th>
@@ -282,12 +292,13 @@ export default function ApprovalsPage() {
                     </div>
                   </td>
                   <td className="px-3 py-3"><Cell status={permissionStatus(entry)} /></td>
+                  <td className="px-3 py-3"><Cell status={toolAccessStatus(entry)} /></td>
                   <td className="px-3 py-3"><Cell status={setupStatus(entry)} /></td>
                   <td className="px-3 py-3"><Cell status={workflowsStatus(entry)} /></td>
                   <td className="px-3 py-3 text-right"><div className="inline-block text-left"><Cell status={tasksStatus(entry)} /></div></td>
                 </tr>
                 {open && <tr className="border-b border-slate-700/60 bg-slate-900/40">
-                  <td colSpan={5} className="px-3 py-3">
+                  <td colSpan={6} className="px-3 py-3">
                     <AgentChecks entry={entry} approvedFor={approvedFor} onReview={target => setReview({ agentId: entry.agent.id, target })} />
                   </td>
                 </tr>}

@@ -112,7 +112,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'Approvals',
         selectors: [target('approvals-views')],
         title: 'Check whether your agent can start',
-        description: 'Needs attention lists checks that need review. If it’s empty, All agents shows each enabled agent. Check Allowed to run for machine access, Agent setup for the runtime and instructions, and Workflow setups for this workflow’s repository and setup commands. Guided setup grants starter agents machine access. For agents added later, open their row to review it.',
+        description: 'Needs attention shows missing permissions and setups to review. All agents shows every enabled agent. Allowed to run covers machine access, Tool access covers assigned tools and MCP servers, Agent setup covers the runtime and instructions, and Workflow setups covers the repository and setup commands. Guided setup grants starter agents machine access. Review it for agents you add later.',
       },
       {
         id: 'tasks',

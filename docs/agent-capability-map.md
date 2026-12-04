@@ -15,18 +15,21 @@ Changes you make in the UI, or with the operator token from the CLI or API, are 
 
 When Agent HQ refuses to start an agent, no run exists, so the reason goes on the task instead. The task card shows **Can't start**, and the task page says why: the agent isn't allowed to run on this machine, its setup was never approved, or its setup (or the workflow's setup) changed after it was approved. The task also gets one note saying so, and another only if the reason changes. Agent HQ keeps trying about every 12 seconds and starts the task on the first check after the problem is fixed.
 
-**Review and approve** on the task opens **Approvals** (also in the sidebar) with that agent's row open. The page starts with **How approvals work**, which explains the three checks Agent HQ makes before it starts an agent on a task, and a colour legend. Close it once you know it; the page remembers.
+**Review and approve** on the task opens **Approvals** in the sidebar with that agent's row open. **How approvals work** explains the permission and setup checks and their colours.
 
 The grid has one row per agent and one column per check:
 
 | Column | What it checks |
 | --- | --- |
 | Allowed to run | The agent has `host.execute`, so Agent HQ may start it on this machine at all. |
+| Tool access | The agent has `tools.execute` to use its enabled registry tools and MCP servers. This includes team assignments and respects agent opt-outs. |
 | Agent setup | Its instructions, skills, model, runtime settings and credentials match what you approved. |
 | Workflow setups | For each workflow a routing rule sends the agent work in, that workflow's repository and setup commands are approved for this agent. |
 | Tasks | Tasks that can't start right now because a check failed. |
 
-Red means a task is waiting on that check now. Amber means work routed to the agent would wait, though nothing is waiting yet. Green passes. Grey fails but nothing is routed there, so nothing waits on it. Approval is per agent and per workflow, so an agent can work normally in one workflow while another workflow routed to it is not approved; it shows amber, not red.
+Red means a task is waiting on that check now. Amber means a permission or setup needs review. Green passes. Grey marks a check that is unused or unavailable. Approval is per agent and per workflow, so an agent can work in one workflow while another needs approval.
+
+A missing **Tool access** permission appears in **Needs attention** even before the agent receives a task. An MCP gateway can fail during run setup without leaving a task on hold. Expand the agent’s row and open its **Capability map**. Under **Permissions**, select `tools.execute`, enable it in the draft, then choose **Preview tool access** and **Save policy**. Refresh Approvals to see the new status.
 
 **Needs attention** (the default) shows agents with a red or amber check; **All agents** shows the rest too, and **Project** narrows either view. Select a row to see each check with a plain reason and what you can do:
 
