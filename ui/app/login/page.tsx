@@ -77,8 +77,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             <div className="space-y-1.5 text-xs leading-relaxed text-slate-400">
               <p className="font-medium text-slate-300">Where to find it</p>
               <p>
-                Run <code className="text-slate-300">agent-hq token</code> on the machine running Agent HQ, or{' '}
-                <code className="text-slate-300">agent-hq open</code> to open Agent HQ already signed in. The CLI keeps
+                Run <code className="text-slate-300">agent-hq token</code> on the machine running Agent HQ. The CLI keeps
                 it in <code className="text-slate-300">~/.agent-hq/.env</code>.
               </p>
               <p>

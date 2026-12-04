@@ -1,11 +1,9 @@
-# Workflow terminology migration
+# Migration 32 – workflow terminology
 
-Migration 32 and this application release must deploy together. The API, UI, MCP tools, permission capabilities, task fields, routing configuration, exports, schedulers and physical database schema use `workflow` throughout. The former request/response alias middleware has been removed. In particular, telemetry scope reaches validation unchanged as `workflow_type` and `workflow_id`.
+Migration 32 renamed existing tables and columns to match the workflow terminology in the API, UI, and MCP tools. The November 12, 2026 schema baseline includes this migration. For a fresh install or an upgrade from an older database, follow the [database migration runbook](database-migration-runbook.md#the-whole-schema-baseline).
 
-Existing clients must use `/api/v1/workflows`, `workflow_id`, `workflow_type`, `workflow_type_key`, and `source_workflow_id`. MCP clients should refresh their tool catalog after deployment. Export packages now use workflow-named collections and references.
+The matching application release removed the old aliases. Clients upgrading from an earlier release had to switch to `/api/v1/workflows` and the fields `workflow_id`, `workflow_type`, `workflow_type_key`, and `source_workflow_id`. Exported collections and references changed as well. MCP clients needed to refresh their tool catalog.
 
-The migration renames existing tables and columns in place; it preserves primary keys, relationships, telemetry signal generation UUIDs, capture start times and coverage cursors. It updates database trigger function bodies and persisted MCP capability grants, runtime policies, and installed agent/skill instructions. Historical event source keys, payloads, revision hashes and retained proofs preserve their original provenance. User-authored titles, custom fields, patterns and historical conversations are not rewritten.
+The migration updated triggers, stored MCP capability grants, runtime policies, and installed agent and skill instructions. It preserved primary keys, relationships, telemetry generation IDs and coverage cursors, historical event payloads and revision hashes, and user-authored project data.
 
-Applied SQL migrations and tests that exercise their historical schemas necessarily contain the former names. Their checksums remain unchanged. `node scripts/check-workflow-terminology.mjs` prevents those names from returning to active application code, shipped skills or scripts.
-
-Deployment requires a verified database backup, stopping production API writers, applying the migration, and starting the matching API/UI release. Reverting only the application is unsafe after the schema migration; recovery requires restoring the database backup with the previous release. Rehearse this migration against a restored database before the production cutover.
+The original cutover required a verified database backup, a pause in writes, and deployment of migration 32 with its matching application release. Rolling back that release required restoring both the previous application and its database backup.

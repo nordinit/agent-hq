@@ -9,16 +9,11 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
-### Changed
+## [0.2.0]
 
-- Agent Info shows the runtime and explains the sandbox and reasoning effort for Codex agents. Codex cards also show both settings.
-- Chats can be filtered by project and agent. The Chat button on an agent’s detail page opens its direct conversation with both filters set.
-
-## [0.2.0] - Unreleased
-
-The first release from this repository. Earlier `@nordinit/agent-hq` 0.1.x packages were preview
-builds. Their databases can't be upgraded in place by this release, because the migrations are
-now one consolidated schema; start 0.2.0 on a fresh database.
+**Upgrading from a 0.1.x preview requires a fresh PostgreSQL 17 database.** Keep the old data
+volume before starting 0.2.0. This release uses a consolidated schema and has no in-place
+migration from the preview database.
 
 ### Added
 
@@ -48,7 +43,14 @@ now one consolidated schema; start 0.2.0 on a fresh database.
   starter agents, and routing from a template. Starter agents run on Claude Code (recommended),
   Codex, or OpenClaw; Claude Code and Codex agents use the CLI's own login on this machine.
 
+### Changed
+
+- Agent Info shows the runtime and explains the sandbox and reasoning effort for Codex agents. Codex cards also show both settings.
+- Chats can be filtered by project and agent. The Chat button on an agent’s detail page opens its direct conversation with both filters set.
+
 ### Security
+
+- The CLI opens the dashboard at a credential-free URL. Operators sign in through the form using the token from `agent-hq token`.
 
 - Every API request needs the operator token or an agent's MCP key, and an agent key is limited to
   the capabilities granted to that agent.

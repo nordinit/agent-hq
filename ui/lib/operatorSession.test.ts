@@ -126,13 +126,13 @@ test('the sign-in page and endpoints need no session', async () => {
   }
 });
 
-test('?token= on /login is handed to the sign-in route', async () => {
+test('legacy sign-in links discard URL credentials', async () => {
   assert.deepEqual(await decide('/login', { query: `token=${TOKEN}&next=/chat` }), {
-    kind: 'sign_in', location: `/api/auth/login?token=${TOKEN}&next=%2Fchat`,
+    kind: 'sign_in', location: '/api/auth/login',
   });
 });
 
-test('signing in with the token starts a session and drops the token from the URL', async () => {
+test('submitting the operator token starts a session and redirects to a local page', async () => {
   assert.deepEqual(await signInWithToken(TOKEN, TOKEN, '/chat'), { location: '/chat', startSession: true });
   assert.deepEqual(await signInWithToken(TOKEN, TOKEN, 'https://evil.example'), { location: '/', startSession: true });
   assert.deepEqual(await signInWithToken(TOKEN, 'wrong', '/chat'), {

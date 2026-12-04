@@ -8,7 +8,6 @@ import {
   ensureOperatorToken,
   readEnvValue,
   readOperatorToken,
-  signedInUiUrl,
   withOperatorAuth,
 } from './operator-token.mjs';
 import { runInit } from './onboarding.mjs';
@@ -67,11 +66,6 @@ test('dotenv parsing takes the last assignment and strips quotes', () => {
   assert.equal(readEnvValue('AB=1', 'A'), null);
 });
 
-test('the signed-in URL goes through /login, which drops the token from the address bar', () => {
-  assert.equal(signedInUiUrl('http://localhost:3500', 'abc'), 'http://localhost:3500/login?token=abc');
-  assert.equal(signedInUiUrl('http://localhost:3500', null), 'http://localhost:3500/login');
-});
-
 test('API calls carry the operator token', async () => {
   const seen = [];
   const fetchAsOperator = withOperatorAuth(async (url, init) => { seen.push(init.headers); return new Response('{}'); }, 'tok');
@@ -104,7 +98,7 @@ function cliHarness() {
   // Docker records the token Compose receives; the browser opener records the URL it was given.
   writeFileSync(join(bin, 'docker'), '#!/bin/sh\nprintf "docker %s token=%s\\n" "$*" "$AGENT_HQ_OPERATOR_TOKEN" >> "$CALLS_LOG"\nexit 0\n');
   for (const opener of ['open', 'xdg-open']) {
-    writeFileSync(join(bin, opener), '#!/bin/sh\nprintf "open %s\\n" "$*" >> "$CALLS_LOG"\nexit 0\n');
+    writeFileSync(join(bin, opener), '#!/bin/sh\nprintf "open %s\\n" "$*" >> "$CALLS_LOG"\nexit "${OPENER_STATUS:-0}"\n');
     chmodSync(join(bin, opener), 0o755);
   }
   chmodSync(join(bin, 'docker'), 0o755);
@@ -113,7 +107,7 @@ function cliHarness() {
   return { home, log, env };
 }
 
-test('start generates the token, hands it to Compose, and token/open reuse it', () => {
+test('start gives Compose the token and open launches a credential-free URL', () => {
   const harness = cliHarness();
   const run = (...args) => spawnSync(process.execPath, [CLI.pathname, ...args], { env: harness.env, encoding: 'utf8' });
 
@@ -132,7 +126,7 @@ test('start generates the token, hands it to Compose, and token/open reuse it', 
   const open = run('open');
   assert.equal(open.status, 0, open.stderr);
   assert.doesNotMatch(open.stdout, new RegExp(token), 'the token is not echoed to the terminal');
-  assert.match(readFileSync(harness.log, 'utf8'), new RegExp(`open http://localhost:3500/login\\?token=${token}`));
+  assert.match(readFileSync(harness.log, 'utf8'), /^open http:\/\/localhost:3500\/$/m);
 
   const restart = run('restart');
   assert.equal(restart.status, 0, restart.stderr || restart.stdout);
@@ -141,6 +135,18 @@ test('start generates the token, hands it to Compose, and token/open reuse it', 
   const plugin = JSON.parse(readFileSync(join(harness.home, '.openclaw', 'openclaw.json'), 'utf8'))
     .plugins.entries['agent-hq-capability-tools'];
   assert.deepEqual(plugin.config, { apiUrl: 'http://127.0.0.1:3501', apiTokenFile: envFile });
+});
+
+test('browser-open fallback prints only the dashboard URL', () => {
+  const harness = cliHarness();
+  const token = 'test-operator-token-'.repeat(3);
+  const result = spawnSync(process.execPath, [CLI.pathname, 'open', '--port-ui', '3650'], {
+    env: { ...harness.env, AGENT_HQ_OPERATOR_TOKEN: token, OPENER_STATUS: '1' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Visit: http:\/\/localhost:3650\/\s*$/);
+  assert.equal(result.stdout.includes(token) || result.stderr.includes(token), false);
+  assert.equal(readFileSync(harness.log, 'utf8'), 'open http://localhost:3650/\n');
 });
 
 test('token fails clearly before the first start', () => {
