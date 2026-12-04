@@ -34,6 +34,8 @@ agent-hq open
 
 `agent-hq start` uses Docker Compose (PostgreSQL 17 included) when Docker is available. On first start it generates an operator token and keeps it in `~/.agent-hq/.env`. `agent-hq open` opens the UI at `http://localhost:3500`. At the sign-in prompt, paste the token printed by `agent-hq token`.
 
+Open **Getting Started** in the sidebar to follow your first task from launch approval to its recorded prompt and chat. On a phone, open **More → Getting Started Guide**. You can also follow the [written walkthrough](docs/getting-started.md).
+
 You can also run without a global install:
 
 ```bash
