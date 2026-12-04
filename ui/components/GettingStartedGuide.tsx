@@ -15,6 +15,7 @@ import {
   getGettingStartedSnapshot,
   getNextGettingStartedPart,
   setGettingStartedStep,
+  type GettingStartedSnapshot,
   type GettingStartedStep,
 } from '@/lib/gettingStarted';
 
