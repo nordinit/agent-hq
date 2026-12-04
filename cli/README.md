@@ -29,7 +29,7 @@ When Docker is available, `start` fetches matching versioned images and launches
 
 Every API request and every UI session needs the operator token. The first `start` generates
 one and keeps it in `~/.agent-hq/.env` (mode `0600`); an `AGENT_HQ_OPERATOR_TOKEN` in the
-environment takes precedence. `agent-hq open` opens the UI signed in, and `agent-hq token`
+environment takes precedence. `agent-hq open` opens the UI in your browser, and `agent-hq token`
 prints the token, for example to paste on the sign-in page or to send as
 `Authorization: Bearer <token>` from a script.
 
@@ -79,7 +79,7 @@ in that state file.
 | `agent-hq restart` | Restart Agent HQ |
 | `agent-hq stop` | Stop Agent HQ |
 | `agent-hq status` | Show runtime status |
-| `agent-hq open` | Open the UI, signed in with the operator token |
+| `agent-hq open` | Open the UI and sign in with the operator token when prompted |
 | `agent-hq token` | Print the operator token |
 | `agent-hq help` | Show help |
 

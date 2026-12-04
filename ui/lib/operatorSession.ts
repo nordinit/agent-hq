@@ -150,9 +150,9 @@ export async function decideOperatorAccess(params: {
   const { operatorToken, pathname, searchParams } = params;
   const isApi = pathname.startsWith('/api/');
 
-  // `agent-hq open` signs in through the URL; the sign-in route drops the token from it.
+  // Strip credentials from legacy bookmarks before displaying the sign-in form.
   if (pathname === '/login' && searchParams.has('token')) {
-    return { kind: 'sign_in', location: `/api/auth/login?${searchParams.toString()}` };
+    return { kind: 'sign_in', location: '/api/auth/login' };
   }
   if (PUBLIC_PATHS.has(pathname)) return { kind: 'allow', renewSession: false };
 
@@ -185,7 +185,7 @@ export async function decideOperatorAccess(params: {
 
 /**
  * Where the sign-in route sends the browser, and whether it starts a session. With no token
- * presented it only shows the sign-in page; with one it signs in and drops the token from the URL.
+ * submitted it shows the sign-in page. A valid form submission starts a session.
  */
 export async function signInWithToken(
   operatorToken: string | null,
