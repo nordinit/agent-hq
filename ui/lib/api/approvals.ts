@@ -44,6 +44,7 @@ export interface WorkflowCheck extends SetupCheck {
 export interface AgentApprovals {
   agent: { id: number; name: string; project_id: number | null; project_name: string | null; runtime_type: string | null };
   host_execute: boolean;
+  tool_access: { granted: boolean; registry_tools: number; mcp_servers: number };
   host_execute_holds: ApprovalHold[];
   routed: boolean;
   needs_attention: boolean;

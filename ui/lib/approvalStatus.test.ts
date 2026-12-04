@@ -10,6 +10,7 @@ import {
   sortApprovals,
   stillNeeded,
   tasksStatus,
+  toolAccessStatus,
   workflowExplanation,
   workflowsStatus,
   workflowStatus,
@@ -31,6 +32,7 @@ function agent(extra: Partial<AgentApprovals> = {}): AgentApprovals {
   return {
     agent: { id: 1, name: 'Reviewer', project_id: 99, project_name: 'Agency', runtime_type: 'claude-code' },
     host_execute: true, host_execute_holds: [], routed: true, needs_attention: true, holds: [],
+    tool_access: { granted: false, registry_tools: 0, mcp_servers: 0 },
     setup: { resource_kind: 'agent_runtime', resource_id: 1, resource_name: "Reviewer's setup", state: 'approved', digest: 'd', approved_revision_id: '1', changes: [], error: null, holds: [] },
     workflows: [workflow('Lead Generation', 'approved'), workflow('Client POC', 'not_approved')],
     ...extra,
@@ -49,6 +51,17 @@ test('an agent with approved work and one unapproved routed workflow is not show
   // Another agent already has this workflow's setup approved: say so, since the setup is the same.
   assert.equal(workflowExplanation(reviewer, poc, ['Producer']),
     'Never approved for Reviewer. It is approved for Producer: the setup is the same for every agent in this workflow, but each agent needs its own approval. No task is waiting on it, so nothing is blocked today.');
+});
+
+test('missing tool access shows which effective assignments need it, even without a held task', () => {
+  const reviewer = agent({ tool_access: { granted: false, registry_tools: 0, mcp_servers: 1 }, workflows: [] });
+  assert.deepEqual(toolAccessStatus(reviewer), {
+    tone: 'attention', label: 'Permission missing', detail: 'Enable tools.execute to use 1 MCP server.',
+  });
+  assert.equal(tasksStatus(reviewer).label, 'None waiting');
+  assert.deepEqual(stillNeeded(reviewer, 'permission', true), ['enabling tools.execute for its assigned tools or MCP servers']);
+  assert.equal(toolAccessStatus(agent()).tone, 'muted');
+  assert.equal(toolAccessStatus(agent({ tool_access: { granted: true, registry_tools: 2, mcp_servers: 0 } })).tone, 'ok');
 });
 
 test('a check a task is waiting on is shown as blocking it', () => {
