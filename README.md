@@ -32,7 +32,7 @@ agent-hq start
 agent-hq open
 ```
 
-`agent-hq start` uses Docker Compose (PostgreSQL 17 included) when Docker is available. On first start it generates an operator token and keeps it in `~/.agent-hq/.env`. `agent-hq open` opens the UI at `http://localhost:3500` already signed in.
+`agent-hq start` uses Docker Compose (PostgreSQL 17 included) when Docker is available. On first start it generates an operator token and keeps it in `~/.agent-hq/.env`. `agent-hq open` opens the UI at `http://localhost:3500`. At the sign-in prompt, paste the token printed by `agent-hq token`.
 
 You can also run without a global install:
 
@@ -47,7 +47,7 @@ agent-hq start      # start Agent HQ (Docker by default)
 agent-hq restart
 agent-hq status
 agent-hq stop
-agent-hq open       # open the UI, signed in
+agent-hq open       # open the UI in your browser
 agent-hq token      # print the operator token
 ```
 
@@ -179,7 +179,7 @@ See [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) for configuration, external P
 
 Agents run real CLIs with shell access on the host, so operator access to Agent HQ is effectively shell access.
 
-- **Operator token.** Every `/api/v1` request needs `AGENT_HQ_OPERATOR_TOKEN` (as `Authorization: Bearer <token>`) or an agent's MCP API key, which is limited to the capabilities granted to that agent. The API refuses to start without a token of at least 32 characters. `agent-hq start` generates one. The UI has a sign-in page for the same token; the UI server attaches it to API calls and never sends it to the browser.
+- **Operator token.** Every `/api/v1` request needs `AGENT_HQ_OPERATOR_TOKEN` (as `Authorization: Bearer <token>`) or an agent's MCP API key, which is limited to the capabilities granted to that agent. The API refuses to start without a token of at least 32 characters. `agent-hq start` generates one. The UI has a sign-in page for the same token; the sign-in form exchanges it for an HttpOnly session cookie. The UI server authenticates subsequent API calls.
 - **Loopback by default.** The API and UI listen on `127.0.0.1` (`HOST` and `AGENT_HQ_UI_HOST` for native installs, `AGENT_HQ_BIND_ADDRESS` for Compose). The API refuses cross-origin browser requests unless the origin is listed in `AGENT_HQ_ALLOWED_ORIGINS`. Put TLS in front before exposing either beyond the host.
 - **Confined host paths.** Agent workspaces, runtime config homes, and runtime executables must be in allowed locations; extra ones are listed in `AGENT_HQ_ALLOWED_*` variables (see [Host paths and runtime executables](docs/SELF_HOSTING.md#host-paths-and-runtime-executables)).
 - **Remote MCP connectors.** Publish only `/mcp` and the MCP OAuth endpoints, never the whole API port. OAuth is enabled when `AGENT_HQ_PUBLIC_URL` is set.
