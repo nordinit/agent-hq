@@ -145,6 +145,28 @@ describe('operator edits approve what they change', () => {
     })]);
   });
 
+  it('flags missing tools.execute for an assigned hosted MCP server before a task or launch hold exists', async () => {
+    const id = await createAgent({ name: 'Code Reviewer', runtime_type: 'claude-code' });
+    const db = getDb();
+    const server = await db.run(`INSERT INTO mcp_servers(tenant_id,name,slug,transport,url,command)
+      VALUES (1,'Review tools','review-tools','streamable-http','https://example.test/mcp','')`);
+    await db.run('INSERT INTO agent_mcp_assignments(agent_id,mcp_server_id) VALUES (?,?)', id, server.lastInsertId);
+    const read = async () => {
+      const response = await call('GET', `/execution/approvals?agent_id=${id}`);
+      expect(response.status).toBe(200);
+      return response.body.agents[0];
+    };
+    expect(await read()).toMatchObject({
+      host_execute: true, routed: false, holds: [], setup: { state: 'approved' }, needs_attention: true,
+      tool_access: { granted: false, registry_tools: 0, mcp_servers: 1 },
+    });
+    await replaceAgentMcpPermissionPolicy(db, id, ['host.execute', 'tools.execute']);
+    expect(await read()).toMatchObject({ needs_attention: false, tool_access: { granted: true, mcp_servers: 1 } });
+    await replaceAgentMcpPermissionPolicy(db, id, ['host.execute']);
+    await db.run('UPDATE mcp_servers SET enabled=0 WHERE id=?', server.lastInsertId);
+    expect(await read()).toMatchObject({ needs_attention: false, tool_access: { granted: false, mcp_servers: 0 } });
+  });
+
   it('keeps agents approved when the operator edits or assigns a skill', async () => {
     expect((await call('POST', '/skills', { name: 'deploy', content: '# Deploy\n\nShip it.' })).status).toBe(201);
     const id = await createAgent({ skill_names: ['deploy'] });

@@ -50,6 +50,18 @@ function checkLabel(check: SetupCheck): string {
   return check.state === 'changed_since_approval' ? 'Changed' : 'Not approved';
 }
 
+export function toolAccessStatus(entry: AgentApprovals): CellStatus {
+  const access = entry.tool_access;
+  if (!access) return { label: 'Unknown', tone: 'muted', detail: 'Tool access information is unavailable.' };
+  const assignments = [
+    access.registry_tools > 0 && plural(access.registry_tools, 'registry tool'),
+    access.mcp_servers > 0 && plural(access.mcp_servers, 'MCP server'),
+  ].filter(Boolean).join(' and ');
+  if (!assignments) return { label: 'Not needed', tone: 'muted', detail: 'No enabled registry tools or MCP servers assigned.' };
+  if (access.granted) return { label: 'Allowed', tone: 'ok', detail: `tools.execute is enabled for ${assignments}.` };
+  return { label: 'Permission missing', tone: 'attention', detail: `Enable tools.execute to use ${assignments}.` };
+}
+
 export function setupStatus(entry: AgentApprovals): CellStatus {
   const check = entry.setup;
   const label = checkLabel(check);
@@ -147,6 +159,7 @@ export function workflowExplanation(entry: AgentApprovals, check: WorkflowCheck,
 /** What else must pass before the agent's tasks can start, besides the check being approved. */
 export function stillNeeded(entry: AgentApprovals, target: 'permission' | SetupCheck, grantingPermission: boolean): string[] {
   const needed: string[] = [];
+  if (toolAccessStatus(entry).tone === 'attention') needed.push('enabling tools.execute for its assigned tools or MCP servers');
   if (target !== 'permission' && !entry.host_execute && !grantingPermission) needed.push('allowing it to run on this machine');
   if (target === 'permission' || target.resource_kind === 'workflow_setup') {
     if (entry.setup.state !== 'approved') needed.push(`approving ${entry.agent.name}'s own setup`);

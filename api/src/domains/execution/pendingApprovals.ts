@@ -1,5 +1,6 @@
 import type { Db } from '../../db/adapter/types';
 import { grantAgentMcpCapabilities } from '../../lib/mcpApiAuth';
+import { countEffectiveAssignments } from '../teams/effectiveCapabilities';
 import {
   ExecutionDenied,
   bindExecutable,
@@ -66,6 +67,7 @@ export interface AgentApprovals {
   agent: { id: number; name: string; project_id: number | null; project_name: string | null; runtime_type: string | null };
   /** Allowed to run on this machine: the host.execute permission. */
   host_execute: boolean;
+  tool_access: { granted: boolean; registry_tools: number; mcp_servers: number };
   /** Tasks that could not start because the agent may not run on this machine. */
   host_execute_holds: ApprovalHold[];
   /** An enabled routing rule sends tasks to this agent. */
@@ -214,9 +216,10 @@ async function setupCheck(db: Db, tenantId: number, agentId: number, kind: Profi
  * setup of each workflow routed to it approved for it.
  */
 export async function listApprovals(db: Db, tenantId: number, options: { agentId?: number } = {}): Promise<AgentApprovals[]> {
-  const agents = await db.all<{ id: number; name: string; project_id: number | null; project_name: string | null; runtime_type: string | null; host_execute: number | boolean }>(`
+  const agents = await db.all<{ id: number; name: string; project_id: number | null; project_name: string | null; runtime_type: string | null; host_execute: boolean; tools_execute: boolean }>(`
     SELECT a.id, a.name, a.project_id, p.name AS project_name, a.runtime_type,
-      EXISTS(SELECT 1 FROM agent_mcp_capability_policies c WHERE c.agent_id = a.id AND c.capability_key = 'host.execute' AND c.enabled = 1) AS host_execute
+      EXISTS(SELECT 1 FROM agent_mcp_capability_policies c WHERE c.agent_id = a.id AND c.capability_key = 'host.execute' AND c.enabled = 1) AS host_execute,
+      EXISTS(SELECT 1 FROM agent_mcp_capability_policies c WHERE c.agent_id = a.id AND c.capability_key = 'tools.execute' AND c.enabled = 1) AS tools_execute
     FROM agents a
     LEFT JOIN projects p ON p.id = a.project_id
     WHERE a.tenant_id = ? AND a.enabled = 1 AND a.deleted_at IS NULL AND p.archived_at IS NULL
@@ -224,6 +227,11 @@ export async function listApprovals(db: Db, tenantId: number, options: { agentId
     ORDER BY lower(a.name), a.id
   `, tenantId, options.agentId ?? null, options.agentId ?? null);
   if (agents.length === 0) return [];
+  const agentIds = agents.map(agent => agent.id);
+  const [registryTools, mcpServers] = await Promise.all([
+    countEffectiveAssignments(db, tenantId, agentIds, 'tool'),
+    countEffectiveAssignments(db, tenantId, agentIds, 'mcp_server'),
+  ]);
 
   // The workflows each agent is routed to: a rule names its workflow, or covers every workflow of
   // its type in its project.
@@ -235,7 +243,7 @@ export async function listApprovals(db: Db, tenantId: number, options: { agentId
     LEFT JOIN projects p ON p.id = w.project_id
     WHERE r.tenant_id = ? AND r.enabled = 1 AND r.agent_id = ANY(?::bigint[]) AND p.archived_at IS NULL
     ORDER BY w.id, r.id
-  `, tenantId, agents.map((agent) => agent.id));
+  `, tenantId, agentIds);
   type Route = { workflow: WorkflowCheck['workflow']; rules: Set<number>; statuses: Set<string> };
   const routesByAgent = new Map<number, Map<number, Route>>();
   for (const row of routes) {
@@ -303,7 +311,9 @@ export async function listApprovals(db: Db, tenantId: number, options: { agentId
     const hostExecute = agent.host_execute === true || Number(agent.host_execute) === 1;
     const routed = workflows.some((workflow) => workflow.routes.count > 0);
     const checks = [setup, ...workflows];
+    const toolAccess = { granted: agent.tools_execute, registry_tools: registryTools.get(id) ?? 0, mcp_servers: mcpServers.get(id) ?? 0 };
     const needsAttention = agentHolds.length > 0
+      || (!toolAccess.granted && toolAccess.registry_tools + toolAccess.mcp_servers > 0)
       || checks.some((check) => check.state === 'changed_since_approval')
       || (routed && (!hostExecute || checks.some((check) => check.state !== 'approved')));
     result.push({
@@ -312,6 +322,7 @@ export async function listApprovals(db: Db, tenantId: number, options: { agentId
         project_name: agent.project_name ?? null, runtime_type: agent.runtime_type,
       },
       host_execute: hostExecute,
+      tool_access: toolAccess,
       host_execute_holds: agentHolds.filter((hold) => hold.reason_code === 'host_execute_missing').map(brief),
       routed,
       needs_attention: needsAttention,
