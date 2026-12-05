@@ -8,6 +8,7 @@ export default function SettingsCompaniesPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
   const [name, setName] = useState('');
+  const [startBlank, setStartBlank] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Tenant | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [loading, setLoading] = useState(true);
@@ -40,8 +41,9 @@ export default function SettingsCompaniesPage() {
     setSaving(true);
     setError(null);
     try {
-      await api.createTenant({ name: trimmed, set_active: true });
+      await api.createTenant({ name: trimmed, set_active: true, start_blank: startBlank });
       setName('');
+      setStartBlank(false);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -98,17 +100,35 @@ export default function SettingsCompaniesPage() {
         </div>
       </div>
 
-      <form onSubmit={createTenant} className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-950 p-4 sm:flex-row">
+      <form onSubmit={createTenant} className="grid gap-3 rounded-lg border border-slate-800 bg-slate-950 p-4 sm:grid-cols-[1fr_auto]">
         <input
+          aria-label="Tenant name"
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="Tenant name"
-          className="min-h-10 flex-1 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-white outline-none focus:border-amber-400"
+          disabled={saving}
+          className="min-h-10 min-w-0 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-white outline-none focus:border-amber-400"
         />
+        <div className="sm:col-span-2 sm:row-start-2">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={startBlank}
+              onChange={(event) => setStartBlank(event.target.checked)}
+              disabled={saving}
+              aria-describedby="blank-tenant-description"
+              className="h-4 w-4 accent-amber-500"
+            />
+            Start with a blank tenant
+          </label>
+          <p id="blank-tenant-description" className="ml-6 text-xs text-slate-400">
+            Includes the Agent HQ MCP Server and agent-hq-admin skill. You add the projects, agents, and workflows.
+          </p>
+        </div>
         <button
           type="submit"
           disabled={saving || !name.trim()}
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-amber-500 px-4 text-sm font-medium text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-amber-500 px-4 text-sm font-medium text-slate-950 disabled:cursor-not-allowed disabled:opacity-50 sm:col-start-2 sm:row-start-1"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
           Create
@@ -181,7 +201,7 @@ export default function SettingsCompaniesPage() {
                   <h2 className="text-base font-semibold text-white">Delete {deleteTarget.name}</h2>
                   <p className="mt-2 text-sm leading-6 text-slate-300">
                     This permanently removes the tenant and its tenant-owned projects, workflows, tasks, agents, routing config,
-                    MCP and API keys, recurring tasks, sessions, chat data, and related settings. Other tenants are left intact.
+                    MCP and API keys, recurring tasks, sessions, chat data, and related settings. Execution audit history is retained.
                   </p>
                   {deleteTarget.id === activeTenantId ? (
                     <p className="mt-2 text-sm text-amber-200">

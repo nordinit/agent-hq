@@ -24,6 +24,7 @@ COPY --chown=agenthq:agenthq LICENSE /app/LICENSE
 COPY --chown=agenthq:agenthq db/ /app/db/
 COPY --chown=agenthq:agenthq agent-contracts/ /app/agent-contracts/
 COPY --chown=agenthq:agenthq skills/create-agent/SKILL.md /app/skills/create-agent/SKILL.md
+COPY --chown=agenthq:agenthq skills/agent-hq-admin/ /app/skills/agent-hq-admin/
 RUN mkdir -p /app/workspaces /app/uploads \
     && chown agenthq:agenthq /app/workspaces /app/uploads
 
