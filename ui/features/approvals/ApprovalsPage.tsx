@@ -79,6 +79,11 @@ function CheckRow({ name, sub, status, explanation, holds, children }: {
   </tr>;
 }
 
+function ReviewToolPermission({ agentId }: { agentId: number }) {
+  return <Link href={`/agents/${agentId}?permission=tools.execute#mcp-access`} onClick={event => event.stopPropagation()}
+    className="text-xs text-amber-300 hover:underline">Review tools.execute</Link>;
+}
+
 /** The expanded row: every check for one agent, with a plain reason and the action that fits. */
 function AgentChecks({ entry, approvedFor, onReview }: {
   entry: AgentApprovals;
@@ -105,10 +110,8 @@ function AgentChecks({ entry, approvedFor, onReview }: {
             : <Button size="sm" variant="primary" onClick={() => onReview({ kind: 'permission' })}>Review</Button>}
         </CheckRow>
         <CheckRow name="Invoke approved tools" sub="Permission: tools.execute" status={toolAccess}
-          explanation={toolAccess.tone === 'attention' ? `${toolAccess.detail} Open Permissions on the agent’s Capability map to review and preview the change.` : toolAccess.detail} holds={[]}>
-          {toolAccess.tone === 'attention' && <Link href={`/agents/${entry.agent.id}/resolution`} className="text-xs text-amber-300 hover:underline">
-            Review tools.execute in Capability map
-          </Link>}
+          explanation={toolAccess.detail} holds={[]}>
+          {toolAccess.tone === 'attention' && <ReviewToolPermission agentId={entry.agent.id} />}
         </CheckRow>
         <CheckRow name="Agent setup" sub="Instructions, skills, model, credentials" status={setupStatus(entry)}
           explanation={setupExplanation(entry)} holds={entry.setup.holds}>
@@ -276,6 +279,7 @@ export default function ApprovalsPage() {
           <tbody>
             {shown.map(entry => {
               const open = expanded.has(entry.agent.id);
+              const toolAccess = toolAccessStatus(entry);
               return <Fragment key={entry.agent.id}>
                 <tr id={`agent-${entry.agent.id}`} onClick={() => toggle(entry.agent.id)}
                   className={`cursor-pointer border-b border-slate-700/60 align-top hover:bg-slate-700/30 ${entry.holds.length > 0 ? 'bg-red-500/5' : ''}`}>
@@ -292,7 +296,10 @@ export default function ApprovalsPage() {
                     </div>
                   </td>
                   <td className="px-3 py-3"><Cell status={permissionStatus(entry)} /></td>
-                  <td className="px-3 py-3"><Cell status={toolAccessStatus(entry)} /></td>
+                  <td className="px-3 py-3">
+                    <Cell status={toolAccess} />
+                    {toolAccess.tone === 'attention' && !open && <ReviewToolPermission agentId={entry.agent.id} />}
+                  </td>
                   <td className="px-3 py-3"><Cell status={setupStatus(entry)} /></td>
                   <td className="px-3 py-3"><Cell status={workflowsStatus(entry)} /></td>
                   <td className="px-3 py-3 text-right"><div className="inline-block text-left"><Cell status={tasksStatus(entry)} /></div></td>
