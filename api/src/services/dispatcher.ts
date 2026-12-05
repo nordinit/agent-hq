@@ -2253,6 +2253,7 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
           workspace_path: rule.workspace_path ?? null,
           skill_names: rule.skill_names ?? null,
           preferred_provider: rule.preferred_provider ?? null,
+          provider_connection_id: rule.provider_connection_id ?? null,
           repo_path: resolvedRepo.repo_path,
           repo_url: resolvedRepo.repo_url,
           repo_access_mode: resolvedRepo.repo_access_mode,
