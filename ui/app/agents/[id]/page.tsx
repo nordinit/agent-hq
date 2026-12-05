@@ -1,11 +1,11 @@
 'use client';
 import { RuntimeRecoveryBanner } from '@/components/RuntimeRecoveryBanner';
-import { McpToolAccessPreview } from '@/components/agents/McpToolAccessPreview';
+import { AgentMcpAccessCard } from '@/components/agents/AgentMcpAccessCard';
 import { formatDateTime, formatTime } from '@/lib/date';
 
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { api, Agent, AgentRuntimeType, JobInstance, LogEntry, AgentDoc, ProvisionStatus, ClaudeMdResult, Tool, AgentToolAssignment, AgentMcpAssignment, ClaudeCodeRuntimeConfig, CodexRuntimeConfig, HermesRuntimeConfig, AgentRuntimeConfig, McpServer, ProviderConnectionRecord, ProviderRecord, AgentMcpPermissionPolicy, AgentMcpPermissionCapability, AgentMcpServerToolAllowlist, AgentMcpToolAllowlistPolicy, ProviderSlug, RuntimeDriverDiagnostic } from '@/lib/api';
+import { api, Agent, AgentRuntimeType, JobInstance, LogEntry, AgentDoc, ProvisionStatus, ClaudeMdResult, Tool, AgentToolAssignment, AgentMcpAssignment, ClaudeCodeRuntimeConfig, CodexRuntimeConfig, HermesRuntimeConfig, AgentRuntimeConfig, McpServer, ProviderConnectionRecord, ProviderRecord, AgentMcpPermissionPolicy, AgentMcpServerToolAllowlist, AgentMcpToolAllowlistPolicy, ProviderSlug, RuntimeDriverDiagnostic } from '@/lib/api';
 import { Card } from '@/components/ui/card';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { getRunLifecycle, getRunStatusLabel } from '@/lib/runLifecycle';
@@ -16,7 +16,7 @@ import { chatFilterHref } from '@/lib/chatDeepLinkSelection';
 import {
   ArrowLeft, Bot, Clock, Activity, FileText, Zap, CheckCircle, AlertCircle, Loader2,
   Link2, RefreshCw, Edit2, Save, X, Pencil, Trash2, Power, Settings, BookOpen,
-  Wrench, Plus, Search, ChevronDown, ChevronRight, Server, Shield, MessageSquare,
+  Wrench, Plus, Search, ChevronDown, ChevronRight, Server, MessageSquare,
 } from 'lucide-react';
 import Link from 'next/link';
 import { AgentTeamsCard } from '@/components/AgentTeamsCard';
@@ -237,22 +237,6 @@ function agentToForm(agent: Agent, providers: ProviderRecord[] = []): EditFormSt
   };
 }
 
-function formatMcpPolicyLabel(policy: AgentMcpPermissionPolicy | null): string {
-  if (!policy) return 'Loading';
-  if (policy.policy_mode === 'explicit') return 'Custom policy';
-  return policy.default_policy === 'trusted_admin' ? 'Default trusted admin policy' : 'Default scoped runtime policy';
-}
-
-function groupMcpCapabilities(capabilities: AgentMcpPermissionCapability[]): Array<[string, AgentMcpPermissionCapability[]]> {
-  const grouped = new Map<string, AgentMcpPermissionCapability[]>();
-  for (const capability of capabilities) {
-    const bucket = grouped.get(capability.group) ?? [];
-    bucket.push(capability);
-    grouped.set(capability.group, bucket);
-  }
-  return Array.from(grouped.entries());
-}
-
 // ─── Provision UI state ───────────────────────────────────────────────────────
 
 type ProvisionUIState =
@@ -312,14 +296,11 @@ export default function AgentDetailPage() {
 
   // Agent HQ MCP permissions
   const [mcpPermissionPolicy, setMcpPermissionPolicy] = useState<AgentMcpPermissionPolicy | null>(null);
-  const [mcpPermissionDraft, setMcpPermissionDraft] = useState<AgentMcpPermissionCapability[]>([]);
   // Per-server MCP tool allowlists (separate from Agent HQ capability policy)
   const [mcpToolAllowlists, setMcpToolAllowlists] = useState<AgentMcpServerToolAllowlist[]>([]);
   const [mcpToolAllowlistDraft, setMcpToolAllowlistDraft] = useState<Record<number, string>>({});
   const [mcpToolAllowlistSavingId, setMcpToolAllowlistSavingId] = useState<number | null>(null);
   const [mcpToolAllowlistError, setMcpToolAllowlistError] = useState<string | null>(null);
-  const [mcpPermissionSaving, setMcpPermissionSaving] = useState(false);
-  const [mcpPermissionError, setMcpPermissionError] = useState<string | null>(null);
 
   // Capabilities (assigned skills)
   const [allSkills, setAllSkills] = useState<import('@/lib/api').SkillEntry[]>([]);
@@ -522,43 +503,6 @@ export default function AgentDetailPage() {
     }
   };
 
-  const toggleMcpCapability = (key: string) => {
-    setMcpPermissionDraft((current) => current.map((capability) => (
-      capability.key === key ? { ...capability, enabled: !capability.enabled } : capability
-    )));
-  };
-
-  const saveMcpPermissions = async () => {
-    setMcpPermissionSaving(true);
-    setMcpPermissionError(null);
-    try {
-      const updated = await api.updateAgentMcpPermissions(
-        id,
-        mcpPermissionDraft.filter((capability) => capability.enabled).map((capability) => capability.key),
-      );
-      setMcpPermissionPolicy(updated);
-      setMcpPermissionDraft(updated.capabilities);
-    } catch (e) {
-      setMcpPermissionError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setMcpPermissionSaving(false);
-    }
-  };
-
-  const resetMcpPermissions = async () => {
-    setMcpPermissionSaving(true);
-    setMcpPermissionError(null);
-    try {
-      const updated = await api.resetAgentMcpPermissions(id);
-      setMcpPermissionPolicy(updated);
-      setMcpPermissionDraft(updated.capabilities);
-    } catch (e) {
-      setMcpPermissionError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setMcpPermissionSaving(false);
-    }
-  };
-
   // ── CLAUDE.md helpers ────────────────────────────────────────────────────────
 
   const saveClaudeMd = async () => {
@@ -658,7 +602,6 @@ export default function AgentDetailPage() {
         setAgentTools(atools);
         setAgentMcpServers(amcp);
         setMcpPermissionPolicy(permissionPolicy);
-        setMcpPermissionDraft(permissionPolicy?.capabilities ?? []);
         setMcpToolAllowlists(toolAllowlistPolicy?.servers ?? []);
         setMcpToolAllowlistDraft(Object.fromEntries(
           (toolAllowlistPolicy?.servers ?? []).map((server) => [server.mcp_server_id, server.tool_allowlist.join('\n')]),
@@ -1446,10 +1389,6 @@ export default function AgentDetailPage() {
     }
   }
 
-  const permissionGroups = groupMcpCapabilities(mcpPermissionDraft);
-  const hasMcpPermissionChanges = JSON.stringify(mcpPermissionDraft.map((capability) => ({ key: capability.key, enabled: capability.enabled })))
-    !== JSON.stringify((mcpPermissionPolicy?.capabilities ?? []).map((capability) => ({ key: capability.key, enabled: capability.enabled })));
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1767,125 +1706,8 @@ export default function AgentDetailPage() {
         </Card>
       </div>
 
-      <Card>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-            <div>
-              <h3 className="text-sm font-semibold flex items-center gap-2"><Shield className="w-4 h-4 text-cyan-300" />Agent HQ MCP Access</h3>
-              <p className="text-xs text-slate-400 mt-1 max-w-3xl">
-                Choose this identity’s permissions. These control both the tools it can discover and the actions it can perform.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <Badge variant={mcpPermissionPolicy?.policy_mode === 'explicit' ? 'warn' : 'info'}>
-                {formatMcpPolicyLabel(mcpPermissionPolicy)}
-              </Badge>
-              {mcpPermissionPolicy?.updated_at ? (
-                <span className="text-slate-500">Updated {formatDateTime(mcpPermissionPolicy.updated_at)}</span>
-              ) : null}
-            </div>
-          </div>
-
-          {mcpPermissionError ? (
-            <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-md px-3 py-2">
-              {mcpPermissionError}
-            </div>
-          ) : null}
-
-          {mcpPermissionPolicy ? (
-            <>
-              {mcpPermissionPolicy.policy_mode === 'default' ? (
-                <div className="text-xs text-slate-400 bg-slate-900/60 border border-slate-800 rounded-md px-3 py-2">
-                  This agent is still using the rollout-safe default policy. Save a custom selection to make permissions explicit, or reset later to return to the default baseline.
-                </div>
-              ) : null}
-
-              <div className="space-y-4">
-                {permissionGroups.map(([group, capabilities]) => (
-                  <div key={group} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                      <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{group}</div>
-                      {group === 'Metrics' && (
-                        <div className="flex items-center gap-3">
-                          <span className="text-xs text-slate-500">{capabilities.filter(capability => capability.enabled).length} of {capabilities.length} enabled</span>
-                          <Button
-                            variant="secondary"
-                            className="h-7 text-xs"
-                            disabled={mcpPermissionSaving}
-                            onClick={() => {
-                              const enabled = !capabilities.every(capability => capability.enabled);
-                              setMcpPermissionDraft(current => current.map(capability => (
-                                capability.group === 'Metrics' ? { ...capability, enabled } : capability
-                              )));
-                            }}
-                          >
-                            {capabilities.every(capability => capability.enabled) ? 'Disable all metrics' : 'Enable all metrics'}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                    <div className="space-y-3">
-                      {capabilities.map((capability) => (
-                        <label key={capability.key} className="flex gap-3 rounded-md border border-slate-800/80 bg-slate-900/50 px-3 py-3 hover:border-slate-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            className="mt-1 h-4 w-4 rounded border-slate-700 bg-slate-950 text-cyan-400"
-                            checked={capability.enabled}
-                            disabled={mcpPermissionSaving}
-                            onChange={() => toggleMcpCapability(capability.key)}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-medium text-slate-100">{capability.label}</span>
-                              <span className="text-[11px] text-slate-500">{capability.key}</span>
-                              {capability.explicit_enabled === null ? (
-                                <Badge variant="info">Default</Badge>
-                              ) : (
-                                <Badge variant="warn">Explicit</Badge>
-                              )}
-                            </div>
-                            <p className="text-xs text-slate-400 mt-1">{capability.description}</p>
-                            <div className="mt-2 text-[11px] text-slate-500 space-y-1">
-                              {capability.endpoints.map((endpoint) => (
-                                <div key={endpoint}>{endpoint}</div>
-                              ))}
-                            </div>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <McpToolAccessPreview agentId={id} unsaved={hasMcpPermissionChanges}
-                enabledCapabilities={mcpPermissionDraft.filter(capability => capability.enabled).map(capability => capability.key)}
-                revision={`${mcpPermissionPolicy.policy_mode}:${mcpPermissionPolicy.updated_at ?? ''}`} />
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  onClick={saveMcpPermissions}
-                  disabled={mcpPermissionSaving || !hasMcpPermissionChanges}
-                  className="h-8"
-                >
-                  {mcpPermissionSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                  Save MCP Access
-                </Button>
-                <Button
-                  variant="secondary"
-                  onClick={resetMcpPermissions}
-                  disabled={mcpPermissionSaving || mcpPermissionPolicy.policy_mode === 'default'}
-                  className="h-8"
-                >
-                  <RefreshCw className="w-3 h-3" /> Reset to Default
-                </Button>
-              </div>
-            </>
-          ) : (
-            <div className="text-xs text-slate-400">MCP permission policy is unavailable for this agent right now.</div>
-          )}
-        </div>
-      </Card>
+      <AgentMcpAccessCard key={agent.id} agentId={agent.id} agentName={agent.name}
+        policy={mcpPermissionPolicy} onPolicyChange={setMcpPermissionPolicy} />
 
       {/* MCP tool allowlists — which tools each assigned MCP server exposes */}
       <Card>
