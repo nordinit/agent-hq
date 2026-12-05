@@ -419,17 +419,6 @@ function slugifyTenantName(name: string): string {
   return slug || 'tenant';
 }
 
-async function uniqueTenantSlug(db: Db, requested: string): Promise<string> {
-  const base = slugifyTenantName(requested);
-  let slug = base;
-  let suffix = 2;
-  while (await db.get(`SELECT id FROM tenants WHERE slug = ? LIMIT 1`, slug)) {
-    slug = `${base}-${suffix}`;
-    suffix += 1;
-  }
-  return slug;
-}
-
 function buildStarterAgentRuntimeSlug(tenantSlug: string, definition: typeof STARTER_AGENT_DEFINITIONS[number]): string {
   const tenantPart = slugifySessionKeyPart(tenantSlug, 'tenant');
   const rolePart = definition.systemRole.split('.').pop() ?? definition.jobTitle;
@@ -869,7 +858,7 @@ export async function resolveTenantIdFromRequest(db: Db, req: Request): Promise<
   return activeTenantId;
 }
 
-export async function createTenantWithDefaults(db: Db, input: { name?: unknown; slug?: unknown; set_active?: unknown }): Promise<TenantRecord> {
+export async function createTenantWithDefaults(db: Db, input: { name?: unknown; slug?: unknown; set_active?: unknown; start_blank?: unknown }): Promise<TenantRecord> {
   await verifyTenantSchemaForStartup(db);
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   if (!name) {
@@ -877,30 +866,28 @@ export async function createTenantWithDefaults(db: Db, input: { name?: unknown; 
     error.status = 400;
     throw error;
   }
-  const requestedSlug = typeof input.slug === 'string' && input.slug.trim() ? input.slug.trim() : name;
-  const normalizedRequestedSlug = slugifyTenantName(requestedSlug);
-  const existingBySlug = await db.get(`SELECT * FROM tenants WHERE slug = ? LIMIT 1`, normalizedRequestedSlug) as TenantRecord | undefined;
-  if (existingBySlug) {
-    await db.withTransaction(async (db) => {
-      if (input.set_active === true || input.set_active === 'true' || input.set_active === 1 || input.set_active === '1') {
-        await setSetting(db, ACTIVE_TENANT_SETTING_KEY, String(existingBySlug.id));
-      }
-    });
-    return await db.get(`SELECT * FROM tenants WHERE id = ?`, existingBySlug.id) as TenantRecord;
+  if (input.start_blank !== undefined && typeof input.start_blank !== 'boolean') {
+    const error = new Error('start_blank must be a boolean') as Error & { status?: number };
+    error.status = 400;
+    throw error;
   }
-  const slug = await uniqueTenantSlug(db, requestedSlug);
+  const slug = slugifyTenantName(typeof input.slug === 'string' && input.slug.trim() ? input.slug : name);
 
-  const tenant = await db.withTransaction(async (db) => {
-    const result = await db.run(`INSERT INTO tenants (name, slug, is_default) VALUES (?, ?, 0)`, name, slug);
-    const tenantId = Number(result.lastInsertId);
-    await provisionTenantDefaultWorkspace(db, tenantId);
-    if (input.set_active === true || input.set_active === 'true' || input.set_active === 1 || input.set_active === '1') {
-      await setSetting(db, ACTIVE_TENANT_SETTING_KEY, String(tenantId));
+  return db.withTransaction(async (db) => {
+    const created = await db.get<TenantRecord>(`
+      INSERT INTO tenants (name, slug, is_default) VALUES (?, ?, 0)
+      ON CONFLICT (slug) DO NOTHING RETURNING *
+    `, name, slug);
+    const tenant = created ?? await db.get<TenantRecord>('SELECT * FROM tenants WHERE slug = ?', slug);
+    if (!tenant) throw new Error('Tenant no longer exists');
+    if (created && !input.start_blank) {
+      await provisionTenantDefaultWorkspace(db, tenant.id);
     }
-    return await db.get(`SELECT * FROM tenants WHERE id = ?`, tenantId) as TenantRecord;
+    if (input.set_active === true || input.set_active === 'true' || input.set_active === 1 || input.set_active === '1') {
+      await setSetting(db, ACTIVE_TENANT_SETTING_KEY, String(tenant.id));
+    }
+    return tenant;
   });
-
-  return tenant;
 }
 
 export async function deleteTenant(db: Db, tenantId: number, input: { confirmation?: unknown } = {}): Promise<DeleteTenantResult> {
@@ -947,7 +934,14 @@ export async function deleteTenant(db: Db, tenantId: number, input: { confirmati
   const counts: Record<string, number> = {};
 
   await db.withTransaction(async (db) => {
+    // Dispatch history belongs to the task when one survives in another tenant.
+    await db.run(`
+      UPDATE dispatch_log SET agent_id = NULL
+      WHERE agent_id IN (SELECT id FROM agents WHERE tenant_id = ?)
+        AND task_id IN (SELECT id FROM tasks WHERE tenant_id <> ?)
+    `, tenantId, tenantId);
     for (const [table, whereSql] of [
+      ['dispatch_log', `task_id IN (SELECT id FROM tasks WHERE tenant_id = ?) OR agent_id IN (SELECT id FROM agents WHERE tenant_id = ?)`],
       ['session_messages', `session_id IN (SELECT id FROM sessions WHERE tenant_id = ?)`],
       ['chat_messages', `agent_id IN (SELECT id FROM agents WHERE tenant_id = ?)`],
       ['canonical_chat_sessions', `agent_id IN (SELECT id FROM agents WHERE tenant_id = ?)`],

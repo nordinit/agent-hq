@@ -93,6 +93,35 @@ async function setActiveTenant(baseUrl: string, tenantId: number): Promise<void>
 describe('tenant workspace isolation', () => {
   afterEach(cleanup);
 
+  it('creates and selects a blank tenant that stays blank on a starter-mode retry', async () => {
+    await resetFullDb();
+    const { server, baseUrl } = await startServer();
+    try {
+      const url = `${baseUrl}/api/v1/tenants`;
+      const create = (startBlank: boolean) => json<{ tenant: { id: number }; active_tenant_id: number }>(url, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Blank Studio', start_blank: startBlank, set_active: true }),
+      });
+      const [created, concurrent] = await Promise.all([create(true), create(true)]);
+      const tenantId = created.tenant.id;
+      expect(created.active_tenant_id).toBe(tenantId);
+      expect(concurrent.tenant.id).toBe(tenantId);
+      expect((await create(false)).tenant.id).toBe(tenantId);
+
+      const db = getDb();
+      for (const table of ['projects', 'agents', 'workflows', 'workflow_types', 'tools', 'skills', 'mcp_servers', 'external_event_mappings']) {
+        expect(await db.all(`SELECT 1 FROM ${table} WHERE tenant_id = ?`, tenantId)).toEqual([]);
+      }
+      const project = await json<{ tenant_id: number; name: string }>(`${baseUrl}/api/v1/projects`, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'First project' }),
+      });
+      expect(project).toMatchObject({ tenant_id: tenantId, name: 'First project' });
+    } finally {
+      await stopServer(server);
+    }
+  });
+
   it('creates tenants with default starter data idempotently by slug', async () => {
     await resetFullDb();
     const { server, baseUrl } = await startServer();
@@ -637,6 +666,17 @@ describe('tenant workspace isolation', () => {
           VALUES (?, ?, ?, 'Acme cleanup task', '', 'todo', 'medium')
         `, acme.tenant.id, acmeProject.id, acmeWorkflow.id)).lastInsertId),
       };
+      const betaAgent = await db.get<{ id: number }>('SELECT id FROM agents WHERE tenant_id = ? LIMIT 1', beta.tenant.id);
+      const betaTask = await db.get<{ id: number }>(`
+        INSERT INTO tasks (tenant_id, project_id, workflow_id, title)
+        SELECT tenant_id, project_id, id, 'Beta task' FROM workflows WHERE tenant_id = ? LIMIT 1
+        RETURNING id
+      `, beta.tenant.id);
+      if (!betaAgent || !betaTask) throw new Error('Expected Beta dispatch fixtures');
+      await db.run(`INSERT INTO dispatch_log (task_id, agent_id) VALUES (?, ?), (?, NULL), (NULL, ?)`,
+        acmeTask.id, acmeAgent.id, acmeTask.id, acmeAgent.id);
+      await db.run(`INSERT INTO dispatch_log (task_id, agent_id) VALUES (?, ?), (?, ?)`,
+        betaTask.id, betaAgent.id, betaTask.id, acmeAgent.id);
       const acmeToolId = Number((await db.run(`
         INSERT INTO tools (tenant_id, name, slug, implementation_type, implementation_body)
         VALUES (?, 'Acme Tool', 'acme-delete-tool', 'bash', 'echo ok')
@@ -689,6 +729,11 @@ describe('tenant workspace isolation', () => {
       expect(body.tenants?.some((tenant) => tenant.id === acme.tenant.id)).toBe(false);
       expect(body.tenants?.some((tenant) => tenant.id === beta.tenant.id)).toBe(true);
       expect(body.deleted_counts?.tenants).toBe(1);
+      expect(body.deleted_counts?.dispatch_log).toBe(3);
+      expect(await db.all('SELECT agent_id FROM dispatch_log WHERE task_id = ? ORDER BY id', betaTask.id)).toEqual([
+        { agent_id: betaAgent.id },
+        { agent_id: null },
+      ]);
 
       for (const table of ['projects', 'workflows', 'tasks', 'agents', 'tools', 'mcp_servers', 'sessions', 'story_point_model_routing', 'external_event_mappings']) {
         expect((await db.get(`SELECT COUNT(*) AS n FROM ${table} WHERE tenant_id = ?`, acme.tenant.id) as { n: number }).n).toBe(0);
