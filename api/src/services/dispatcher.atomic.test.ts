@@ -164,6 +164,25 @@ beforeEach(async () => {
 });
 afterEach(async () => { await teardownTestDb(); });
 
+it('passes the routed agent’s saved Codex connection to auth preparation and dispatch', async () => {
+  await db.run(`INSERT INTO provider_connections (id, tenant_id, provider_slug, auth_mode, runtime_type, external_ref, status)
+    VALUES (3, 1, 'openai-codex', 'subscription', 'codex', 'codex:default', 'connected')`);
+  await db.run(`UPDATE agents SET runtime_type = 'codex', preferred_provider = 'openai-codex',
+    provider_connection_id = 3 WHERE id = 1`);
+  const runtime = mockRuntime(dispatch);
+  mockedResolveRuntime.mockReturnValue(runtime);
+
+  expect((await runDispatcher(db, 86)).dispatched).toBe(1);
+  await waitForInstanceDispatchPersistence(db, 1);
+  const selectedConnection = expect.objectContaining({
+    providerConnectionId: 3,
+    preferredProvider: 'openai-codex',
+    runtimeConfig: expect.objectContaining({ providerConnectionExternalRef: 'codex:default' }),
+  });
+  expect(runtime.prepareAuthProfiles).toHaveBeenCalledWith(selectedConnection);
+  expect(dispatch).toHaveBeenCalledWith(selectedConnection);
+});
+
 it('two concurrent dispatch passes create one claim, preparation and runtime launch', async () => {
   const results = await Promise.all([runDispatcher(db, 86), runDispatcher(db, 86)]);
   expect(results.reduce((n, r) => n + r.dispatched, 0)).toBe(1);
