@@ -11,6 +11,7 @@ import tasksRouter from './tasks';
 import agentsRouter from './agents';
 import artifactsRouter from './artifacts';
 import workflowsRouter from './workflows';
+import skillsRouter from './skills';
 import toolsRouter, { agentToolsRouter } from './tools';
 import mcpServersRouter, { agentMcpServersRouter } from './mcp-servers';
 import { getDb } from '../db/client';
@@ -43,6 +44,7 @@ async function startServer(): Promise<{ server: Server; baseUrl: string }> {
   app.use('/api/v1/mcp-servers', mcpServersRouter);
   app.use('/api/v1/agents/:id/mcp-servers', agentMcpServersRouter);
   app.use('/api/v1/workflows', workflowsRouter);
+  app.use('/api/v1/skills', skillsRouter);
   const server = await new Promise<Server>((resolve) => {
     const bound = app.listen(0, '127.0.0.1', () => resolve(bound));
   });
@@ -109,9 +111,18 @@ describe('tenant workspace isolation', () => {
       expect((await create(false)).tenant.id).toBe(tenantId);
 
       const db = getDb();
-      for (const table of ['projects', 'agents', 'workflows', 'workflow_types', 'tools', 'skills', 'mcp_servers', 'external_event_mappings']) {
+      for (const table of ['projects', 'agents', 'workflows', 'workflow_types', 'tools', 'external_event_mappings']) {
         expect(await db.all(`SELECT 1 FROM ${table} WHERE tenant_id = ?`, tenantId)).toEqual([]);
       }
+      expect(await json(`${baseUrl}/api/v1/mcp-servers`)).toEqual([
+        expect.objectContaining({ tenant_id: tenantId, slug: 'agent-hq', enabled: 1 }),
+      ]);
+      expect(await db.all('SELECT name, source FROM skills WHERE tenant_id = ?', tenantId)).toEqual([
+        { name: 'agent-hq-admin', source: 'system' },
+      ]);
+      const skill = await json<{ files: string[] }>(`${baseUrl}/api/v1/skills/agent-hq-admin`);
+      const packagedFiles = fs.readdirSync(path.resolve(__dirname, '../../../skills/agent-hq-admin/references')).filter(name => name.endsWith('.md'));
+      expect(skill.files.sort()).toEqual(['SKILL.md', ...packagedFiles.map(file => 'references/' + file)].sort());
       const project = await json<{ tenant_id: number; name: string }>(`${baseUrl}/api/v1/projects`, {
         method: 'POST',
         body: JSON.stringify({ name: 'First project' }),
@@ -687,8 +698,18 @@ describe('tenant workspace isolation', () => {
       `, acme.tenant.id)).lastInsertId);
       await db.run(`INSERT INTO agent_tool_assignments (agent_id, tool_id) VALUES (?, ?)`, acmeAgent.id, acmeToolId);
       await db.run(`INSERT INTO agent_mcp_assignments (agent_id, mcp_server_id) VALUES (?, ?)`, acmeAgent.id, acmeServerId);
-      await db.run(`INSERT INTO mcp_api_keys (agent_id, name, key_prefix, key_hash) VALUES (?, 'Acme Key', 'acme', 'hash-acme')`, acmeAgent.id);
+      const keyId = (await db.run(`INSERT INTO mcp_api_keys (agent_id, name, key_prefix, key_hash) VALUES (?, 'Acme Key', 'acme', 'hash-acme')`, acmeAgent.id)).lastInsertId;
       const instanceId = Number((await db.run(`INSERT INTO job_instances (agent_id, task_id, status) VALUES (?, ?, 'done')`, acmeAgent.id, acmeTask.id)).lastInsertId);
+      await db.run(`INSERT INTO execution_credential_scopes (key_id, agent_id, instance_id, durable_run_id, expires_at)
+        VALUES (?, ?, ?, 'acme-run', now())`, keyId, acmeAgent.id, instanceId);
+      await approveExecutableFixture(db, acme.tenant.id, acmeAgent.id, 'mcp_server', acmeServerId);
+      await db.run(`INSERT INTO executable_secret_values (id, tenant_id, digest, value)
+        VALUES ('acme-secret', ?, 'test', 'fixture'), ('beta-secret', ?, 'test', 'fixture')`, acme.tenant.id, beta.tenant.id);
+      await db.run(`INSERT INTO execution_audit (tenant_id, actor, action, decision) VALUES (?, 'operator', 'operator_authorization', 'allowed'), (?, 'operator', 'operator_authorization', 'allowed')`, acme.tenant.id, beta.tenant.id);
+      const auditBefore = await db.all('SELECT * FROM execution_audit ORDER BY id');
+      for (const table of ['executable_secret_values', 'executable_revisions', 'execution_audit']) {
+        await expect(db.run(`DELETE FROM ${table} WHERE tenant_id = ?`, acme.tenant.id)).rejects.toMatchObject({ code: '55000' });
+      }
       const sessionId = Number((await db.run(`
         INSERT INTO sessions (tenant_id, external_key, runtime, agent_id, task_id, instance_id, project_id)
         VALUES (?, 'acme-session', 'openclaw', ?, ?, ?, ?)
@@ -729,6 +750,18 @@ describe('tenant workspace isolation', () => {
       expect(body.tenants?.some((tenant) => tenant.id === acme.tenant.id)).toBe(false);
       expect(body.tenants?.some((tenant) => tenant.id === beta.tenant.id)).toBe(true);
       expect(body.deleted_counts?.tenants).toBe(1);
+      expect(body.deleted_counts?.execution_credential_scopes).toBe(1);
+      expect(body.deleted_counts?.execution_bindings).toBe(1);
+      expect(await db.all('SELECT * FROM execution_audit ORDER BY id')).toEqual(auditBefore);
+      for (const table of ['executable_secret_values', 'executable_revisions', 'execution_bindings']) {
+        expect(await db.all(`SELECT 1 FROM ${table} WHERE tenant_id = ?`, acme.tenant.id)).toEqual([]);
+      }
+      expect(await db.value('SELECT id FROM executable_secret_values WHERE tenant_id = ?', beta.tenant.id)).toBe('beta-secret');
+      await expect(db.run('DELETE FROM execution_audit WHERE tenant_id = ?', acme.tenant.id)).rejects.toMatchObject({ code: '55000' });
+      await expect(db.run(`INSERT INTO execution_audit (tenant_id, actor, action, decision)
+        VALUES (?, 'operator', 'operator_authorization', 'allowed')`, acme.tenant.id)).rejects.toMatchObject({ code: '23503' });
+      await expect(db.run(`INSERT INTO tenants (id, name, slug) VALUES (?, 'New Acme', 'new-acme')`, acme.tenant.id))
+        .rejects.toMatchObject({ code: '23505' });
       expect(body.deleted_counts?.dispatch_log).toBe(3);
       expect(await db.all('SELECT agent_id FROM dispatch_log WHERE task_id = ? ORDER BY id', betaTask.id)).toEqual([
         { agent_id: betaAgent.id },

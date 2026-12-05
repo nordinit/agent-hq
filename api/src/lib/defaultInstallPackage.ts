@@ -222,7 +222,7 @@ function packagedSkillsRoots(): string[] {
   ].filter((candidate): candidate is string => Boolean(candidate))));
 }
 
-function readPackagedSkill(seed: DefaultInstallSkillSeed): { content: string; description: string } {
+function readPackagedSkill(seed: DefaultInstallSkillSeed): { content: string; description: string; directory: string } {
   const sourcePath = packagedSkillsRoots()
     .map((root) => path.join(root, seed.relativePath))
     .find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
@@ -235,7 +235,24 @@ function readPackagedSkill(seed: DefaultInstallSkillSeed): { content: string; de
   if (!description) {
     throw new Error(`Default package skill is missing a frontmatter description: ${seed.relativePath}`);
   }
-  return { content, description };
+  return { content, description, directory: path.dirname(sourcePath) };
+}
+
+/** Seed the bundled admin instructions and reference guides together in the caller's transaction. */
+export async function ensureTenantAdminSkill(db: Db, tenantId: number): Promise<void> {
+  const name = 'agent-hq-admin';
+  const skill = readPackagedSkill({ name, relativePath: name + '/SKILL.md' });
+  const created = await db.get<{ id: number }>(`
+    INSERT INTO skills (tenant_id, name, description, content, source)
+    VALUES (?, ?, ?, ?, 'system') ON CONFLICT (tenant_id, name) DO NOTHING RETURNING id
+  `, tenantId, name, skill.description, skill.content);
+  if (!created) return;
+  const references = path.join(skill.directory, 'references');
+  for (const entry of fs.readdirSync(references, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+    await db.run('INSERT INTO skill_files (tenant_id, skill_id, path, content) VALUES (?, ?, ?, ?)',
+      tenantId, created.id, 'references/' + entry.name, fs.readFileSync(path.join(references, entry.name), 'utf8'));
+  }
 }
 
 async function ensureDefaultSkills(db: Db, tenantId: number, result: DefaultInstallPackageResult): Promise<void> {

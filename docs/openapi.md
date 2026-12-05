@@ -22,11 +22,11 @@ Agent HQ supports logical tenants through tenant-owned rows in the shared databa
 - `GET /api/v1/tenants/active` — resolve the active tenant.
 - `PUT /api/v1/tenants/active` — select an active tenant with `{ "tenant_id": 123 }`.
 - `POST /api/v1/tenants/:id/select` — select an active tenant by id.
-- `DELETE /api/v1/tenants/:id` — delete a non-default tenant. Payload: `{ "confirmation": "<exact tenant name>" }`. Deletion is a hard delete of tenant-owned records because the current tenant model has no archive column; Settings blocks the default tenant, and deleting the active tenant switches the active context to a remaining tenant.
+- `DELETE /api/v1/tenants/:id` — permanently delete a non-default tenant with `{ "confirmation": "<exact tenant name>" }`. Execution audit events retain their original tenant ID. The operation removes the tenant’s executable revisions, stored credentials, and bindings. Deleting the active tenant switches the active context to a remaining tenant.
 
 Tenant context for normal browser/API requests comes from the active tenant in `app_settings`, falling back to the default tenant. Use `PUT /api/v1/tenants/active` or `POST /api/v1/tenants/:id/select` to switch that context. Tenant selector query parameters and headers (`tenant_id`, legacy `company_id`, `X-Agent-HQ-Tenant-ID`, `X-Tenant-ID`) are not accepted for normal requests; they are reserved for trusted cross-tenant MCP/admin access. Tenant-owned data includes projects, workflows, tasks, agents, routing rules, model routing, tools, MCP servers, recurring task series, sessions, and external event mappings. Host-global provider/runtime configuration remains global unless a product decision explicitly scopes it later.
 
-By default, a new tenant gets a `Default Project` with Backlog, Development, Operations, and Lead Generation workflows, starter agents, and their routing. To start with an empty workspace, select **Start with a blank tenant** in **Settings → Tenants** or pass `"start_blank": true` to the API.
+By default, a new tenant gets a `Default Project` with Backlog, Development, Operations, and Lead Generation workflows, starter agents, and their routing. Select **Start with a blank tenant** in **Settings → Tenants** or pass `"start_blank": true` to start with only the **Agent HQ MCP Server** and the **agent-hq-admin** skill in Capabilities. Both are available to assign when you add agents.
 
 Legacy `/api/v1/companies` routes and request-body aliases such as `company_id` remain available for existing clients, but they are compatibility-only. New clients and public examples should use `/api/v1/tenants` and `tenant_id`.
 

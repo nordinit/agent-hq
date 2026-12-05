@@ -122,7 +122,7 @@ export default function SettingsCompaniesPage() {
             Start with a blank tenant
           </label>
           <p id="blank-tenant-description" className="ml-6 text-xs text-slate-400">
-            Skip the starter project, agents, workflows, and tools.
+            Includes the Agent HQ MCP Server and agent-hq-admin skill. You add the projects, agents, and workflows.
           </p>
         </div>
         <button
@@ -201,7 +201,7 @@ export default function SettingsCompaniesPage() {
                   <h2 className="text-base font-semibold text-white">Delete {deleteTarget.name}</h2>
                   <p className="mt-2 text-sm leading-6 text-slate-300">
                     This permanently removes the tenant and its tenant-owned projects, workflows, tasks, agents, routing config,
-                    MCP and API keys, recurring tasks, sessions, chat data, and related settings. Other tenants are left intact.
+                    MCP and API keys, recurring tasks, sessions, chat data, and related settings. Execution audit history is retained.
                   </p>
                   {deleteTarget.id === activeTenantId ? (
                     <p className="mt-2 text-sm text-amber-200">
