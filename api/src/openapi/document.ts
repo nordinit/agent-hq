@@ -1871,7 +1871,7 @@ export const openApiDocument: OpenApiDocument = {
           name: { type: 'string' },
           slug: { type: 'string' },
           set_active: { type: 'boolean' },
-          start_blank: { type: 'boolean', default: false, description: 'Skip starter provisioning for a new tenant. Reusing a slug preserves its existing workspace.' },
+          start_blank: { type: 'boolean', default: false, description: 'Create only the Agent HQ MCP Server and agent-hq-admin skill. Reusing a slug preserves its existing workspace.' },
         },
         additionalProperties: false,
       },
