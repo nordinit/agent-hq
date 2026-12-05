@@ -337,7 +337,7 @@ export const openApiDocument: OpenApiDocument = {
       },
       post: {
         tags: ['Tenants'],
-        summary: 'Create a tenant and seed its starter workspace.',
+        summary: 'Create a tenant with a starter or blank workspace.',
         description: 'Canonical tenant creation endpoint. `/api/v1/companies` remains available as a deprecated compatibility alias for existing clients.',
         operationId: 'createTenant',
         requestBody: requestBody(ref('TenantCreateRequest'), {
@@ -1871,6 +1871,7 @@ export const openApiDocument: OpenApiDocument = {
           name: { type: 'string' },
           slug: { type: 'string' },
           set_active: { type: 'boolean' },
+          start_blank: { type: 'boolean', default: false, description: 'Skip starter provisioning for a new tenant. Reusing a slug preserves its existing workspace.' },
         },
         additionalProperties: false,
       },

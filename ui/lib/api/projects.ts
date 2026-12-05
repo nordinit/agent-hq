@@ -4,7 +4,7 @@ import type { Project, ProjectAuditEntry, ProjectImportPreview, ProjectImportRes
 export const projectsClient = {
 // Tenants
 getTenants: () => apiFetch<TenantListResponse>('/api/v1/tenants'),
-createTenant: (data: { name: string; slug?: string; set_active?: boolean }) =>
+createTenant: (data: { name: string; slug?: string; set_active?: boolean; start_blank?: boolean }) =>
   apiFetch<TenantMutationResponse>('/api/v1/tenants', { method: 'POST', body: JSON.stringify(data) }),
 selectTenant: (tenantId: number) =>
   apiFetch<TenantMutationResponse>(`/api/v1/tenants/${tenantId}/select`, { method: 'POST' }),
