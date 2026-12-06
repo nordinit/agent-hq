@@ -299,6 +299,14 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
     },
   },
   {
+    key: 'projects.list_upload_assigned_files',
+    group: 'Context',
+    label: 'List and upload assigned project files',
+    description: 'List file metadata and add new files in the assigned project, including between task runs.',
+    endpoints: ['GET /api/v1/projects/:id/files', 'POST /api/v1/projects/:id/files'],
+    defaultEnabled: { scoped_runtime: false, trusted_admin: false },
+  },
+  {
     key: 'projects.manage_active_files',
     group: 'Context',
     label: 'Manage active project files',

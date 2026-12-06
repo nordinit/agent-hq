@@ -34,7 +34,8 @@ declare(['add_task_note'], any('tasks.write_active_lifecycle', 'tasks.write_proj
 declare(['post_task_outcome', 'record_deploy_evidence', 'record_live_verification', 'record_qa_evidence', 'record_review_evidence'],
 any('tasks.write_active_lifecycle', 'tasks.write_project_lifecycle'));
 declare(['start_task_run', 'check_in_task_run', 'report_task_blocker'], any('tasks.write_active_lifecycle'));
-declare(['list_project_files', 'get_project_file', 'download_project_file', 'upload_project_file', 'replace_project_file',
+declare(['list_project_files', 'upload_project_file'], any('projects.manage_active_files', 'projects.list_upload_assigned_files'));
+declare(['get_project_file', 'download_project_file', 'replace_project_file',
   'delete_project_file', 'list_project_file_versions', 'list_workflow_files', 'get_workflow_file', 'download_workflow_file',
   'upload_workflow_file', 'replace_workflow_file', 'delete_workflow_file', 'list_workflow_file_versions'], any('projects.manage_active_files'));
 declare(['analyze_agent_capabilities'], [['agents.manage_project_agents', 'mcp_capability_policies.read'], ['agents.manage_project_agents', 'mcp_capability_policies.write']]);

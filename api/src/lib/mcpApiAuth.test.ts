@@ -10,6 +10,7 @@ import {
   ensureConfiguredRuntimeMcpApiKey,
   getAgentMcpPermissionPolicy,
   issueMcpApiKeyForAgent,
+  replaceAgentMcpPermissionPolicy,
   resolveMcpApiIdentityForKey,
   resetAgentMcpPermissionPolicy,
 } from './mcpApiAuth';
@@ -2488,6 +2489,29 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
         task_id: 451,
       },
     });
+  });
+
+  it('allows an idle service identity to list and upload only in its assigned project', async () => {
+    const db = getDb();
+    await replaceAgentMcpPermissionPolicy(db, 11, ['projects.list_upload_assigned_files']);
+    const request = (method: string, path: string, body?: FormData) => fetch(baseUrl + '/api/v1' + path, {
+      method, headers: { 'x-api-key': noProjectKey }, body,
+    });
+    expect((await request('GET', '/projects/86/files')).status).toBe(403);
+    await db.run('UPDATE agents SET project_id = 86 WHERE id = 11');
+    expect((await request('GET', '/projects/86/files')).status).toBe(200);
+    const form = new FormData();
+    form.set('file', new Blob(['fixture']), 'fixture.txt');
+    const upload = await request('POST', '/projects/86/files', form);
+    expect(upload.status).toBe(201);
+    const { id } = await upload.json() as { id: number };
+    for (const [method, path] of [
+      ['GET', '/projects/87/files'], ['POST', '/projects/87/files'], ['GET', '/projects/99/files'],
+      ['GET', '/projects/86/workflows/42/files'], ['GET', `/projects/86/files/${id}/download`],
+      ['PUT', `/projects/86/files/${id}`], ['DELETE', `/projects/86/files/${id}`],
+    ]) {
+      expect((await request(method, path)).status).toBe(403);
+    }
   });
 
   it('enforces explicit capability denies even for otherwise scoped routes', async () => {

@@ -2083,6 +2083,11 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   const projectFileMatch = requestPath.match(/^\/projects\/(\d+)\/files(?:\/(\d+)(?:\/(?:download|versions))?)?$/);
   if (projectFileMatch && ['GET', 'POST', 'PUT', 'DELETE'].includes(method)) {
     const projectId = Number(projectFileMatch[1]);
+    if (!projectFileMatch[2] && (method === 'GET' || method === 'POST')
+      && projectId === canonicalAgentProjectId
+      && permissionState.enabledCapabilities.has('projects.list_upload_assigned_files')) {
+      return proceed();
+    }
     if (!await requireCapability(
       'projects.manage_active_files',
       `Project file access is disabled for ${identity.agentSlug}.`,
