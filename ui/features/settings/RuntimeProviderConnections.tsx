@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Copy, Loader2, RefreshCw, Shield, Trash2 } from 'lucide-react';
 import OpenClawGateway from './OpenClawGateway';
-import { ConnectCodexProfile } from '@/components/agents/ConnectCodexProfile';
+import { ConnectCodexProfile } from './ConnectCodexProfile';
 import { api, type DiscoveredProviderConnection, type ProviderConnectionRecord } from '@/lib/api';
 
 const RUNTIMES = [
@@ -221,7 +221,7 @@ export default function RuntimeProviderConnections({
       {managing && <div key={selectedRuntime} className="space-y-3">
         {settings && <h3 className="font-semibold text-white">{runtime.label}</h3>}
         {settings && selectedRuntime === 'openclaw' && <OpenClawGateway />}
-        {selectedRuntime === 'codex' && <ConnectCodexProfile connections={connections} suggestedName="Codex profile"
+        {settings && selectedRuntime === 'codex' && <ConnectCodexProfile connections={connections}
           onConnected={() => { void load(); void onChanged?.(); }} />}
         <div className="space-y-2 text-xs text-slate-300">
           <p><span className="font-semibold text-slate-100">1. Run this command in a terminal.</span></p>

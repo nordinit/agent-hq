@@ -43,3 +43,12 @@ test('changing runtime starts from a clean driver config and selects a target-ru
   assert.match(agentsSource, /provider_connection_id: nextConnection \? String\(nextConnection\.id\) : ''/);
   assert.doesNotMatch(agentsSource, /runtime_config: rt === 'claude-code'[\s\S]{0,200}normalizeClaudeRuntimeConfig\(f\.runtime_config\)/);
 });
+
+test('agents select saved profiles and Settings owns the new-profile form', () => {
+  for (const page of ['page.tsx', '[id]/page.tsx']) {
+    const source = readFileSync(join(here, '..', 'app', 'agents', page), 'utf8');
+    assert.match(source, /Runtime Credential/);
+    assert.doesNotMatch(source, /ConnectCodexProfile|Connect a new profile|createProviderConnection/);
+  }
+  assert.match(subscriptionSource, /settings && selectedRuntime === 'codex' && <ConnectCodexProfile/);
+});

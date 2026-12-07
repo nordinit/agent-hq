@@ -1,6 +1,5 @@
 'use client';
 import { RuntimeRecoveryBanner } from '@/components/RuntimeRecoveryBanner';
-import { ConnectCodexProfile } from '@/components/agents/ConnectCodexProfile';
 import { AgentMcpAccessCard } from '@/components/agents/AgentMcpAccessCard';
 import { formatDateTime, formatTime } from '@/lib/date';
 
@@ -269,7 +268,6 @@ export default function AgentDetailPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [localMlxOnline, setLocalMlxOnline] = useState<boolean | null>(null);
   const [providers, setProviders] = useState<ProviderRecord[]>([]);
-  const [editingProfile, setEditingProfile] = useState(false);
   const [loadingConnections, setLoadingConnections] = useState(true);
   const [connectionsError, setConnectionsError] = useState('');
   const [providerConnections, setProviderConnections] = useState<ProviderConnectionRecord[]>([]);
@@ -740,7 +738,6 @@ export default function AgentDetailPage() {
     ];
     const providerOptions = allProviderOptions.filter(opt => isProviderSupportedByRuntime(opt.value, editForm.runtime_type));
     const matchingConnections = eligibleConnections.filter(connection => connection.provider_slug === editForm.preferred_provider);
-    const codexConfig = editForm.runtime_config as CodexRuntimeConfig;
     const modelOptions = getAgentModelOptionsForProvider(editForm.preferred_provider);
     const modelSuggestions = isDynamicModelProvider(editForm.preferred_provider)
       ? dynamicModels.map(model => ({ value: model.id, label: model.label }))
@@ -751,7 +748,7 @@ export default function AgentDetailPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           {identityHeader}
           <div className="flex items-center gap-2">
-            <Button variant="primary" onClick={handleSave} disabled={editingProfile || loadingConnections} loading={saving}>
+            <Button variant="primary" onClick={handleSave} disabled={loadingConnections} loading={saving}>
               <Save className="w-4 h-4" /> Save Changes
             </Button>
             <Button variant="ghost" onClick={cancelEdit}>
@@ -881,17 +878,6 @@ export default function AgentDetailPage() {
               {connectionsError && <div role="alert" className="md:col-span-2 text-sm text-red-400">
                 {connectionsError} <button className="underline" onClick={loadConnections}>Retry</button>
               </div>}
-              {editForm.runtime_type === 'codex' && !editForm.raw_json_expanded && (
-                <div className="space-y-3 md:col-span-2">
-                  <ConnectCodexProfile codexBin={codexConfig.codexBin} connections={providerConnections} onEditingChange={setEditingProfile} suggestedName={`${editForm.name} — Codex`} onConnected={connection => {
-                    setProviderConnections(current => [...current.filter(item => item.id !== connection.id), connection]);
-                    setEditForm(current => current && ({
-                      ...current, preferred_provider: 'openai-codex', provider_connection_id: String(connection.id),
-                      runtime_config: { ...current.runtime_config, codexHome: undefined, providerConnectionExternalRef: connection.external_ref },
-                    }));
-                  }} />
-                </div>
-              )}
               <label className="block md:col-span-2">
                 <span className="text-slate-400 text-xs mb-1 block">Model</span>
                 <input
@@ -920,8 +906,7 @@ export default function AgentDetailPage() {
 
             </div>
 
-            {editForm.runtime_type !== 'codex' &&
-              <Link className="mt-3 inline-block text-xs text-amber-400 underline" href={`/settings/providers?runtime=${editForm.runtime_type}`}>Manage provider connections</Link>}
+            <Link className="mt-3 inline-block text-xs text-amber-400 underline" href={`/settings/providers?runtime=${editForm.runtime_type}`}>Manage connections in Settings</Link>
           </Card>
 
         </div>

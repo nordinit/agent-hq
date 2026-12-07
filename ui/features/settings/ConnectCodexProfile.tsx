@@ -4,16 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type ProviderConnectionRecord } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 
-export function ConnectCodexProfile({ suggestedName, onConnected, onEditingChange, connections, codexBin }: {
-  suggestedName: string;
+export function ConnectCodexProfile({ onConnected, connections }: {
   connections: ProviderConnectionRecord[];
-  codexBin?: string;
-  onEditingChange?: (editing: boolean) => void;
-  onConnected: (connection: ProviderConnectionRecord) => void;
+  onConnected: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [directory, setDirectory] = useState('');
-  const [name, setName] = useState(suggestedName);
+  const [name, setName] = useState('Codex profile');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -22,10 +19,6 @@ export function ConnectCodexProfile({ suggestedName, onConnected, onEditingChang
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  useEffect(() => {
-    onEditingChange?.(open);
-    return () => onEditingChange?.(false);
-  }, [open, onEditingChange]);
 
   async function connect() {
     const codexHome = directory.trim();
@@ -36,7 +29,7 @@ export function ConnectCodexProfile({ suggestedName, onConnected, onEditingChang
     setBusy(true);
     setError('');
     try {
-      const runtime_config = { codexHome, codexBin };
+      const runtime_config = { codexHome };
       const found = await api.discoverProviderConnections({
         provider: 'openai-codex', runtime: 'codex', auth_mode: 'subscription', runtime_config,
       });
@@ -45,12 +38,12 @@ export function ConnectCodexProfile({ suggestedName, onConnected, onEditingChang
       if (!mounted.current) return;
       const existing = connections.find(item => item.runtime_type === 'codex' && item.provider_slug === 'openai-codex'
         && item.external_ref === profile.externalRef && item.status === 'connected');
-      const connection = await api.createProviderConnection({
+      await api.createProviderConnection({
         provider_slug: 'openai-codex', runtime_type: 'codex', auth_mode: 'subscription',
         external_ref: profile.externalRef, display_name: existing?.display_name || name.trim() || profile.displayName, runtime_config,
       });
       if (!mounted.current) return;
-      onConnected(connection);
+      onConnected();
       setOpen(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
