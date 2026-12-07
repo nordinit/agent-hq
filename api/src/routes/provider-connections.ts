@@ -8,6 +8,7 @@ import {
   listRuntimeProviderCapabilities,
 } from '../domains/providers/runtimeAdapters';
 
+import { rememberCodexDirectory, withCodexDirectory } from '../domains/providers/codexProfileDirectory';
 import { checkRuntimeConfigHostPaths } from '../lib/hostPathPolicy';
 import { requireNumericId } from '../lib/routeParams';
 import { OperatorApproval } from '../domains/execution/operatorApproval';
@@ -175,6 +176,10 @@ router.post('/', async (req: Request, res: Response) => {
       SELECT id FROM provider_connections
       WHERE tenant_id = ? AND runtime_type = ? AND provider_slug = ? AND auth_mode = ? AND external_ref = ?
     `, tenantId, runtime, provider, authMode, externalRef) as { id: number } | undefined;
+    if (runtime === 'codex') {
+      const home = runtimeConfig?.codexHome ?? runtimeConfig?.codexHomeRoot ?? process.env.CODEX_HOME;
+      if (typeof home === 'string' && home.trim()) rememberCodexDirectory(tenantId, externalRef, home.trim());
+    }
     let id: number;
     // Agents' runtime profiles record a version of the connection row they launch with.
     const approval = await OperatorApproval.begin(req, db, tenantId, { providerConnections: existing ? [existing.id] : [] });
@@ -245,6 +250,7 @@ router.post('/:id/validate', async (req: Request, res: Response) => {
       }
     }
     runtimeConfig = runtimeConfig ?? metadata;
+    if (row.runtime_type === 'codex') runtimeConfig = withCodexDirectory(tenantId, row.external_ref, runtimeConfig);
     const discovered = await adapter.discover({ agentSlug, runtimeConfig });
     const match = discovered.find(connection => connection.externalRef === row.external_ref);
     const status = match ? 'connected' : 'failed';

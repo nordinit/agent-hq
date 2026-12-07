@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { getDb } from '../db/client';
 import { parseRuntimeConfigObject } from '../domains/agents/runtimeConfig';
+import { withCodexDirectory } from '../domains/providers/codexProfileDirectory';
 import { diagnoseRuntimeDriver } from '../domains/runtimes/driverDiagnostics';
 import { resolveTenantIdFromRequest } from '../lib/tenantContext';
 import { checkRuntimeConfigHostPaths, checkWorkspacePath } from '../lib/hostPathPolicy';
@@ -63,10 +64,12 @@ router.post('/diagnose', async (req: Request, res: Response) => {
         workspace_path: string | null;
         slug: string | null;
         provider_connection_id: number | null;
+        external_ref: string | null;
       }>(`
-        SELECT id, runtime_type, runtime_config, workspace_path, slug, provider_connection_id
-        FROM agents
-        WHERE id = ? AND tenant_id = ?
+        SELECT a.id, a.runtime_type, a.runtime_config, a.workspace_path, a.slug, a.provider_connection_id, c.external_ref
+        FROM agents a LEFT JOIN provider_connections c
+          ON c.id = a.provider_connection_id AND c.tenant_id = a.tenant_id AND c.runtime_type = a.runtime_type
+        WHERE a.id = ? AND a.tenant_id = ?
       `, agentId, tenantId);
       if (!agent) return res.status(404).json({ error: 'Agent not found.' });
 
@@ -86,6 +89,9 @@ router.post('/diagnose', async (req: Request, res: Response) => {
         : workspacePath;
       agentSlug = agent.slug;
       providerConnectionId = agent.provider_connection_id;
+      if (runtimeType === 'codex' && agent.external_ref) {
+        runtimeConfig = { ...withCodexDirectory(tenantId, agent.external_ref, runtimeConfig ?? {}), providerConnectionExternalRef: agent.external_ref };
+      }
     }
 
     if (!runtimeType) {

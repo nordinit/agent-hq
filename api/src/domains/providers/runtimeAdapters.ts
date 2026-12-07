@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
 import { type Db } from "../../db/adapter/types";
+import { withCodexDirectory } from './codexProfileDirectory';
 import { codexAuthReady as hasCodexLogin, codexProviderHomeReference } from '../../runtimes/codex/auth';
 import { claudeProviderHomeReference } from '../../runtimes/claudeCode/auth';
 import { buildRuntimeChildEnv } from '../../runtimes/environment';
@@ -453,5 +454,8 @@ export async function resolveRuntimeProviderDispatchSelection(input: {
   }
   const adapter = getRuntimeProviderAdapter(connection.runtime_type, connection.provider_slug, connection.auth_mode);
   if (!adapter) throw new Error(`No runtime provider adapter supports ${connection.runtime_type}/${connection.provider_slug}/${connection.auth_mode}.`);
-  return adapter.buildDispatchConfig({ model: input.model ?? null, externalRef: connection.external_ref, runtimeConfig });
+  const profileConfig = connection.runtime_type === 'codex'
+    ? withCodexDirectory(input.tenantId, connection.external_ref, runtimeConfig)
+    : runtimeConfig;
+  return adapter.buildDispatchConfig({ model: input.model ?? null, externalRef: connection.external_ref, runtimeConfig: profileConfig });
 }

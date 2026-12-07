@@ -6,6 +6,9 @@ import path from 'path';
 import { getDb } from '../db/client';
 import { setupTestDb, teardownTestDb } from '../db/testDb';
 import router from './provider-connections';
+import { resolveRuntimeProviderDispatchSelection } from '../domains/providers/runtimeAdapters';
+import { withCodexDirectory } from '../domains/providers/codexProfileDirectory';
+import { codexProviderHomeReference } from '../runtimes/codex/auth';
 
 const originalRuntimeRoots = process.env.AGENT_HQ_ALLOWED_RUNTIME_HOME_ROOTS;
 const originalOpenClawStateDir = process.env.OPENCLAW_STATE_DIR;
@@ -90,6 +93,61 @@ describe('runtime-owned provider connections', () => {
       expect(connection.metadata).not.toContain('do-not-store');
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('reuses a Codex directory registered in Settings for validation and independent agent dispatches', async () => {
+    const oldDataRoot = process.env.AGENT_HQ_DATA_DIR;
+    const oldBinaries = process.env.AGENT_HQ_ALLOWED_CODEX_BINARIES;
+    const previousPath = process.env.PATH;
+    const { server, baseUrl } = await startServer();
+    try {
+      process.env.AGENT_HQ_DATA_DIR = path.join(tempDir, 'state');
+      const codexBin = path.join(tempDir, 'codex');
+      fs.writeFileSync(codexBin, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+      process.env.AGENT_HQ_ALLOWED_CODEX_BINARIES = codexBin;
+      process.env.PATH = tempDir + path.delimiter + previousPath;
+      const codexHome = path.join(tempDir, 'profiles', 'operations');
+      fs.mkdirSync(codexHome, { recursive: true });
+      fs.writeFileSync(path.join(codexHome, 'auth.json'), '{"tokens":{"access_token":"fixture"}}');
+      const post = (route: string, body: unknown) => fetch(baseUrl + '/api/v1/provider-connections' + route, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const ref = codexProviderHomeReference(codexHome);
+      const create = await post('', { provider_slug: 'openai-codex', runtime_type: 'codex', auth_mode: 'subscription',
+        external_ref: ref, display_name: 'Operations', runtime_config: { codexHome },
+      });
+      expect(create.status).toBe(201);
+      const saved = await create.json() as { id: number };
+      expect(JSON.stringify(saved)).not.toContain(codexHome);
+      expect((await post('/' + saved.id + '/validate', {})).status).toBe(200);
+      const selection = await resolveRuntimeProviderDispatchSelection({
+        db: getDb(), tenantId: 1, runtimeType: 'codex', providerConnectionId: saved.id,
+        runtimeConfig: { reasoningEffort: 'high' },
+      });
+      expect(selection.runtimeConfig).toMatchObject({ codexHome, providerConnectionExternalRef: ref, reasoningEffort: 'high' });
+      expect(withCodexDirectory(2, ref, {})).not.toHaveProperty('codexHome');
+    } finally {
+      if (oldDataRoot === undefined) delete process.env.AGENT_HQ_DATA_DIR;
+      else process.env.AGENT_HQ_DATA_DIR = oldDataRoot;
+      if (oldBinaries === undefined) delete process.env.AGENT_HQ_ALLOWED_CODEX_BINARIES;
+      else process.env.AGENT_HQ_ALLOWED_CODEX_BINARIES = oldBinaries;
+      process.env.PATH = previousPath;
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('recovers a previously connected named Codex directory by its exact reference', () => {
+    const home = jest.spyOn(os, 'homedir').mockReturnValue(tempDir);
+    try {
+      const first = path.join(tempDir, '.codex-first');
+      const second = path.join(tempDir, '.codex-second');
+      fs.mkdirSync(first);
+      fs.mkdirSync(second);
+      expect(withCodexDirectory(1, codexProviderHomeReference(second), {})).toEqual({ codexHome: second });
+      expect(withCodexDirectory(1, codexProviderHomeReference(path.join(tempDir, '.codex-missing')), {})).toEqual({});
+    } finally {
+      home.mockRestore();
     }
   });
 

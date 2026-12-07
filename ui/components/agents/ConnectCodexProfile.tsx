@@ -9,7 +9,7 @@ export function ConnectCodexProfile({ suggestedName, onConnected, onEditingChang
   connections: ProviderConnectionRecord[];
   codexBin?: string;
   onEditingChange?: (editing: boolean) => void;
-  onConnected: (connection: ProviderConnectionRecord, codexHome: string) => void;
+  onConnected: (connection: ProviderConnectionRecord) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [directory, setDirectory] = useState('');
@@ -45,12 +45,12 @@ export function ConnectCodexProfile({ suggestedName, onConnected, onEditingChang
       if (!mounted.current) return;
       const existing = connections.find(item => item.runtime_type === 'codex' && item.provider_slug === 'openai-codex'
         && item.external_ref === profile.externalRef && item.status === 'connected');
-      const connection = existing ?? await api.createProviderConnection({
+      const connection = await api.createProviderConnection({
         provider_slug: 'openai-codex', runtime_type: 'codex', auth_mode: 'subscription',
-        external_ref: profile.externalRef, display_name: name.trim() || profile.displayName, runtime_config,
+        external_ref: profile.externalRef, display_name: existing?.display_name || name.trim() || profile.displayName, runtime_config,
       });
       if (!mounted.current) return;
-      onConnected(connection, codexHome);
+      onConnected(connection);
       setOpen(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -59,7 +59,7 @@ export function ConnectCodexProfile({ suggestedName, onConnected, onEditingChang
     }
   }
 
-  if (!open) return <Button size="sm" onClick={() => setOpen(true)}>Connect profile</Button>;
+  if (!open) return <Button size="sm" onClick={() => setOpen(true)}>Connect a new profile</Button>;
 
   const inputClass = 'block mt-1 w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white';
   return (

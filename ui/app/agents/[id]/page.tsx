@@ -493,25 +493,6 @@ export default function AgentDetailPage() {
       }
 
       const payload = buildSavePayload(editForm);
-      if (editForm.runtime_type === 'codex' && editForm.provider_connection_id) {
-        const connection = providerConnections.find(item => item.id === Number(editForm.provider_connection_id));
-        const config = payload.runtime_config as CodexRuntimeConfig;
-        const original = agent?.runtime_config as CodexRuntimeConfig | null;
-        if (!connection) throw new Error('Reload the runtime credentials before saving.');
-        const home = config.codexHome?.trim() || config.codexHomeRoot?.trim();
-        const homeChanged = home !== (original?.codexHome?.trim() || original?.codexHomeRoot?.trim());
-        if (homeChanged || connection.id !== agent?.provider_connection_id) {
-          if (connection.external_ref !== 'codex:default' || home) {
-            const found = await api.discoverProviderConnections({
-              runtime: 'codex', provider: 'openai-codex', auth_mode: 'subscription', runtime_config: { ...config },
-            });
-            if (!found.connections.some(item => item.externalRef === connection.external_ref)) {
-              throw new Error('The Codex directory must match the selected signed-in profile.');
-            }
-          }
-          config.providerConnectionExternalRef = connection.external_ref;
-        }
-      }
       const updated = await api.updateAgent(id, payload as Partial<Agent>);
       setAgent(updated);
       setEditMode(false);
@@ -759,7 +740,6 @@ export default function AgentDetailPage() {
     ];
     const providerOptions = allProviderOptions.filter(opt => isProviderSupportedByRuntime(opt.value, editForm.runtime_type));
     const matchingConnections = eligibleConnections.filter(connection => connection.provider_slug === editForm.preferred_provider);
-    const selectedCredential = matchingConnections.find(item => item.id === Number(editForm.provider_connection_id));
     const codexConfig = editForm.runtime_config as CodexRuntimeConfig;
     const modelOptions = getAgentModelOptionsForProvider(editForm.preferred_provider);
     const modelSuggestions = isDynamicModelProvider(editForm.preferred_provider)
@@ -883,7 +863,7 @@ export default function AgentDetailPage() {
                         setF({ provider_connection_id: value, runtime_config: {
                           ...config, codexHome: restore ? original?.codexHome : undefined,
                           codexHomeRoot: restore ? original?.codexHomeRoot : undefined,
-                          providerConnectionExternalRef: undefined,
+                          providerConnectionExternalRef: matchingConnections.find(item => item.id === Number(value))?.external_ref,
                         } });
                       }}
                     >
@@ -892,6 +872,7 @@ export default function AgentDetailPage() {
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
                   </div>
+                  <p className="mt-1 text-xs text-slate-500">Choose a profile already connected in Settings.</p>
                 </label>
               ) : <div>
                 <span className="text-slate-400 text-xs block mb-1">Runtime Credential</span>
@@ -902,19 +883,11 @@ export default function AgentDetailPage() {
               </div>}
               {editForm.runtime_type === 'codex' && !editForm.raw_json_expanded && (
                 <div className="space-y-3 md:col-span-2">
-                  {selectedCredential && selectedCredential.external_ref !== 'codex:default' && (
-                    <label className="block text-sm text-slate-300">Codex profile directory
-                      <input className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 font-mono text-sm text-white"
-                        value={codexConfig.codexHome ?? codexConfig.codexHomeRoot ?? ''}
-                        onChange={e => setF({ runtime_config: { ...codexConfig, codexHome: e.target.value } })}
-                        placeholder="Absolute path on the Agent HQ host" />
-                    </label>
-                  )}
-                  <ConnectCodexProfile codexBin={codexConfig.codexBin} connections={providerConnections} onEditingChange={setEditingProfile} suggestedName={`${editForm.name} — Codex`} onConnected={(connection, codexHome) => {
+                  <ConnectCodexProfile codexBin={codexConfig.codexBin} connections={providerConnections} onEditingChange={setEditingProfile} suggestedName={`${editForm.name} — Codex`} onConnected={connection => {
                     setProviderConnections(current => [...current.filter(item => item.id !== connection.id), connection]);
                     setEditForm(current => current && ({
                       ...current, preferred_provider: 'openai-codex', provider_connection_id: String(connection.id),
-                      runtime_config: { ...current.runtime_config, codexHome, providerConnectionExternalRef: connection.external_ref },
+                      runtime_config: { ...current.runtime_config, codexHome: undefined, providerConnectionExternalRef: connection.external_ref },
                     }));
                   }} />
                 </div>
