@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Copy, Loader2, RefreshCw, Shield, Trash2 } from 'lucide-react';
+import OpenClawGateway from './OpenClawGateway';
+import { ConnectCodexProfile } from '@/components/agents/ConnectCodexProfile';
 import { api, type DiscoveredProviderConnection, type ProviderConnectionRecord } from '@/lib/api';
 
 const RUNTIMES = [
@@ -14,11 +16,15 @@ const RUNTIMES = [
 type RuntimeKey = (typeof RUNTIMES)[number]['key'];
 
 interface RuntimeProviderConnectionsProps {
+  settings?: boolean;
+  initialRuntime?: string;
   onChanged?: () => void | Promise<void>;
   onConnectionStateChange?: (connected: boolean) => void;
 }
 
 export default function RuntimeProviderConnections({
+  settings = false,
+  initialRuntime,
   onChanged,
   onConnectionStateChange,
 }: RuntimeProviderConnectionsProps) {
@@ -26,7 +32,8 @@ export default function RuntimeProviderConnections({
   const [discovered, setDiscovered] = useState<Record<string, DiscoveredProviderConnection[]>>({});
   const [commands, setCommands] = useState<Record<string, string>>({});
   const [messages, setMessages] = useState<Record<string, string>>({});
-  const [selectedRuntime, setSelectedRuntime] = useState<RuntimeKey>('openclaw');
+  const [selectedRuntime, setSelectedRuntime] = useState<RuntimeKey>(() => RUNTIMES.find(item => item.key === initialRuntime)?.key ?? 'openclaw');
+  const [managing, setManaging] = useState(!settings || RUNTIMES.some(item => item.key === initialRuntime));
   const [selectedProfile, setSelectedProfile] = useState('');
   const [refreshed, setRefreshed] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -74,7 +81,7 @@ export default function RuntimeProviderConnections({
   }, []);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { void loadInstructions(selectedRuntime); }, [loadInstructions, selectedRuntime]);
+  useEffect(() => { if (managing) void loadInstructions(selectedRuntime); }, [loadInstructions, selectedRuntime, managing]);
 
   const runtimeConnections = useMemo(
     () => connections.filter(item => item.runtime_type === selectedRuntime),
@@ -156,120 +163,151 @@ export default function RuntimeProviderConnections({
     }
   }
 
+  function selectRuntime(key: RuntimeKey) {
+    setSelectedRuntime(key);
+    setSelectedProfile('');
+    setError(null);
+    setManaging(true);
+  }
+
   return (
     <section className="rounded-xl border border-slate-700 bg-slate-800/40 p-4 space-y-3" aria-label="Runtime subscription authentication">
-      <div className="flex items-start gap-2">
-        <Shield className="w-4 h-4 text-amber-400 mt-0.5" />
-        <div>
-          <h3 className="text-sm font-semibold text-slate-100">Runtime Subscription Authentication</h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Use a runtime-owned subscription login instead of copying credentials into Agent HQ. Only the selected profile reference is stored.
-          </p>
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor="runtime-subscription-runtime" className="block text-xs text-slate-300 mb-1.5">Runtime</label>
-        <select
-          id="runtime-subscription-runtime"
-          value={selectedRuntime}
-          onChange={event => {
-            setSelectedRuntime(event.target.value as RuntimeKey);
-            setSelectedProfile('');
-            setError(null);
-          }}
-          disabled={busy !== null}
-          className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
-        >
-          {RUNTIMES.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
-        </select>
-        <p className="text-xs text-slate-500 mt-1">{runtime.note}</p>
-      </div>
-
-      <div className="space-y-2 text-xs text-slate-300">
-        <p><span className="font-semibold text-slate-100">1. Run this command in a terminal.</span></p>
-        <div className="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-md p-2">
-          {instructionsLoading && !command ? (
-            <span className="flex-1 text-slate-500">Loading authentication command...</span>
-          ) : (
-            <code className="text-xs text-slate-300 flex-1 overflow-x-auto">{command}</code>
-          )}
-          <button
-            type="button"
-            title="Copy authentication command"
-            aria-label="Copy authentication command"
-            onClick={() => command && void navigator.clipboard.writeText(command)}
-            disabled={!command}
-            className="p-1.5 text-slate-400 hover:text-white disabled:opacity-40"
-          >
-            <Copy className="w-3.5 h-3.5" />
-          </button>
-        </div>
-        {messages[selectedRuntime] && <p className="text-slate-500">{messages[selectedRuntime]}</p>}
-        <p><span className="font-semibold text-slate-100">2. Complete the provider sign-in prompts in that terminal.</span> Enter the authorization code there if prompted.</p>
-        <p><span className="font-semibold text-slate-100">3. Return here and refresh profiles.</span> Select the authenticated profile, then connect it.</p>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => void refreshProfiles()}
-        disabled={busy !== null || instructionsLoading}
-        className="inline-flex items-center gap-2 px-3 py-2 rounded-md border border-slate-600 text-slate-200 hover:border-slate-500 text-xs font-medium disabled:opacity-50"
-      >
-        {busy === `refresh:${selectedRuntime}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-        Refresh profiles
-      </button>
-
-      {runtimeConnections.map(connection => (
-        <div key={connection.id} className="flex items-center gap-2 text-xs border-l-2 border-emerald-500 bg-emerald-500/5 px-3 py-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <div className="flex-1 min-w-0">
-            <p className="text-slate-200 truncate">{connection.display_name}</p>
-            <p className="text-slate-500">Connected through {runtime.label}</p>
+      {settings ? (
+        <>
+          <h2 className="text-lg font-semibold text-white">Runtimes</h2>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {RUNTIMES.map(item => {
+              const connected = connections.some(link => link.runtime_type === item.key && link.status === 'connected');
+              const active = managing && selectedRuntime === item.key;
+              return <button key={item.key} type="button" disabled={busy !== null} aria-expanded={active}
+                aria-label={`Manage ${item.label}`}
+                className={`rounded-lg border p-3 text-left ${active ? 'border-amber-500 bg-amber-500/10' : 'border-slate-700 bg-slate-900 hover:border-slate-500'}`}
+                onClick={() => active ? setManaging(false) : selectRuntime(item.key)}>
+                <span className="block font-medium text-white">{item.label}</span>
+                <span className="mt-1 flex justify-between gap-2 text-xs text-slate-400">
+                  <span>{connected ? 'Profile connected' : 'No profile connected'}</span>
+                  <span className="text-amber-400">Manage</span>
+                </span>
+              </button>;
+            })}
           </div>
-          <button
-            type="button"
-            title="Disconnect subscription profile"
-            aria-label={`Disconnect ${connection.display_name}`}
-            onClick={() => void remove(connection.id)}
-            disabled={busy !== null}
-            className="p-1.5 text-red-300 hover:text-red-200 disabled:opacity-50"
-          >
-            {busy === `delete:${connection.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-      ))}
-
-      {availableProfiles.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-2 items-end">
+        </>
+      ) : <>
+        <div className="flex items-start gap-2">
+          <Shield className="w-4 h-4 text-amber-400 mt-0.5" />
           <div>
-            <label htmlFor="runtime-subscription-profile" className="block text-xs text-slate-300 mb-1.5">Authenticated profile</label>
-            <select
-              id="runtime-subscription-profile"
-              value={selectedProfile}
-              onChange={event => setSelectedProfile(event.target.value)}
-              disabled={busy !== null}
-              className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
-            >
-              {availableProfiles.map(option => <option key={option.externalRef} value={option.externalRef}>{option.displayName}</option>)}
-            </select>
+            <h3 className="text-sm font-semibold text-slate-100">Runtime Subscription Authentication</h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Use a runtime-owned subscription login instead of copying credentials into Agent HQ. Only the selected profile reference is stored.
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={() => selectedConnection && void connect(selectedConnection)}
-            disabled={!selectedConnection || busy !== null}
-            className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-900 text-sm font-medium disabled:opacity-50"
-          >
-            {busy?.startsWith('connect:') ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
-            Connect profile
-          </button>
         </div>
-      )}
 
-      {refreshed[selectedRuntime] && availableProfiles.length === 0 && runtimeConnections.length === 0 && (
-        <p className="text-xs text-slate-500">No authenticated profiles found. Finish the terminal sign-in, then select Refresh profiles again.</p>
-      )}
+        <div>
+          <label htmlFor="runtime-subscription-runtime" className="block text-xs text-slate-300 mb-1.5">Runtime</label>
+          <select
+            id="runtime-subscription-runtime"
+            value={selectedRuntime}
+            onChange={event => selectRuntime(event.target.value as RuntimeKey)}
+            disabled={busy !== null}
+            className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
+          >
+            {RUNTIMES.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
+          </select>
+          <p className="text-xs text-slate-500 mt-1">{runtime.note}</p>
+        </div>
 
+      </>}
+      {managing && <div key={selectedRuntime} className="space-y-3">
+        {settings && <h3 className="font-semibold text-white">{runtime.label}</h3>}
+        {settings && selectedRuntime === 'openclaw' && <OpenClawGateway />}
+        {selectedRuntime === 'codex' && <ConnectCodexProfile connections={connections} suggestedName="Codex profile"
+          onConnected={() => { void load(); void onChanged?.(); }} />}
+        <div className="space-y-2 text-xs text-slate-300">
+          <p><span className="font-semibold text-slate-100">1. Run this command in a terminal.</span></p>
+          <div className="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-md p-2">
+            {instructionsLoading && !command ? (
+              <span className="flex-1 text-slate-500">Loading authentication command...</span>
+            ) : (
+              <code className="text-xs text-slate-300 flex-1 overflow-x-auto">{command}</code>
+            )}
+            <button
+              type="button"
+              title="Copy authentication command"
+              aria-label="Copy authentication command"
+              onClick={() => command && void navigator.clipboard.writeText(command)}
+              disabled={!command}
+              className="p-1.5 text-slate-400 hover:text-white disabled:opacity-40"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {messages[selectedRuntime] && <p className="text-slate-500">{messages[selectedRuntime]}</p>}
+          <p><span className="font-semibold text-slate-100">2. Complete the provider sign-in prompts in that terminal.</span> Enter the authorization code there if prompted.</p>
+          <p><span className="font-semibold text-slate-100">3. Return here and refresh profiles.</span> Select the authenticated profile, then connect it.</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void refreshProfiles()}
+          disabled={busy !== null || instructionsLoading}
+          className="inline-flex items-center gap-2 px-3 py-2 rounded-md border border-slate-600 text-slate-200 hover:border-slate-500 text-xs font-medium disabled:opacity-50"
+        >
+          {busy === `refresh:${selectedRuntime}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          Refresh profiles
+        </button>
+
+        {runtimeConnections.map(connection => (
+          <div key={connection.id} className="flex items-center gap-2 text-xs border-l-2 border-emerald-500 bg-emerald-500/5 px-3 py-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <div className="flex-1 min-w-0">
+              <p className="text-slate-200 truncate">{connection.display_name}</p>
+              <p className="text-slate-500">Connected through {runtime.label}</p>
+            </div>
+            <button
+              type="button"
+              title="Disconnect subscription profile"
+              aria-label={`Disconnect ${connection.display_name}`}
+              onClick={() => void remove(connection.id)}
+              disabled={busy !== null}
+              className="p-1.5 text-red-300 hover:text-red-200 disabled:opacity-50"
+            >
+              {busy === `delete:${connection.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        ))}
+
+        {availableProfiles.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-2 items-end">
+            <div>
+              <label htmlFor="runtime-subscription-profile" className="block text-xs text-slate-300 mb-1.5">Authenticated profile</label>
+              <select
+                id="runtime-subscription-profile"
+                value={selectedProfile}
+                onChange={event => setSelectedProfile(event.target.value)}
+                disabled={busy !== null}
+                className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
+              >
+                {availableProfiles.map(option => <option key={option.externalRef} value={option.externalRef}>{option.displayName}</option>)}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => selectedConnection && void connect(selectedConnection)}
+              disabled={!selectedConnection || busy !== null}
+              className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-900 text-sm font-medium disabled:opacity-50"
+            >
+              {busy?.startsWith('connect:') ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
+              Connect profile
+            </button>
+          </div>
+        )}
+
+        {refreshed[selectedRuntime] && availableProfiles.length === 0 && runtimeConnections.length === 0 && (
+          <p className="text-xs text-slate-500">No authenticated profiles found. Finish the terminal sign-in, then select Refresh profiles again.</p>
+        )}
+
+      </div>}
       {error && (
         <div className="text-xs text-red-300 border border-red-500/30 bg-red-500/10 rounded-md p-2.5">{error}</div>
       )}

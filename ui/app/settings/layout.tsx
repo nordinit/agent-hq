@@ -7,8 +7,7 @@ import { Settings } from 'lucide-react';
 const TABS = [
   { label: 'Tenants', href: '/settings/tenants' },
   { label: 'Display', href: '/settings/display' },
-  { label: 'Providers', href: '/settings/providers' },
-  { label: 'OpenClaw Gateway', href: '/settings/gateway' },
+  { label: 'Providers & runtimes', href: '/settings/providers' },
   { label: 'Notifications', href: '/settings/notifications' },
   { label: 'GitHub', href: '/settings/github' },
   { label: 'Logs', href: '/settings/logs' },

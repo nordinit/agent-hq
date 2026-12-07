@@ -9,7 +9,7 @@ import { CodexRuntimeDetails } from '@/components/agents/CodexRuntimeDetails';
 import { Card } from '@/components/ui/card';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Bot, Plus, Pencil, Trash2, X, Check, FolderOpen, ChevronDown, Zap, CheckCircle, AlertCircle, Loader2, ChevronRight, Power } from 'lucide-react';
+import { Bot, Plus, Trash2, X, Check, FolderOpen, ChevronDown, Zap, CheckCircle, AlertCircle, Loader2, ChevronRight, Power } from 'lucide-react';
 import Link from 'next/link';
 import { AgentDeleteNotice, buildAgentDeleteNotice, type AgentDeleteNoticeData } from '@/components/AgentDeleteNotice';
 import { DEFAULT_CLAUDE_ALLOWED_TOOLS, claudeRuntimeConfigToJson, defaultClaudeWorkspaceHint, serializeClaudeRuntimeConfig } from '@/lib/claudeRuntimeConfig';
@@ -361,11 +361,6 @@ export default function AgentsPage() {
     setProvision({ phase: 'idle' });
     setShowForm(true);
     checkLocalMlx();
-  };
-
-  const openEdit = (agent: Agent) => {
-    // Navigate to the agent detail page in edit mode instead of a top-of-page popup
-    router.push(`/agents/${agent.id}?mode=edit`);
   };
 
   const buildUpdatePayload = () => {
@@ -1437,14 +1432,13 @@ export default function AgentsPage() {
               <div className="flex items-start justify-between mb-3">
                 <div className="flex items-center gap-2 flex-wrap">
                   <StatusDot status={agent.status} />
-                  <h3 className="font-semibold text-white">{agent.name}</h3>
+                  <h3 className="font-semibold text-white"><Link href={`/agents/${agent.id}`} className="hover:underline">{agent.name}</Link></h3>
                   <span className="text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded whitespace-nowrap">
                     Agent #{agent.id}
                   </span>
                   {runtimeBadge(agent)}
                 </div>
                 <div className="flex gap-1 shrink-0">
-                  <Link href={`/agents/${agent.id}?mode=edit`}><Button variant="ghost" size="sm"><Pencil className="w-3.5 h-3.5" /></Button></Link>
                   <Button variant="ghost" size="sm" onClick={() => handleDelete(agent.id, agent.name)}>
                     <Trash2 className="w-3.5 h-3.5 text-red-400" />
                   </Button>

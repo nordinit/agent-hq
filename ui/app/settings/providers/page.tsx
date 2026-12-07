@@ -1,11 +1,10 @@
-'use client';
-
 import ProviderConnectionsManager from '@/features/settings/ProviderConnectionsManager';
 
-export default function SettingsProvidersPage() {
+export default async function SettingsProvidersPage({ searchParams }: { searchParams: Promise<{ runtime?: string }> }) {
+  const { runtime } = await searchParams;
   return (
     <div data-tour-target="settings-providers-main">
-      <ProviderConnectionsManager mode="settings" />
+      <ProviderConnectionsManager mode="settings" initialRuntime={runtime} />
     </div>
   );
 }

@@ -88,7 +88,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'Providers',
         selectors: [target('settings-providers-main'), target('settings-tabs')],
         title: 'Check the login for your agent’s runtime',
-        description: 'Claude Code and Codex use their own CLI login on the machine that runs the agent. If either reports a sign-in failure, reconnect that CLI there. For OpenClaw, check the connection in Settings → OpenClaw Gateway and connect its model provider here.',
+        description: 'Claude Code and Codex use their own CLI login on the machine that runs the agent. If either reports a sign-in failure, reconnect that CLI there. For OpenClaw, check the connection in Settings → Providers & runtimes → OpenClaw and connect its model provider here.',
       },
       {
         id: 'workflows',

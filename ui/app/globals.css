@@ -5,6 +5,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: dark;
   --background: #1a2236;
   --foreground: #e2e8f0;
   --surface-page: #1a2236;
@@ -13,6 +14,7 @@
 }
 
 html.light {
+  color-scheme: light;
   --background: #f8fafc;
   --foreground: #0f172a;
   --surface-page: #f1f5f9;
@@ -101,122 +103,30 @@ html.light ::-webkit-scrollbar-thumb:hover {
   background: #64748b;
 }
 
-html.light .bg-slate-950,
-html.light .bg-zinc-950 {
-  background-color: #f8fafc;
+/* Shared control states on light surfaces. Filled actions keep their own foreground. */
+html.light :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) {
+  background-color: #fff;
+  border-color: #77869a;
+  color: #172033;
 }
-
-html.light .bg-slate-925,
-html.light .bg-slate-925\/95 {
-  background-color: rgba(241, 245, 249, 0.95);
+html.light :is(input, textarea)::placeholder {
+  color: #566478;
+  opacity: 1;
 }
-
-html.light .bg-slate-900,
-html.light .bg-slate-900\/80,
-html.light .bg-slate-900\/70,
-html.light .bg-slate-900\/50,
-html.light .bg-slate-900\/40,
-html.light .bg-zinc-900,
-html.light .bg-zinc-900\/80 {
-  background-color: #ffffff;
+html.light :focus-visible {
+  outline: 2px solid #1e5794;
+  outline-offset: 2px;
 }
-
-html.light .bg-slate-850,
-html.light .bg-slate-800,
-html.light .bg-slate-800\/70,
-html.light .bg-slate-800\/60,
-html.light .bg-slate-800\/50,
-html.light .bg-slate-800\/40,
-html.light .bg-slate-800\/30,
-html.light .bg-zinc-800,
-html.light .bg-zinc-800\/50,
-html.light .bg-zinc-800\/30 {
-  background-color: #f1f5f9;
+html.light :is(.bg-red-600, .bg-red-700, .bg-violet-600, .bg-cyan-600).text-white {
+  color: #fff;
 }
-
-html.light .bg-slate-700,
-html.light .bg-slate-700\/60,
-html.light .bg-slate-700\/50,
-html.light .bg-zinc-700,
-html.light .bg-zinc-700\/50 {
-  background-color: #e2e8f0;
+html.light .bg-cyan-600.text-white { background-color: #0e7490; }
+html.light .bg-red-600.text-white:hover { background-color: #b91c1c; }
+html.light .syntax-hl-wrapper {
+  color-scheme: dark;
+  background: #172033;
+  color: #e2e8f0;
 }
-
-html.light .hover\:bg-slate-900\/80:hover,
-html.light .hover\:bg-slate-800:hover,
-html.light .hover\:bg-slate-800\/70:hover,
-html.light .hover\:bg-slate-800\/50:hover,
-html.light .hover\:bg-zinc-700:hover {
-  background-color: #e2e8f0;
-}
-
-html.light .border-slate-800,
-html.light .border-slate-800\/50,
-html.light .border-slate-700,
-html.light .border-slate-700\/70,
-html.light .border-slate-700\/60,
-html.light .border-slate-700\/50,
-html.light .border-slate-700\/40,
-html.light .border-slate-600,
-html.light .border-slate-600\/50,
-html.light .border-zinc-800,
-html.light .border-zinc-700,
-html.light .border-zinc-700\/60,
-html.light .border-zinc-700\/40,
-html.light .border-zinc-600 {
-  border-color: #cbd5e1;
-}
-
-html.light .hover\:border-slate-700:hover,
-html.light .hover\:border-slate-600:hover,
-html.light .hover\:border-slate-500:hover,
-html.light .hover\:border-zinc-500:hover,
-html.light .hover\:border-zinc-400:hover {
-  border-color: #94a3b8;
-}
-
-html.light .text-white,
-html.light .text-slate-100,
-html.light .text-slate-200,
-html.light .text-zinc-100,
-html.light .text-zinc-200,
-html.light .text-zinc-300 {
-  color: #0f172a;
-}
-
-html.light .text-slate-300,
-html.light .text-slate-400,
-html.light .text-zinc-400 {
-  color: #334155;
-}
-
-html.light .text-slate-500,
-html.light .text-slate-600,
-html.light .text-zinc-500,
-html.light .text-zinc-600 {
-  color: #64748b;
-}
-
-html.light .hover\:text-white:hover,
-html.light .hover\:text-slate-300:hover,
-html.light .hover\:text-zinc-200:hover {
-  color: #0f172a;
-}
-
-html.light .placeholder\:text-slate-600::placeholder,
-html.light .placeholder\:text-zinc-600::placeholder,
-html.light .placeholder-slate-500::placeholder {
-  color: #94a3b8;
-}
-
-html.light .ring-amber-500\/30 {
-  --tw-ring-color: rgba(245, 158, 11, 0.35);
-}
-
-html.light .shadow-2xl {
-  --tw-shadow-color: rgba(15, 23, 42, 0.16);
-}
-
 
 /* Chat widget slide-up animation */
 @keyframes chat-widget-slide-up {

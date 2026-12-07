@@ -8,6 +8,7 @@ import {
   listRuntimeProviderCapabilities,
 } from '../domains/providers/runtimeAdapters';
 
+import { checkRuntimeConfigHostPaths } from '../lib/hostPathPolicy';
 import { requireNumericId } from '../lib/routeParams';
 import { OperatorApproval } from '../domains/execution/operatorApproval';
 import { resolveRuntimeAgentSlug } from '../lib/sessionKeys';
@@ -114,6 +115,11 @@ router.post('/discover', async (req: Request, res: Response) => {
       res.status(400).json({ error: `No provider adapter supports ${runtime}/${provider}/${authMode}.` });
       return;
     }
+    const pathError = checkRuntimeConfigHostPaths(runtime, runtimeConfig);
+    if (pathError) {
+      res.status(400).json({ error: pathError });
+      return;
+    }
     const connections = await adapter.discover({ agentSlug, runtimeConfig });
     res.json({ capability: adapter.capability, connections });
   } catch (error) {
@@ -142,6 +148,11 @@ router.post('/', async (req: Request, res: Response) => {
     const adapter = getRuntimeProviderAdapter(runtime, provider, authMode);
     if (!adapter) {
       res.status(400).json({ error: `No provider adapter supports ${runtime}/${provider}/${authMode}.` });
+      return;
+    }
+    const pathError = checkRuntimeConfigHostPaths(runtime, runtimeConfig);
+    if (pathError) {
+      res.status(400).json({ error: pathError });
       return;
     }
     const discovered = await adapter.discover({ agentSlug, runtimeConfig });
@@ -208,6 +219,11 @@ router.post('/:id/validate', async (req: Request, res: Response) => {
     }
     const metadata = parseMetadata(row.metadata);
     let runtimeConfig = isRecord(req.body?.runtime_config) ? req.body.runtime_config : null;
+    const pathError = checkRuntimeConfigHostPaths(row.runtime_type, runtimeConfig);
+    if (pathError) {
+      res.status(400).json({ error: pathError });
+      return;
+    }
     let agentSlug = typeof metadata.agent_slug === 'string' ? metadata.agent_slug : null;
 
     // Isolated CLI homes are intentionally not persisted in provider metadata.

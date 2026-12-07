@@ -1,5 +1,6 @@
 'use client';
 import { RuntimeRecoveryBanner } from '@/components/RuntimeRecoveryBanner';
+import { ConnectCodexProfile } from '@/components/agents/ConnectCodexProfile';
 import { AgentMcpAccessCard } from '@/components/agents/AgentMcpAccessCard';
 import { formatDateTime, formatTime } from '@/lib/date';
 
@@ -155,9 +156,7 @@ function agentToForm(agent: Agent, providers: ProviderRecord[] = []): EditFormSt
   );
   const providerOptions = getAgentProviderOptions(providers);
   const savedProvider = agent.preferred_provider ?? '';
-  const preferredProvider = providerOptions.some(option => option.value === savedProvider)
-    ? savedProvider
-    : providerOptions[0]?.value ?? '';
+  const preferredProvider = savedProvider || providerOptions.find(option => isProviderSupportedByRuntime(option.value, runtimeType))?.value || '';
   const model = preferredProvider === savedProvider ? agent.model ?? '' : '';
   return {
     name: agent.name,
@@ -270,6 +269,9 @@ export default function AgentDetailPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [localMlxOnline, setLocalMlxOnline] = useState<boolean | null>(null);
   const [providers, setProviders] = useState<ProviderRecord[]>([]);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [loadingConnections, setLoadingConnections] = useState(true);
+  const [connectionsError, setConnectionsError] = useState('');
   const [providerConnections, setProviderConnections] = useState<ProviderConnectionRecord[]>([]);
   const [dynamicModels, setDynamicModels] = useState<Array<{ id: string; label: string }>>([]);
   const [dynamicModelsLoading, setDynamicModelsLoading] = useState(false);
@@ -491,6 +493,25 @@ export default function AgentDetailPage() {
       }
 
       const payload = buildSavePayload(editForm);
+      if (editForm.runtime_type === 'codex' && editForm.provider_connection_id) {
+        const connection = providerConnections.find(item => item.id === Number(editForm.provider_connection_id));
+        const config = payload.runtime_config as CodexRuntimeConfig;
+        const original = agent?.runtime_config as CodexRuntimeConfig | null;
+        if (!connection) throw new Error('Reload the runtime credentials before saving.');
+        const home = config.codexHome?.trim() || config.codexHomeRoot?.trim();
+        const homeChanged = home !== (original?.codexHome?.trim() || original?.codexHomeRoot?.trim());
+        if (homeChanged || connection.id !== agent?.provider_connection_id) {
+          if (connection.external_ref !== 'codex:default' || home) {
+            const found = await api.discoverProviderConnections({
+              runtime: 'codex', provider: 'openai-codex', auth_mode: 'subscription', runtime_config: { ...config },
+            });
+            if (!found.connections.some(item => item.externalRef === connection.external_ref)) {
+              throw new Error('The Codex directory must match the selected signed-in profile.');
+            }
+          }
+          config.providerConnectionExternalRef = connection.external_ref;
+        }
+      }
       const updated = await api.updateAgent(id, payload as Partial<Agent>);
       setAgent(updated);
       setEditMode(false);
@@ -576,6 +597,19 @@ export default function AgentDetailPage() {
     }
   };
 
+  async function loadConnections() {
+    setLoadingConnections(true);
+    try {
+      const result = await api.getProviderConnections();
+      setProviderConnections(result.connections);
+      setConnectionsError('');
+    } catch (cause) {
+      setConnectionsError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoadingConnections(false);
+    }
+  }
+
   // ── Effects ──────────────────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -591,10 +625,9 @@ export default function AgentDetailPage() {
       api.getTools().catch(() => [] as Tool[]),
       api.getMcpServers().catch(() => [] as McpServer[]),
       api.getProviders().catch(() => ({ providers: [] })),
-      api.getProviderConnections().catch(() => ({ connections: [] as ProviderConnectionRecord[] })),
       api.getSkills().catch(() => [] as import('@/lib/api').SkillEntry[]),
     ])
-      .then(([a, inst, lg, d, atools, amcp, permissionPolicy, toolAllowlistPolicy, tools, mcpServers, providerResponse, connectionResponse, skills]) => {
+      .then(([a, inst, lg, d, atools, amcp, permissionPolicy, toolAllowlistPolicy, tools, mcpServers, providerResponse, skills]) => {
         setAgent(a);
         setInstances(inst);
         setLogs(lg);
@@ -610,7 +643,6 @@ export default function AgentDetailPage() {
         setAllMcpServers(mcpServers);
         setAllSkills(skills);
         setProviders(providerResponse.providers);
-        setProviderConnections(connectionResponse.connections);
         const firstExisting = d.find((doc: AgentDoc) => doc.exists);
         if (firstExisting) setActiveDoc(firstExisting.filename);
         if (a.runtime_type === 'claude-code') loadClaudeMd('claude-code');
@@ -622,6 +654,7 @@ export default function AgentDetailPage() {
       .catch(e => setError(String(e)))
       .finally(() => setLoading(false));
 
+    void loadConnections();
     loadProvisionStatus();
   }, [id]);
 
@@ -696,6 +729,22 @@ export default function AgentDetailPage() {
     ? provisionUI.workspace_path
     : provisionStatus?.workspace_path ?? null;
 
+  const identityHeader = (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button variant="ghost" size="sm" aria-label={editMode ? "Cancel editing" : "Back"} onClick={editMode ? cancelEdit : () => router.back()}>
+        <ArrowLeft className="w-4 h-4" />
+      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusDot status={agent.status} />
+        <h1 className="text-2xl font-bold text-white">{agent.name}</h1>
+        <span className="text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded whitespace-nowrap">
+          Agent #{agent.id}
+        </span>
+      </div>
+      <Badge variant={agent.status}>{agent.status}</Badge>
+    </div>
+  );
+
   // ── Edit mode render ─────────────────────────────────────────────────────────
 
   if (editMode && editForm) {
@@ -710,6 +759,8 @@ export default function AgentDetailPage() {
     ];
     const providerOptions = allProviderOptions.filter(opt => isProviderSupportedByRuntime(opt.value, editForm.runtime_type));
     const matchingConnections = eligibleConnections.filter(connection => connection.provider_slug === editForm.preferred_provider);
+    const selectedCredential = matchingConnections.find(item => item.id === Number(editForm.provider_connection_id));
+    const codexConfig = editForm.runtime_config as CodexRuntimeConfig;
     const modelOptions = getAgentModelOptionsForProvider(editForm.preferred_provider);
     const modelSuggestions = isDynamicModelProvider(editForm.preferred_provider)
       ? dynamicModels.map(model => ({ value: model.id, label: model.label }))
@@ -717,24 +768,10 @@ export default function AgentDetailPage() {
 
     return (
       <div className="space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Button variant="ghost" size="sm" onClick={cancelEdit}>
-              <ArrowLeft className="w-4 h-4" />
-            </Button>
-            <div className="flex items-center gap-2">
-              <Pencil className="w-4 h-4 text-amber-400" />
-              <h1 className="text-2xl font-bold text-white">Edit Agent</h1>
-              <span className="text-slate-500 text-lg">—</span>
-              <span className="text-xl text-slate-300">{agent.name}</span>
-              <span className="text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded whitespace-nowrap">
-                Agent #{agent.id}
-              </span>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {identityHeader}
           <div className="flex items-center gap-2">
-            <Button variant="primary" onClick={handleSave} loading={saving}>
+            <Button variant="primary" onClick={handleSave} disabled={editingProfile || loadingConnections} loading={saving}>
               <Save className="w-4 h-4" /> Save Changes
             </Button>
             <Button variant="ghost" onClick={cancelEdit}>
@@ -749,512 +786,178 @@ export default function AgentDetailPage() {
           </div>
         )}
 
-        {/* Section 1: Core Identity */}
-        <Card className="border-amber-500/20">
-          <div className="flex items-center gap-2 mb-5">
-            <Bot className="w-4 h-4 text-amber-400" />
-            <h2 className="font-semibold text-white">Core Identity</h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label className="block">
-              <span className="text-slate-400 text-xs mb-1 block">Name *</span>
-              <input
-                className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
-                value={editForm.name}
-                onChange={e => setF({ name: e.target.value })}
-                placeholder="Nova"
-              />
-            </label>
-            <label className="block md:col-span-2">
-              <span className="text-slate-400 text-xs mb-1 block">Role</span>
-              <input
-                className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
-                value={editForm.role}
-                onChange={e => setF({ role: e.target.value })}
-                placeholder="General assistant — main session"
-              />
-            </label>
-
-            {/* Runtime adapter — locked after creation */}
-            <div className="block md:col-span-2">
-              <span className="text-slate-400 text-xs mb-1 block">Runtime Adapter</span>
-              <p className="text-slate-500 text-xs mb-1.5">
-                Runtime type is locked after creation — changing it would break existing sessions and dispatch config.
-              </p>
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-2 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg">
-                  <span className="text-white text-sm">
-                    {RUNTIME_TYPE_OPTIONS.find(o => o.value === editForm.runtime_type)?.label ?? editForm.runtime_type}
-                  </span>
-                  <span className="text-xs text-slate-500 bg-slate-700 px-1.5 py-0.5 rounded">locked</span>
-                </div>
-              </div>
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+          <Card>
+            <div className="flex items-center gap-2 mb-4">
+              <Bot className="w-4 h-4 text-amber-400" />
+              <h2 className="font-semibold text-white">Agent info</h2>
             </div>
-
-            <label className="block">
-              <span className="text-slate-400 text-xs mb-1 block">Preferred Provider</span>
-              <p className="text-slate-500 text-xs mb-1.5">Only connected providers from Settings → Providers can be selected here.</p>
-              <div className="relative">
-                <select
-                  className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 appearance-none pr-8"
-                  value={editForm.preferred_provider}
-                  onChange={e => {
-                    const provider = e.target.value;
-                    const connection = eligibleConnections.find(item => item.provider_slug === provider);
-                    setF({ preferred_provider: provider, provider_connection_id: connection ? String(connection.id) : '', model: '' });
-                  }}
-                  disabled={providerOptions.length === 0}
-                >
-                  {providerOptions.length === 0 ? (
-                    <option value="">No connected providers</option>
-                  ) : (
-                    providerOptions.map(option => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))
-                  )}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-              </div>
-            </label>
-            {matchingConnections.length > 0 && (
+            <div className="space-y-4">
               <label className="block">
-                <span className="text-slate-400 text-xs mb-1 block">Runtime Credential</span>
-                <p className="text-slate-500 text-xs mb-1.5">Select a credential owned by {editForm.runtime_type}.</p>
+                <span className="text-slate-400 text-xs mb-1 block">Name *</span>
+                <input
+                  className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                  value={editForm.name}
+                  onChange={e => setF({ name: e.target.value })}
+                  placeholder="Nova"
+                />
+              </label>
+              <label className="block md:col-span-2">
+                <span className="text-slate-400 text-xs mb-1 block">Role</span>
+                <input
+                  className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                  value={editForm.role}
+                  onChange={e => setF({ role: e.target.value })}
+                  placeholder="General assistant — main session"
+                />
+              </label>
+
+              <div>
+                <span className="text-slate-400 text-xs block">Runtime · read only</span>
+                <span className="text-sm text-white">{RUNTIME_TYPE_OPTIONS.find(o => o.value === editForm.runtime_type)?.label ?? editForm.runtime_type}</span>
+              </div>
+              <label className="block">
+                <span className="text-slate-400 text-xs mb-1 block">Status</span>
                 <div className="relative">
                   <select
                     className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 appearance-none pr-8"
-                    value={editForm.provider_connection_id}
-                    onChange={e => setF({ provider_connection_id: e.target.value })}
+                    value={editForm.status}
+                    onChange={e => setF({ status: e.target.value as EditFormState['status'] })}
                   >
-                    {isProviderConnected(providers, editForm.preferred_provider) && <option value="">Provider default / API key</option>}
-                    {matchingConnections.map(connection => <option key={connection.id} value={connection.id}>{connection.display_name}</option>)}
+                    <option value="idle">Idle</option>
+                    <option value="running">Running</option>
+                    <option value="blocked">Blocked</option>
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
                 </div>
               </label>
-            )}
-            <label className="block">
-              <span className="text-slate-400 text-xs mb-1 block">Model</span>
-              <input
-                type="text"
-                value={editForm.model}
-                onChange={e => setF({ model: e.target.value })}
-                placeholder="e.g. openai-codex/gpt-5.4"
-                list="agent-edit-model-suggestions"
-                className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-amber-500"
-              />
-              <datalist id="agent-edit-model-suggestions">
-                {modelSuggestions.map(option => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </datalist>
-              {isDynamicModelProvider(editForm.preferred_provider) && dynamicModelsLoading && (
-                <p className="text-slate-500 text-xs mt-1.5 flex items-center gap-1.5">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Fetching model suggestions…
-                </p>
-              )}
-              {isDynamicModelProvider(editForm.preferred_provider) && dynamicModelsError && (
-                <p className="text-amber-400 text-xs mt-1.5">{dynamicModelsError}</p>
-              )}
-              <p className="text-slate-500 text-xs mt-1.5">Enter any provider-supported model identifier. Suggestions are optional.</p>
-            </label>
-            <label className="block">
-              <span className="text-slate-400 text-xs mb-1 block">Status</span>
-              <div className="relative">
-                <select
-                  className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 appearance-none pr-8"
-                  value={editForm.status}
-                  onChange={e => setF({ status: e.target.value as EditFormState['status'] })}
-                >
-                  <option value="idle">Idle</option>
-                  <option value="running">Running</option>
-                  <option value="blocked">Blocked</option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-              </div>
-            </label>
-          </div>
-
-          {/* OpenClaw adapter config — scoped to openclaw runtime */}
-          {editForm.runtime_type === 'openclaw' && (
-            <div className="mt-4 p-4 bg-amber-950/20 border border-amber-500/20 rounded-lg">
-              <span className="text-xs font-semibold text-amber-300 uppercase tracking-wider block mb-3">OpenClaw Adapter Config</span>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <label className="block">
-                  <span className="text-slate-400 text-xs mb-1 block">Session Key *</span>
-                  <input
-                    className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 font-mono"
-                    value={editForm.session_key}
-                    onChange={e => setF({ session_key: e.target.value })}
-                    placeholder="main"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-slate-400 text-xs mb-1 block">Workspace Path</span>
-                  <input
-                    className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 font-mono"
-                    value={editForm.workspace_path}
-                    onChange={e => setF({ workspace_path: e.target.value })}
-                    placeholder="/path/to/workspace"
-                  />
-                </label>
-              </div>
             </div>
-          )}
-
-
-          {/* Claude Code runtime config */}
-          {editForm.runtime_type === 'claude-code' && (
-            <div className="mt-4 p-4 bg-purple-950/20 border border-purple-500/20 rounded-lg space-y-4">
-              <span className="text-xs font-semibold text-purple-300 uppercase tracking-wider">Claude Code Config</span>
-              {!editForm.raw_json_expanded && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="block md:col-span-2">
-                    <span className="text-slate-400 text-xs mb-1 block">Working Directory <span className="text-slate-600">(optional — leave blank)</span></span>
-                    <input
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 font-mono"
-                      value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).workingDirectory}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), workingDirectory: e.target.value } })}
-                      placeholder={editForm.workspace_path || defaultClaudeWorkspaceHint(editForm.name)}
-                    />
-                    <p className="text-slate-500 text-xs mt-1.5">
-                      Left blank, the agent falls back to its workspace above. A workflow&apos;s repo or task worktree takes precedence over both.
-                    </p>
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Model</span>
-                    <input
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 font-mono"
-                      value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).model ?? ''}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), model: e.target.value } })}
-                      placeholder="claude-opus-5"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Effort Level</span>
-                    <div className="relative">
-                      <select
-                        className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 appearance-none pr-8"
-                        value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).effort ?? 'medium'}
-                        onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), effort: e.target.value as ClaudeCodeRuntimeConfig['effort'] } })}
-                      >
-                        {EFFORT_OPTIONS.map(o => <option key={o} value={o}>{o.charAt(0).toUpperCase() + o.slice(1)}</option>)}
-                      </select>
-                      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-                    </div>
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Max Turns <span className="text-slate-600">(optional)</span></span>
-                    <input
-                      type="number"
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
-                      value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).maxTurns ?? ''}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), maxTurns: e.target.value ? Number(e.target.value) : undefined } })}
-                      placeholder="e.g. 50"
-                      min={1}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Max Budget USD <span className="text-slate-600">(optional)</span></span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
-                      value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).maxBudgetUsd ?? ''}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), maxBudgetUsd: e.target.value ? Number(e.target.value) : undefined } })}
-                      placeholder="e.g. 5.00"
-                    />
-                  </label>
-                  <label className="block md:col-span-2">
-                    <span className="text-slate-400 text-xs mb-1 block">System Prompt Suffix <span className="text-slate-600">(optional)</span></span>
-                    <textarea
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 resize-y min-h-[60px]"
-                      value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).systemPromptSuffix ?? ''}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), systemPromptSuffix: e.target.value } })}
-                      placeholder="Additional instructions appended to the system prompt…"
-                    />
-                  </label>
-                  <label className="block md:col-span-2">
-                    <span className="text-slate-400 text-xs mb-1 block">Allowed Tools <span className="text-slate-600">(comma-separated)</span></span>
-                    <input
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 font-mono"
-                      value={(((editForm.runtime_config as ClaudeCodeRuntimeConfig).allowedTools) ?? []).join(', ')}
-                      onChange={e => setF({
-                        runtime_config: {
-                          ...(editForm.runtime_config as ClaudeCodeRuntimeConfig),
-                          allowedTools: e.target.value ? e.target.value.split(',').map(t => t.trim()).filter(Boolean) : [],
-                        }
-                      })}
-                      placeholder="Bash, Read, Write, Edit"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Permission Posture</span>
+          </Card>
+          <Card className="lg:col-span-2">
+            <div className="flex items-center gap-2 mb-4">
+              <Link2 className="w-4 h-4 text-cyan-400" />
+              <h2 className="font-semibold text-white">Provider &amp; model</h2>
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <label className="block">
+                <span className="text-slate-400 text-xs mb-1 block">Preferred Provider</span>
+                <div className="relative">
+                  <select
+                    className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 appearance-none pr-8"
+                    value={editForm.preferred_provider}
+                    onChange={e => {
+                      const provider = e.target.value;
+                      const connection = eligibleConnections.find(item => item.provider_slug === provider);
+                      setF({ preferred_provider: provider, provider_connection_id: connection ? String(connection.id) : '', model: '' });
+                    }}
+                    disabled={providerOptions.length === 0}
+                  >
+                    {providerOptions.length === 0 ? (
+                      <option value="">No connected providers</option>
+                    ) : (
+                      providerOptions.map(option => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))
+                    )}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                </div>
+              </label>
+              {matchingConnections.length > 0 ? (
+                <label className="block">
+                  <span className="text-slate-400 text-xs mb-1 block">Runtime Credential</span>
+                  <div className="relative">
                     <select
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
-                      value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).permissionMode ?? 'allowlist'}
-                      onChange={e => setF({
-                        runtime_config: {
-                          ...(editForm.runtime_config as ClaudeCodeRuntimeConfig),
-                          permissionMode: e.target.value as ClaudeCodeRuntimeConfig['permissionMode'],
-                          ...(e.target.value === 'allowlist' ? { allowDangerousBypass: false } : {}),
-                        },
-                      })}
+                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 appearance-none pr-8"
+                      value={editForm.provider_connection_id}
+                      disabled={editForm.runtime_type === 'codex' && editForm.raw_json_expanded}
+                      onChange={e => {
+                        const value = e.target.value;
+                        if (editForm.runtime_type !== 'codex') {
+                          setF({ provider_connection_id: value });
+                          return;
+                        }
+                        const config = editForm.runtime_config as CodexRuntimeConfig;
+                        const original = agent.runtime_config as CodexRuntimeConfig | null;
+                        const restore = Number(value) === agent.provider_connection_id;
+                        setF({ provider_connection_id: value, runtime_config: {
+                          ...config, codexHome: restore ? original?.codexHome : undefined,
+                          codexHomeRoot: restore ? original?.codexHomeRoot : undefined,
+                          providerConnectionExternalRef: undefined,
+                        } });
+                      }}
                     >
-                      <option value="allowlist">Tool allowlist (recommended)</option>
-                      <option value="bypass">Unrestricted bypass</option>
+                      {isProviderConnected(providers, editForm.preferred_provider) && <option value="">Provider default / API key</option>}
+                      {matchingConnections.map(connection => <option key={connection.id} value={connection.id}>{connection.display_name}</option>)}
                     </select>
-                  </label>
-                  {(editForm.runtime_config as ClaudeCodeRuntimeConfig).permissionMode === 'bypass' && (
-                    <label className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-200">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={(editForm.runtime_config as ClaudeCodeRuntimeConfig).allowDangerousBypass === true}
-                        onChange={e => setF({
-                          runtime_config: {
-                            ...(editForm.runtime_config as ClaudeCodeRuntimeConfig),
-                            allowDangerousBypass: e.target.checked,
-                          },
-                        })}
-                      />
-                      I understand this disables Claude Code permission checks and grants host-level tool access.
+                    <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                  </div>
+                </label>
+              ) : <div>
+                <span className="text-slate-400 text-xs block mb-1">Runtime Credential</span>
+                <p className="text-sm text-slate-300">{loadingConnections ? 'Loading credentials…' : connectionsError ? 'Unable to load credentials.' : 'No connected runtime profile.'}</p>
+              </div>}
+              {connectionsError && <div role="alert" className="md:col-span-2 text-sm text-red-400">
+                {connectionsError} <button className="underline" onClick={loadConnections}>Retry</button>
+              </div>}
+              {editForm.runtime_type === 'codex' && !editForm.raw_json_expanded && (
+                <div className="space-y-3 md:col-span-2">
+                  {selectedCredential && selectedCredential.external_ref !== 'codex:default' && (
+                    <label className="block text-sm text-slate-300">Codex profile directory
+                      <input className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 font-mono text-sm text-white"
+                        value={codexConfig.codexHome ?? codexConfig.codexHomeRoot ?? ''}
+                        onChange={e => setF({ runtime_config: { ...codexConfig, codexHome: e.target.value } })}
+                        placeholder="Absolute path on the Agent HQ host" />
                     </label>
                   )}
+                  <ConnectCodexProfile codexBin={codexConfig.codexBin} connections={providerConnections} onEditingChange={setEditingProfile} suggestedName={`${editForm.name} — Codex`} onConnected={(connection, codexHome) => {
+                    setProviderConnections(current => [...current.filter(item => item.id !== connection.id), connection]);
+                    setEditForm(current => current && ({
+                      ...current, preferred_provider: 'openai-codex', provider_connection_id: String(connection.id),
+                      runtime_config: { ...current.runtime_config, codexHome, providerConnectionExternalRef: connection.external_ref },
+                    }));
+                  }} />
                 </div>
               )}
-              <div className="border-t border-purple-500/10 pt-3">
-                <button
-                  type="button"
-                  className="flex items-center gap-1.5 text-xs text-purple-400 hover:text-purple-300 transition-colors"
-                  onClick={() => {
-                    if (!editForm.raw_json_expanded) {
-                      setF({ raw_json: claudeRuntimeConfigToJson(editForm.runtime_config as ClaudeCodeRuntimeConfig), raw_json_expanded: true });
-                    } else {
-                      setF({ raw_json_expanded: false });
-                    }
-                  }}
-                >
-                  <ChevronRight className={`w-3.5 h-3.5 transition-transform ${editForm.raw_json_expanded ? 'rotate-90' : ''}`} />
-                  Raw JSON editor {editForm.raw_json_expanded ? '(collapse)' : '(advanced)'}
-                </button>
-                {editForm.raw_json_expanded && (
-                  <textarea
-                    className="mt-2 w-full bg-slate-900 border border-purple-500/30 rounded-lg px-3 py-2 text-purple-200 text-xs font-mono focus:outline-none focus:border-purple-400 resize-y min-h-[140px]"
-                    value={editForm.raw_json}
-                    onChange={e => setF({ raw_json: e.target.value })}
-                    spellCheck={false}
-                  />
+              <label className="block md:col-span-2">
+                <span className="text-slate-400 text-xs mb-1 block">Model</span>
+                <input
+                  type="text"
+                  value={editForm.model}
+                  onChange={e => setF({ model: e.target.value })}
+                  placeholder="e.g. openai-codex/gpt-5.4"
+                  list="agent-edit-model-suggestions"
+                  className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-amber-500"
+                />
+                <datalist id="agent-edit-model-suggestions">
+                  {modelSuggestions.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </datalist>
+                {isDynamicModelProvider(editForm.preferred_provider) && dynamicModelsLoading && (
+                  <p className="text-slate-500 text-xs mt-1.5 flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Fetching model suggestions…
+                  </p>
                 )}
-              </div>
-            </div>
-          )}
-
-          {editForm.runtime_type === 'codex' && (
-            <div className="mt-4 p-4 bg-sky-950/20 border border-sky-500/20 rounded-lg space-y-4">
-              <div>
-                <span className="text-xs font-semibold text-sky-300 uppercase tracking-wider">Codex Runtime Config</span>
-                <p className="text-xs text-slate-400 mt-1">Defaults to a non-interactive workspace-write sandbox and an isolated per-agent CODEX_HOME.</p>
-              </div>
-              {!editForm.raw_json_expanded && (() => {
-                const config = editForm.runtime_config as CodexRuntimeConfig;
-                return (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <label className="block">
-                      <span className="text-slate-400 text-xs mb-1 block">Codex Binary</span>
-                      <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.codexBin ?? 'codex'} onChange={e => setF({ runtime_config: { ...config, codexBin: e.target.value } })} />
-                    </label>
-                    <label className="block">
-                      <span className="text-slate-400 text-xs mb-1 block">Model Override <span className="text-slate-600">(optional)</span></span>
-                      <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.model ?? ''} onChange={e => setF({ runtime_config: { ...config, model: e.target.value } })} placeholder="gpt-5.5" />
-                    </label>
-                    <label className="block md:col-span-2">
-                      <span className="text-slate-400 text-xs mb-1 block">Working Directory <span className="text-slate-600">(optional workflow fallback)</span></span>
-                      <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.workingDirectory ?? ''} onChange={e => setF({ runtime_config: { ...config, workingDirectory: e.target.value } })} />
-                    </label>
-                    <label className="block">
-                      <span className="text-slate-400 text-xs mb-1 block">Reasoning Effort</span>
-                      <select className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" value={config.reasoningEffort ?? 'high'} onChange={e => setF({ runtime_config: { ...config, reasoningEffort: e.target.value as CodexRuntimeConfig['reasoningEffort'] } })}>
-                        {CODEX_REASONING_EFFORT_OPTIONS.map(option => <option key={option} value={option}>{option}</option>)}
-                      </select>
-                    </label>
-                    <label className="block">
-                      <span className="text-slate-400 text-xs mb-1 block">Approval Policy</span>
-                      <select className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" value={config.approvalPolicy ?? 'never'} onChange={e => setF({ runtime_config: { ...config, approvalPolicy: e.target.value as CodexRuntimeConfig['approvalPolicy'] } })}>
-                        <option value="never">Never (non-interactive)</option>
-                        <option value="on-request">On request</option>
-                        <option value="untrusted">Untrusted commands</option>
-                      </select>
-                    </label>
-                    <label className="block">
-                      <span className="text-slate-400 text-xs mb-1 block">Sandbox</span>
-                      <select className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" value={config.sandboxMode ?? 'workspace-write'} onChange={e => setF({ runtime_config: { ...config, sandboxMode: e.target.value as CodexRuntimeConfig['sandboxMode'], allowDangerousFullAccess: e.target.value === 'danger-full-access' ? false : undefined } })}>
-                        <option value="workspace-write">Workspace write (recommended)</option>
-                        <option value="read-only">Read only</option>
-                        <option value="danger-full-access">Danger: full host access</option>
-                      </select>
-                    </label>
-                    <label className="block">
-                      <span className="text-slate-400 text-xs mb-1 block">Codex Home Root <span className="text-slate-600">(optional)</span></span>
-                      <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.codexHomeRoot ?? ''} onChange={e => setF({ runtime_config: { ...config, codexHomeRoot: e.target.value } })} />
-                    </label>
-                    <label className="md:col-span-2 flex items-start gap-2 text-sm text-slate-300">
-                      <input type="checkbox" className="mt-0.5" checked={Boolean(config.skipGitRepoCheck)} onChange={e => setF({ runtime_config: { ...config, skipGitRepoCheck: e.target.checked } })} />
-                      <span><span className="font-medium text-white">Skip Git repository check</span><br /><span className="text-xs text-slate-500">Only enable for intentionally non-Git workflows.</span></span>
-                    </label>
-                    {config.sandboxMode === 'danger-full-access' && (
-                      <label className="md:col-span-2 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">
-                        <input type="checkbox" className="mt-0.5" checked={config.allowDangerousFullAccess === true} onChange={e => setF({ runtime_config: { ...config, allowDangerousFullAccess: e.target.checked } })} />
-                        <span><span className="font-semibold">I understand this disables the Codex filesystem sandbox.</span><br /><span className="text-xs text-red-300/80">The run can modify files outside its worktree. This confirmation is required and never enabled automatically.</span></span>
-                      </label>
-                    )}
-                  </div>
-                );
-              })()}
-              <div className="border-t border-sky-500/10 pt-3">
-                <button type="button" className="flex items-center gap-1.5 text-xs text-sky-400 hover:text-sky-300" onClick={() => setF({ raw_json: !editForm.raw_json_expanded ? codexRuntimeConfigToJson(editForm.runtime_config as CodexRuntimeConfig) : editForm.raw_json, raw_json_expanded: !editForm.raw_json_expanded })}>
-                  <ChevronRight className={`w-3.5 h-3.5 transition-transform ${editForm.raw_json_expanded ? 'rotate-90' : ''}`} /> Raw JSON editor {editForm.raw_json_expanded ? '(collapse)' : '(advanced)'}
-                </button>
-                {editForm.raw_json_expanded && <textarea className="mt-2 w-full bg-slate-900 border border-sky-500/30 rounded-lg px-3 py-2 text-sky-200 text-xs font-mono min-h-[180px]" value={editForm.raw_json} onChange={e => setF({ raw_json: e.target.value })} spellCheck={false} />}
-              </div>
-            </div>
-          )}
-
-          {editForm.runtime_type === 'hermes' && (
-            <div className="mt-4 p-4 bg-fuchsia-950/20 border border-fuchsia-500/20 rounded-lg space-y-4">
-              <span className="text-xs font-semibold text-fuchsia-300 uppercase tracking-wider">Hermes Runtime Config</span>
-              <p className="text-xs text-slate-400">Hermes uses a local CLI-backed adapter. Profile is required for isolation. Provider and model overrides are optional. Lifecycle reporting is handled through Agent HQ MCP/capability tools.</p>
-
-              {!editForm.raw_json_expanded && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Hermes Binary</span>
-                    <input
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 font-mono"
-                      value={(editForm.runtime_config as HermesRuntimeConfig).hermesBin ?? 'hermes'}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), hermesBin: e.target.value } })}
-                      placeholder="hermes"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Profile <span className="text-red-400">*</span></span>
-                    <input
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500"
-                      value={(editForm.runtime_config as HermesRuntimeConfig).profile ?? ''}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), profile: e.target.value } })}
-                      placeholder="agent-hq-hermes-prism"
-                    />
-                    <p className="text-xs text-slate-500 mt-1">Required. Each Hermes-backed agent should get its own profile.</p>
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Invocation Mode</span>
-                    <div className="relative">
-                      <select
-                        className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 appearance-none pr-8"
-                        value={(editForm.runtime_config as HermesRuntimeConfig).invocationMode ?? 'z'}
-                        onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), invocationMode: e.target.value as HermesRuntimeConfig['invocationMode'] } })}
-                      >
-                        <option value="z">One-shot (-z)</option>
-                        <option value="chat-q">chat -q</option>
-                      </select>
-                      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-                    </div>
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Lifecycle Mode</span>
-                    <input className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-400 text-sm font-mono" value="proxy" readOnly />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Hermes Provider Override <span className="text-slate-600">(optional)</span></span>
-                    <input
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 font-mono"
-                      value={(editForm.runtime_config as HermesRuntimeConfig).provider ?? ''}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), provider: e.target.value || null } })}
-                      placeholder="anthropic"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Hermes Model Override <span className="text-slate-600">(optional)</span></span>
-                    <input
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 font-mono"
-                      value={(editForm.runtime_config as HermesRuntimeConfig).model ?? ''}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), model: e.target.value || null } })}
-                      placeholder="claude-opus-5"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-400 text-xs mb-1 block">Fast Mode <span className="text-slate-600">(optional)</span></span>
-                    <select
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500"
-                      value={(editForm.runtime_config as HermesRuntimeConfig).fastMode == null ? '' : String((editForm.runtime_config as HermesRuntimeConfig).fastMode)}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), fastMode: e.target.value === '' ? null : e.target.value === 'true' } })}
-                    >
-                      <option value="">Runtime default</option>
-                      <option value="true">On</option>
-                      <option value="false">Off</option>
-                    </select>
-                  </label>
-                  <label className="block md:col-span-2">
-                    <span className="text-slate-400 text-xs mb-1 block">Extra Args <span className="text-slate-600">(comma-separated, optional)</span></span>
-                    <input
-                      className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 font-mono"
-                      value={((editForm.runtime_config as HermesRuntimeConfig).extraArgs ?? []).join(', ')}
-                      onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), extraArgs: e.target.value ? e.target.value.split(',').map(arg => arg.trim()).filter(Boolean) : [] } })}
-                      placeholder="--ignore-user-config, --ignore-rules"
-                    />
-                  </label>
-                  <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <label className="flex items-start gap-2 text-sm text-slate-300">
-                      <input type="checkbox" className="mt-0.5" checked={Boolean((editForm.runtime_config as HermesRuntimeConfig).ignoreUserConfig)} onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), ignoreUserConfig: e.target.checked } })} />
-                      <span><span className="font-medium text-white">Ignore user config</span><br /><span className="text-xs text-slate-500">Optional hardening when a shared machine has personal Hermes config.</span></span>
-                    </label>
-                    <label className="flex items-start gap-2 text-sm text-slate-300">
-                      <input type="checkbox" className="mt-0.5" checked={Boolean((editForm.runtime_config as HermesRuntimeConfig).ignoreRules)} onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), ignoreRules: e.target.checked } })} />
-                      <span><span className="font-medium text-white">Ignore rules</span><br /><span className="text-xs text-slate-500">Optional. Use only when inherited Hermes rules would make dispatch behavior misleading.</span></span>
-                    </label>
-                    <label className="flex items-start gap-2 text-sm text-slate-300">
-                      <input type="checkbox" className="mt-0.5" checked={Boolean((editForm.runtime_config as HermesRuntimeConfig).passSessionId)} onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), passSessionId: e.target.checked } })} />
-                      <span><span className="font-medium text-white">Pass session id</span><br /><span className="text-xs text-slate-500">Optional. Only meaningful if the runtime adapter is wired to consume Agent HQ session ids.</span></span>
-                    </label>
-                  </div>
-                </div>
-              )}
-
-              <div className="border-t border-fuchsia-500/10 pt-3">
-                <button
-                  type="button"
-                  className="flex items-center gap-1.5 text-xs text-fuchsia-400 hover:text-fuchsia-300 transition-colors"
-                  onClick={() => {
-                    if (!editForm.raw_json_expanded) {
-                      setF({ raw_json: hermesRuntimeConfigToJson(editForm.runtime_config as HermesRuntimeConfig), raw_json_expanded: true });
-                    } else {
-                      setF({ raw_json_expanded: false });
-                    }
-                  }}
-                >
-                  <ChevronRight className={`w-3.5 h-3.5 transition-transform ${editForm.raw_json_expanded ? 'rotate-90' : ''}`} />
-                  Raw JSON editor {editForm.raw_json_expanded ? '(collapse)' : '(advanced)'}
-                </button>
-                {editForm.raw_json_expanded && (
-                  <textarea
-                    className="mt-2 w-full bg-slate-900 border border-fuchsia-500/30 rounded-lg px-3 py-2 text-fuchsia-200 text-xs font-mono focus:outline-none focus:border-fuchsia-400 resize-y min-h-[140px]"
-                    value={editForm.raw_json}
-                    onChange={e => setF({ raw_json: e.target.value })}
-                    spellCheck={false}
-                  />
+                {isDynamicModelProvider(editForm.preferred_provider) && dynamicModelsError && (
+                  <p className="text-amber-400 text-xs mt-1.5">{dynamicModelsError}</p>
                 )}
-              </div>
+                <p className="text-slate-500 text-xs mt-1.5">Enter any provider-supported model identifier. Suggestions are optional.</p>
+              </label>
+
             </div>
-          )}
-        </Card>
 
-        <AgentTeamsCard agentId={id} />
+            {editForm.runtime_type !== 'codex' &&
+              <Link className="mt-3 inline-block text-xs text-amber-400 underline" href={`/settings/providers?runtime=${editForm.runtime_type}`}>Manage provider connections</Link>}
+          </Card>
 
-        {/* Section 2: Job & Execution */}
-        <Card className="border-amber-500/20">
+        </div>
+
+        {/* Execution settings */}
+        <Card>
           <div className="flex items-center gap-2 mb-5">
             <Settings className="w-4 h-4 text-amber-400" />
-            <h2 className="font-semibold text-white">Job & Execution</h2>
+            <h2 className="font-semibold text-white">Execution</h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Timeouts sub-section */}
@@ -1345,22 +1048,385 @@ export default function AgentDetailPage() {
               />
             </label>
           </div>
+          {['openclaw', 'claude-code', 'codex', 'hermes'].includes(editForm.runtime_type) && (
+            <details className="mt-4 border-t border-slate-700 pt-4">
+              <summary className="cursor-pointer text-sm font-medium text-white">Advanced runtime settings</summary>
+              {/* OpenClaw adapter config — scoped to openclaw runtime */}
+              {editForm.runtime_type === 'openclaw' && (
+                <div className="mt-4 p-4 bg-amber-950/20 border border-amber-500/20 rounded-lg">
+                  <span className="text-xs font-semibold text-amber-300 uppercase tracking-wider block mb-3">OpenClaw Adapter Config</span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <label className="block">
+                      <span className="text-slate-400 text-xs mb-1 block">Session Key *</span>
+                      <input
+                        className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 font-mono"
+                        value={editForm.session_key}
+                        onChange={e => setF({ session_key: e.target.value })}
+                        placeholder="main"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-400 text-xs mb-1 block">Workspace Path</span>
+                      <input
+                        className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 font-mono"
+                        value={editForm.workspace_path}
+                        onChange={e => setF({ workspace_path: e.target.value })}
+                        placeholder="/path/to/workspace"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+
+              {/* Claude Code runtime config */}
+              {editForm.runtime_type === 'claude-code' && (
+                <div className="mt-4 p-4 bg-purple-950/20 border border-purple-500/20 rounded-lg space-y-4">
+                  <span className="text-xs font-semibold text-purple-300 uppercase tracking-wider">Claude Code Config</span>
+                  {!editForm.raw_json_expanded && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <label className="block md:col-span-2">
+                        <span className="text-slate-400 text-xs mb-1 block">Working Directory <span className="text-slate-600">(optional — leave blank)</span></span>
+                        <input
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 font-mono"
+                          value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).workingDirectory}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), workingDirectory: e.target.value } })}
+                          placeholder={editForm.workspace_path || defaultClaudeWorkspaceHint(editForm.name)}
+                        />
+                        <p className="text-slate-500 text-xs mt-1.5">
+                          Left blank, the agent falls back to its workspace above. A workflow&apos;s repo or task worktree takes precedence over both.
+                        </p>
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Model</span>
+                        <input
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 font-mono"
+                          value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).model ?? ''}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), model: e.target.value } })}
+                          placeholder="claude-opus-5"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Effort Level</span>
+                        <div className="relative">
+                          <select
+                            className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 appearance-none pr-8"
+                            value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).effort ?? 'medium'}
+                            onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), effort: e.target.value as ClaudeCodeRuntimeConfig['effort'] } })}
+                          >
+                            {EFFORT_OPTIONS.map(o => <option key={o} value={o}>{o.charAt(0).toUpperCase() + o.slice(1)}</option>)}
+                          </select>
+                          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                        </div>
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Max Turns <span className="text-slate-600">(optional)</span></span>
+                        <input
+                          type="number"
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                          value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).maxTurns ?? ''}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), maxTurns: e.target.value ? Number(e.target.value) : undefined } })}
+                          placeholder="e.g. 50"
+                          min={1}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Max Budget USD <span className="text-slate-600">(optional)</span></span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                          value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).maxBudgetUsd ?? ''}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), maxBudgetUsd: e.target.value ? Number(e.target.value) : undefined } })}
+                          placeholder="e.g. 5.00"
+                        />
+                      </label>
+                      <label className="block md:col-span-2">
+                        <span className="text-slate-400 text-xs mb-1 block">System Prompt Suffix <span className="text-slate-600">(optional)</span></span>
+                        <textarea
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 resize-y min-h-[60px]"
+                          value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).systemPromptSuffix ?? ''}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as ClaudeCodeRuntimeConfig), systemPromptSuffix: e.target.value } })}
+                          placeholder="Additional instructions appended to the system prompt…"
+                        />
+                      </label>
+                      <label className="block md:col-span-2">
+                        <span className="text-slate-400 text-xs mb-1 block">Allowed Tools <span className="text-slate-600">(comma-separated)</span></span>
+                        <input
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 font-mono"
+                          value={(((editForm.runtime_config as ClaudeCodeRuntimeConfig).allowedTools) ?? []).join(', ')}
+                          onChange={e => setF({
+                            runtime_config: {
+                              ...(editForm.runtime_config as ClaudeCodeRuntimeConfig),
+                              allowedTools: e.target.value ? e.target.value.split(',').map(t => t.trim()).filter(Boolean) : [],
+                            }
+                          })}
+                          placeholder="Bash, Read, Write, Edit"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Permission Posture</span>
+                        <select
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                          value={(editForm.runtime_config as ClaudeCodeRuntimeConfig).permissionMode ?? 'allowlist'}
+                          onChange={e => setF({
+                            runtime_config: {
+                              ...(editForm.runtime_config as ClaudeCodeRuntimeConfig),
+                              permissionMode: e.target.value as ClaudeCodeRuntimeConfig['permissionMode'],
+                              ...(e.target.value === 'allowlist' ? { allowDangerousBypass: false } : {}),
+                            },
+                          })}
+                        >
+                          <option value="allowlist">Tool allowlist (recommended)</option>
+                          <option value="bypass">Unrestricted bypass</option>
+                        </select>
+                      </label>
+                      {(editForm.runtime_config as ClaudeCodeRuntimeConfig).permissionMode === 'bypass' && (
+                        <label className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-200">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={(editForm.runtime_config as ClaudeCodeRuntimeConfig).allowDangerousBypass === true}
+                            onChange={e => setF({
+                              runtime_config: {
+                                ...(editForm.runtime_config as ClaudeCodeRuntimeConfig),
+                                allowDangerousBypass: e.target.checked,
+                              },
+                            })}
+                          />
+                          I understand this disables Claude Code permission checks and grants host-level tool access.
+                        </label>
+                      )}
+                    </div>
+                  )}
+                  <div className="border-t border-purple-500/10 pt-3">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1.5 text-xs text-purple-400 hover:text-purple-300 transition-colors"
+                      onClick={() => {
+                        if (!editForm.raw_json_expanded) {
+                          setF({ raw_json: claudeRuntimeConfigToJson(editForm.runtime_config as ClaudeCodeRuntimeConfig), raw_json_expanded: true });
+                        } else {
+                          setF({ raw_json_expanded: false });
+                        }
+                      }}
+                    >
+                      <ChevronRight className={`w-3.5 h-3.5 transition-transform ${editForm.raw_json_expanded ? 'rotate-90' : ''}`} />
+                      Raw JSON editor {editForm.raw_json_expanded ? '(collapse)' : '(advanced)'}
+                    </button>
+                    {editForm.raw_json_expanded && (
+                      <textarea
+                        className="mt-2 w-full bg-slate-900 border border-purple-500/30 rounded-lg px-3 py-2 text-purple-200 text-xs font-mono focus:outline-none focus:border-purple-400 resize-y min-h-[140px]"
+                        value={editForm.raw_json}
+                        onChange={e => setF({ raw_json: e.target.value })}
+                        spellCheck={false}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {editForm.runtime_type === 'codex' && (
+                <div className="mt-4 p-4 bg-sky-950/20 border border-sky-500/20 rounded-lg space-y-4">
+                  <div>
+                    <span className="text-xs font-semibold text-sky-300 uppercase tracking-wider">Codex Runtime Config</span>
+                    <p className="text-xs text-slate-400 mt-1">Defaults to a non-interactive workspace-write sandbox and an isolated per-agent CODEX_HOME.</p>
+                  </div>
+                  {!editForm.raw_json_expanded && (() => {
+                    const config = editForm.runtime_config as CodexRuntimeConfig;
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <label className="block">
+                          <span className="text-slate-400 text-xs mb-1 block">Codex Binary</span>
+                          <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.codexBin ?? 'codex'} onChange={e => setF({ runtime_config: { ...config, codexBin: e.target.value } })} />
+                        </label>
+                        <label className="block">
+                          <span className="text-slate-400 text-xs mb-1 block">Model Override <span className="text-slate-600">(optional)</span></span>
+                          <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.model ?? ''} onChange={e => setF({ runtime_config: { ...config, model: e.target.value } })} placeholder="gpt-5.5" />
+                        </label>
+                        <label className="block md:col-span-2">
+                          <span className="text-slate-400 text-xs mb-1 block">Working Directory <span className="text-slate-600">(optional workflow fallback)</span></span>
+                          <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.workingDirectory ?? ''} onChange={e => setF({ runtime_config: { ...config, workingDirectory: e.target.value } })} />
+                        </label>
+                        <label className="block">
+                          <span className="text-slate-400 text-xs mb-1 block">Reasoning Effort</span>
+                          <select className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" value={config.reasoningEffort ?? 'high'} onChange={e => setF({ runtime_config: { ...config, reasoningEffort: e.target.value as CodexRuntimeConfig['reasoningEffort'] } })}>
+                            {CODEX_REASONING_EFFORT_OPTIONS.map(option => <option key={option} value={option}>{option}</option>)}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="text-slate-400 text-xs mb-1 block">Approval Policy</span>
+                          <select className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" value={config.approvalPolicy ?? 'never'} onChange={e => setF({ runtime_config: { ...config, approvalPolicy: e.target.value as CodexRuntimeConfig['approvalPolicy'] } })}>
+                            <option value="never">Never (non-interactive)</option>
+                            <option value="on-request">On request</option>
+                            <option value="untrusted">Untrusted commands</option>
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="text-slate-400 text-xs mb-1 block">Sandbox</span>
+                          <select className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" value={config.sandboxMode ?? 'workspace-write'} onChange={e => setF({ runtime_config: { ...config, sandboxMode: e.target.value as CodexRuntimeConfig['sandboxMode'], allowDangerousFullAccess: e.target.value === 'danger-full-access' ? false : undefined } })}>
+                            <option value="workspace-write">Workspace write (recommended)</option>
+                            <option value="read-only">Read only</option>
+                            <option value="danger-full-access">Danger: full host access</option>
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="text-slate-400 text-xs mb-1 block">Codex Home Root <span className="text-slate-600">(optional)</span></span>
+                          <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.codexHomeRoot ?? ''} onChange={e => setF({ runtime_config: { ...config, codexHomeRoot: e.target.value } })} />
+                        </label>
+                        <label className="md:col-span-2 flex items-start gap-2 text-sm text-slate-300">
+                          <input type="checkbox" className="mt-0.5" checked={Boolean(config.skipGitRepoCheck)} onChange={e => setF({ runtime_config: { ...config, skipGitRepoCheck: e.target.checked } })} />
+                          <span><span className="font-medium text-white">Skip Git repository check</span><br /><span className="text-xs text-slate-500">Only enable for intentionally non-Git workflows.</span></span>
+                        </label>
+                        {config.sandboxMode === 'danger-full-access' && (
+                          <label className="md:col-span-2 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">
+                            <input type="checkbox" className="mt-0.5" checked={config.allowDangerousFullAccess === true} onChange={e => setF({ runtime_config: { ...config, allowDangerousFullAccess: e.target.checked } })} />
+                            <span><span className="font-semibold">I understand this disables the Codex filesystem sandbox.</span><br /><span className="text-xs text-red-300/80">The run can modify files outside its worktree. This confirmation is required and never enabled automatically.</span></span>
+                          </label>
+                        )}
+                      </div>
+                    );
+                  })()}
+                  <div className="border-t border-sky-500/10 pt-3">
+                    <button type="button" className="flex items-center gap-1.5 text-xs text-sky-400 hover:text-sky-300" onClick={() => setF({ raw_json: !editForm.raw_json_expanded ? codexRuntimeConfigToJson(editForm.runtime_config as CodexRuntimeConfig) : editForm.raw_json, raw_json_expanded: !editForm.raw_json_expanded })}>
+                      <ChevronRight className={`w-3.5 h-3.5 transition-transform ${editForm.raw_json_expanded ? 'rotate-90' : ''}`} /> Raw JSON editor {editForm.raw_json_expanded ? '(collapse)' : '(advanced)'}
+                    </button>
+                    {editForm.raw_json_expanded && <textarea className="mt-2 w-full bg-slate-900 border border-sky-500/30 rounded-lg px-3 py-2 text-sky-200 text-xs font-mono min-h-[180px]" value={editForm.raw_json} onChange={e => setF({ raw_json: e.target.value })} spellCheck={false} />}
+                  </div>
+                </div>
+              )}
+
+              {editForm.runtime_type === 'hermes' && (
+                <div className="mt-4 p-4 bg-fuchsia-950/20 border border-fuchsia-500/20 rounded-lg space-y-4">
+                  <span className="text-xs font-semibold text-fuchsia-300 uppercase tracking-wider">Hermes Runtime Config</span>
+                  <p className="text-xs text-slate-400">Hermes uses a local CLI-backed adapter. Profile is required for isolation. Provider and model overrides are optional. Lifecycle reporting is handled through Agent HQ MCP/capability tools.</p>
+
+                  {!editForm.raw_json_expanded && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Hermes Binary</span>
+                        <input
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 font-mono"
+                          value={(editForm.runtime_config as HermesRuntimeConfig).hermesBin ?? 'hermes'}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), hermesBin: e.target.value } })}
+                          placeholder="hermes"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Profile <span className="text-red-400">*</span></span>
+                        <input
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500"
+                          value={(editForm.runtime_config as HermesRuntimeConfig).profile ?? ''}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), profile: e.target.value } })}
+                          placeholder="agent-hq-hermes-prism"
+                        />
+                        <p className="text-xs text-slate-500 mt-1">Required. Each Hermes-backed agent should get its own profile.</p>
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Invocation Mode</span>
+                        <div className="relative">
+                          <select
+                            className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 appearance-none pr-8"
+                            value={(editForm.runtime_config as HermesRuntimeConfig).invocationMode ?? 'z'}
+                            onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), invocationMode: e.target.value as HermesRuntimeConfig['invocationMode'] } })}
+                          >
+                            <option value="z">One-shot (-z)</option>
+                            <option value="chat-q">chat -q</option>
+                          </select>
+                          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                        </div>
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Lifecycle Mode</span>
+                        <input className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-400 text-sm font-mono" value="proxy" readOnly />
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Hermes Provider Override <span className="text-slate-600">(optional)</span></span>
+                        <input
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 font-mono"
+                          value={(editForm.runtime_config as HermesRuntimeConfig).provider ?? ''}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), provider: e.target.value || null } })}
+                          placeholder="anthropic"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Hermes Model Override <span className="text-slate-600">(optional)</span></span>
+                        <input
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 font-mono"
+                          value={(editForm.runtime_config as HermesRuntimeConfig).model ?? ''}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), model: e.target.value || null } })}
+                          placeholder="claude-opus-5"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-400 text-xs mb-1 block">Fast Mode <span className="text-slate-600">(optional)</span></span>
+                        <select
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500"
+                          value={(editForm.runtime_config as HermesRuntimeConfig).fastMode == null ? '' : String((editForm.runtime_config as HermesRuntimeConfig).fastMode)}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), fastMode: e.target.value === '' ? null : e.target.value === 'true' } })}
+                        >
+                          <option value="">Runtime default</option>
+                          <option value="true">On</option>
+                          <option value="false">Off</option>
+                        </select>
+                      </label>
+                      <label className="block md:col-span-2">
+                        <span className="text-slate-400 text-xs mb-1 block">Extra Args <span className="text-slate-600">(comma-separated, optional)</span></span>
+                        <input
+                          className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-fuchsia-500 font-mono"
+                          value={((editForm.runtime_config as HermesRuntimeConfig).extraArgs ?? []).join(', ')}
+                          onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), extraArgs: e.target.value ? e.target.value.split(',').map(arg => arg.trim()).filter(Boolean) : [] } })}
+                          placeholder="--ignore-user-config, --ignore-rules"
+                        />
+                      </label>
+                      <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <label className="flex items-start gap-2 text-sm text-slate-300">
+                          <input type="checkbox" className="mt-0.5" checked={Boolean((editForm.runtime_config as HermesRuntimeConfig).ignoreUserConfig)} onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), ignoreUserConfig: e.target.checked } })} />
+                          <span><span className="font-medium text-white">Ignore user config</span><br /><span className="text-xs text-slate-500">Optional hardening when a shared machine has personal Hermes config.</span></span>
+                        </label>
+                        <label className="flex items-start gap-2 text-sm text-slate-300">
+                          <input type="checkbox" className="mt-0.5" checked={Boolean((editForm.runtime_config as HermesRuntimeConfig).ignoreRules)} onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), ignoreRules: e.target.checked } })} />
+                          <span><span className="font-medium text-white">Ignore rules</span><br /><span className="text-xs text-slate-500">Optional. Use only when inherited Hermes rules would make dispatch behavior misleading.</span></span>
+                        </label>
+                        <label className="flex items-start gap-2 text-sm text-slate-300">
+                          <input type="checkbox" className="mt-0.5" checked={Boolean((editForm.runtime_config as HermesRuntimeConfig).passSessionId)} onChange={e => setF({ runtime_config: { ...(editForm.runtime_config as HermesRuntimeConfig), passSessionId: e.target.checked } })} />
+                          <span><span className="font-medium text-white">Pass session id</span><br /><span className="text-xs text-slate-500">Optional. Only meaningful if the runtime adapter is wired to consume Agent HQ session ids.</span></span>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="border-t border-fuchsia-500/10 pt-3">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1.5 text-xs text-fuchsia-400 hover:text-fuchsia-300 transition-colors"
+                      onClick={() => {
+                        if (!editForm.raw_json_expanded) {
+                          setF({ raw_json: hermesRuntimeConfigToJson(editForm.runtime_config as HermesRuntimeConfig), raw_json_expanded: true });
+                        } else {
+                          setF({ raw_json_expanded: false });
+                        }
+                      }}
+                    >
+                      <ChevronRight className={`w-3.5 h-3.5 transition-transform ${editForm.raw_json_expanded ? 'rotate-90' : ''}`} />
+                      Raw JSON editor {editForm.raw_json_expanded ? '(collapse)' : '(advanced)'}
+                    </button>
+                    {editForm.raw_json_expanded && (
+                      <textarea
+                        className="mt-2 w-full bg-slate-900 border border-fuchsia-500/30 rounded-lg px-3 py-2 text-fuchsia-200 text-xs font-mono focus:outline-none focus:border-fuchsia-400 resize-y min-h-[140px]"
+                        value={editForm.raw_json}
+                        onChange={e => setF({ raw_json: e.target.value })}
+                        spellCheck={false}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+            </details>
+          )}
         </Card>
 
-        {/* Save/Cancel footer */}
-        <div className="flex items-center justify-between gap-2 pb-4">
-          {saveError && (
-            <p className="text-red-400 text-sm">{saveError}</p>
-          )}
-          <div className="flex gap-2 ml-auto">
-            <Button variant="primary" onClick={handleSave} loading={saving}>
-              <Save className="w-4 h-4" /> Save Changes
-            </Button>
-            <Button variant="ghost" onClick={cancelEdit}>
-              <X className="w-4 h-4" /> Cancel
-            </Button>
-          </div>
-        </div>
+        <AgentTeamsCard agentId={id} />
       </div>
     );
   }
@@ -1392,19 +1458,7 @@ export default function AgentDetailPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" onClick={() => router.back()}>
-            <ArrowLeft className="w-4 h-4" />
-          </Button>
-          <div className="flex items-center gap-2">
-            <StatusDot status={agent.status} />
-            <h1 className="text-2xl font-bold text-white">{agent.name}</h1>
-            <span className="text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded whitespace-nowrap">
-              Agent #{agent.id}
-            </span>
-          </div>
-          <Badge variant={agent.status}>{agent.status}</Badge>
-        </div>
+        {identityHeader}
         <div className="flex flex-wrap items-center gap-2">
           <Link href={chatFilterHref(agent.project_id, agent.id, true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-sm text-amber-300 hover:bg-slate-800">
             <MessageSquare className="h-4 w-4" /> Chat
@@ -1513,6 +1567,10 @@ export default function AgentDetailPage() {
                 }
               </dd>
             </div>
+            {agent.provider_connection_id && <div>
+              <dt className="text-slate-500 text-xs mb-0.5">Runtime credential</dt>
+              <dd className="text-slate-300">{providerConnections.find(item => item.id === agent.provider_connection_id)?.display_name ?? `Connection #${agent.provider_connection_id}`}</dd>
+            </div>}
             <div>
               <dt className="text-slate-500 text-xs mb-0.5">Model</dt>
               <dd>

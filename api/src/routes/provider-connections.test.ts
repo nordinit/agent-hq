@@ -7,6 +7,7 @@ import { getDb } from '../db/client';
 import { setupTestDb, teardownTestDb } from '../db/testDb';
 import router from './provider-connections';
 
+const originalRuntimeRoots = process.env.AGENT_HQ_ALLOWED_RUNTIME_HOME_ROOTS;
 const originalOpenClawStateDir = process.env.OPENCLAW_STATE_DIR;
 const originalClaudeBinaryAllowlist = process.env.AGENT_HQ_ALLOWED_CLAUDE_BINARIES;
 let tempDir = '';
@@ -27,6 +28,7 @@ describe('runtime-owned provider connections', () => {
   beforeEach(async () => {
     // tempDir isolates the external OpenClaw state read by discovery from PostgreSQL fixture state.
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hq-provider-connections-'));
+    process.env.AGENT_HQ_ALLOWED_RUNTIME_HOME_ROOTS = tempDir;
     process.env.OPENCLAW_STATE_DIR = path.join(tempDir, 'openclaw');
     await setupTestDb();
     const db = getDb();
@@ -44,6 +46,8 @@ describe('runtime-owned provider connections', () => {
 
   afterEach(async () => {
     await teardownTestDb();
+    if (originalRuntimeRoots == null) delete process.env.AGENT_HQ_ALLOWED_RUNTIME_HOME_ROOTS;
+    else process.env.AGENT_HQ_ALLOWED_RUNTIME_HOME_ROOTS = originalRuntimeRoots;
     if (originalOpenClawStateDir == null) delete process.env.OPENCLAW_STATE_DIR;
     else process.env.OPENCLAW_STATE_DIR = originalOpenClawStateDir;
     if (originalClaudeBinaryAllowlist == null) delete process.env.AGENT_HQ_ALLOWED_CLAUDE_BINARIES;
@@ -84,6 +88,24 @@ describe('runtime-owned provider connections', () => {
       const connection = await getDb().get('SELECT external_ref, metadata FROM provider_connections') as { external_ref: string; metadata: string };
       expect(connection.external_ref).toBe('builder/anthropic:work');
       expect(connection.metadata).not.toContain('do-not-store');
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('rejects discovery of a Codex profile outside the allowed runtime directories', async () => {
+    const { server, baseUrl } = await startServer();
+    try {
+      const response = await fetch(`${baseUrl}/api/v1/provider-connections/discover`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'openai-codex', runtime: 'codex', auth_mode: 'subscription',
+          runtime_config: { codexHome: '/outside-agent-runtime-roots' },
+        }),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: expect.stringContaining('runtime_config.codexHome') });
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }

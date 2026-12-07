@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
 import { type Db } from "../../db/adapter/types";
-import { codexProviderHomeReference } from '../../runtimes/codex/auth';
+import { codexAuthReady as hasCodexLogin, codexProviderHomeReference } from '../../runtimes/codex/auth';
 import { claudeProviderHomeReference } from '../../runtimes/claudeCode/auth';
 import { buildRuntimeChildEnv } from '../../runtimes/environment';
 import { resolveAllowedRuntimeExecutable } from '../../runtimes/executablePolicy';
@@ -356,7 +356,7 @@ class CodexSubscriptionAdapter implements RuntimeProviderAdapter {
     const home = exactConfiguredHome || legacyConfiguredHome || environmentHome || defaultHome;
     // `auth.json` is optional when Codex uses the OS keyring. Like Claude,
     // validate through the CLI and retain only an opaque profile reference.
-    if (!hasJsonObject(path.join(home, 'auth.json')) && !(await codexAuthReady(executable.path, home))) return [];
+    if (!hasCodexLogin(path.join(home, 'auth.json')) && !(await codexAuthReady(executable.path, home))) return [];
 
     const externalRef = codexProviderHomeReference(home);
     return [{

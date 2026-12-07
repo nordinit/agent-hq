@@ -193,10 +193,12 @@ function extractCardState(meta: ProviderMeta, provider?: ProviderRecord): CardSt
 
 export default function ProviderConnectionsManager({
   mode = 'settings',
+  initialRuntime,
   onGatePassed,
   onBack,
 }: {
   mode?: 'onboarding' | 'settings';
+  initialRuntime?: string;
   onGatePassed?: () => void;
   onBack?: () => void;
 }) {
@@ -391,12 +393,12 @@ export default function ProviderConnectionsManager({
 
   const heading = mode === 'onboarding'
     ? 'Connect your first AI provider'
-    : 'Provider Connections';
+    : 'Providers & runtimes';
   const intro = mode === 'onboarding'
     ? gatePassed
       ? 'You\u2019re ready to go. You can connect more providers later from Settings \u2192 Providers.'
       : 'Agent HQ needs at least one AI provider to work. Connect one now, then add or rotate others later from Settings.'
-    : 'Manage provider connections, rotate API keys, revalidate credentials, and disconnect providers without going back through onboarding.';
+    : 'Manage the runtimes that execute agents and the model providers they use.';
 
   return (
     <div className="space-y-6">
@@ -425,10 +427,13 @@ export default function ProviderConnectionsManager({
       )}
 
       <RuntimeProviderConnections
+        settings={mode === 'settings'}
+        initialRuntime={initialRuntime}
         onChanged={() => load(false)}
         onConnectionStateChange={handleAnthropicSubscriptionState}
       />
 
+      {mode === 'settings' && <h2 className="text-lg font-semibold text-white">Model providers</h2>}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="xl:col-span-2 space-y-3">
           {loading ? (
