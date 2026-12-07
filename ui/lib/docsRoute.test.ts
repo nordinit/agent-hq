@@ -123,6 +123,9 @@ test('settings MCP route is discoverable and does not render sensitive MCP launc
   assert.match(mcpDocsPageSource, /Agent HQ MCP server docs/);
   assert.match(mcpDocsPageSource, /Capabilities &gt; MCP Servers/);
   assert.match(mcpDocsPageSource, /api\.getMcpCatalog\(\)/);
+  assert.match(mcpDocsPageSource, />Streamable HTTP</);
+  assert.match(mcpDocsPageSource, /http:\/\/127\.0\.0\.1:3501\/mcp/);
+  assert.doesNotMatch(mcpDocsPageSource, /stdio/i);
   assert.match(mcpDocsPageSource, /Required/);
   assert.match(mcpDocsPageSource, /Optional/);
   assert.match(mcpDocsPageSource, /Super-admin caveat/);

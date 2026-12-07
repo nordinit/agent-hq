@@ -1133,7 +1133,7 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
           value={args}
           onChange={e => setArgs(e.target.value)}
           spellCheck={false}
-          placeholder='["/path/to/agent-hq/api/dist/mcp/server.js"]'
+          placeholder='["/path/to/local-mcp-server.js"]'
         />
       </Card>
 
@@ -1145,7 +1145,7 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
           value={env}
           onChange={e => setEnv(e.target.value)}
           spellCheck={false}
-          placeholder='{"AGENT_HQ_API_URL":"http://127.0.0.1:3501"}'
+          placeholder='{"LOG_LEVEL":"info"}'
         />
       </Card>
       </>

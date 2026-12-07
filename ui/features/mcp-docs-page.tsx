@@ -247,7 +247,7 @@ export default function McpDocsPage() {
             </div>
             <h2 className="mt-3 text-2xl font-bold text-white md:text-3xl">Agent HQ MCP server docs</h2>
             <p className="mt-2 text-sm leading-6 text-slate-300">
-              The Agent HQ MCP server is the runtime-facing stdio bridge for typed Agent HQ tools and resources. Agents use it for lifecycle writes, task work, routing/admin reads, and tenant-scoped product operations without hand-building callback HTTP requests.
+              Connect to the Agent HQ API at <code className="font-mono">/mcp</code> to work with tasks, workflows, agents, and other resources. Each connection can use the tools its Agent HQ identity has permission to access.
             </p>
           </div>
           <div className="grid gap-2 text-sm sm:grid-cols-3 xl:min-w-[28rem]">
@@ -261,7 +261,7 @@ export default function McpDocsPage() {
             </div>
             <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3">
               <p className="text-xs uppercase tracking-wide text-slate-500">Transport</p>
-              <p className="mt-2 font-mono text-sm text-cyan-200">{catalog?.server.transport ?? 'stdio'}</p>
+              <p className="mt-2 font-mono text-sm text-cyan-200">Streamable HTTP</p>
             </div>
           </div>
         </div>
@@ -285,7 +285,7 @@ export default function McpDocsPage() {
                 </li>
                 <li>
                   <span className="font-medium text-slate-200">Local client.</span>{' '}
-                  Point a local MCP client such as Claude Desktop or Claude Code at <code className="font-mono text-xs text-cyan-200">api/dist/mcp/server.js</code> over stdio with an MCP key.
+                  Use <code className="break-all font-mono text-xs text-cyan-200">http://127.0.0.1:3501/mcp</code> on the API host. If your API uses another port, substitute it here. Send your MCP key as a bearer token.
                 </li>
               </ul>
               <p className="mt-3 text-xs leading-5 text-slate-500">
@@ -300,7 +300,7 @@ export default function McpDocsPage() {
               <ul className="mt-3 space-y-3 text-sm leading-6 text-slate-400">
                 <li className="flex gap-2">
                   <TerminalSquare className="mt-1 h-4 w-4 flex-none text-cyan-300" />
-                  Runtime-managed stdio server; no browser-exposed launch material.
+                  The API serves MCP requests directly on its own port.
                 </li>
                 <li className="flex gap-2">
                   <KeyRound className="mt-1 h-4 w-4 flex-none text-amber-300" />

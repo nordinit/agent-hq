@@ -560,8 +560,7 @@ This lets you define what each agent is allowed to use while keeping workflow or
 
 Agent HQ's own MCP server exposes more than 200 tools for projects, workflows, tasks, lifecycle, routing, agents, teams, and metrics. Each caller authenticates with an agent's MCP API key and sees only the tools its permissions allow.
 
-- **stdio:** `node api/dist/mcp/server.js` (built from `api/src/mcp/server.ts`) with `AGENT_HQ_MCP_API_KEY` set, for local clients.
-- **Streamable HTTP:** `/mcp` on the API port, on by default, key required. OAuth for remote connectors is enabled when `AGENT_HQ_PUBLIC_URL` is set.
+- **Streamable HTTP** is enabled by default at `http://127.0.0.1:3501/mcp` on the API host. Use your configured API port and send the agent’s MCP key as a bearer token. Remote connectors use the published HTTPS URL with the same `/mcp` path. Setting `AGENT_HQ_PUBLIC_URL` enables OAuth by default.
 - **Catalog:** `GET /api/v1/mcp/catalog` lists every tool with its arguments and required permissions.
 
 See [`docs/agent-hq-mcp.md`](docs/agent-hq-mcp.md).

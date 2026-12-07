@@ -60,9 +60,9 @@ but it still has to authenticate every request itself if its port is open to the
 
 ## Agent HQ's own server over HTTP
 
-The `agent-hq` server (and `dev-environment-lease-manager`) can be hosted too. Agent HQ serves its
-own tool surface at `/mcp` on the API, so set the `agent-hq` server to Streamable HTTP with the URL
-`http://127.0.0.1:<API port>/mcp`. No run then starts its own Agent HQ server process.
+Agent HQ serves its own tools over Streamable HTTP at `/mcp` on the API. For the `agent-hq`
+server assignment, select **Streamable HTTP** and use `http://127.0.0.1:3501/mcp` on the API host,
+substituting your configured API port. The `dev-environment-lease-manager` server also supports hosted assignments.
 
 For these two slugs Agent HQ authenticates the gateway itself, as it does for the stdio server:
 
@@ -73,7 +73,7 @@ For these two slugs Agent HQ authenticates the gateway itself, as it does for th
   API, so calls count as the run's activity and run-scoped permissions apply.
 
 `/mcp` limits each MCP key to `AGENT_HQ_MCP_HTTP_RATE_LIMIT_RPM` requests a minute (default 120).
-Each agent run gets its own budget, as each run's stdio server had.
+Requests that carry a run identity get a separate budget for that run.
 
 Switching transport is an operator edit, so it publishes a new revision and moves every agent bound
 to the old one. A run that is already going keeps the old revision's gateway, and the broker

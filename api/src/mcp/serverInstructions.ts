@@ -6,8 +6,7 @@
  * what Agent HQ is and how to configure it safely. This is the condensed form of the
  * skills/agent-hq-admin skill; the skill holds the full guidance and reference files.
  *
- * Only the HTTP endpoint sends this. Worker agents reach Agent HQ through the stdio server, and
- * setup guidance would only cost them context on every run.
+ * The HTTP endpoint includes these instructions in its initialize response.
  */
 export const AGENT_HQ_MCP_INSTRUCTIONS = `Agent HQ runs work through AI agents: tasks move through configurable workflows and are dispatched to agents by assignment rules. You are connected as the operator's assistant. Help them run and configure it.
 

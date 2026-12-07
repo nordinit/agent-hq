@@ -1418,7 +1418,7 @@ export interface McpCatalog {
   server: {
     name: string;
     version: string;
-    transport: string;
+    transports: string[];
     discoverability: {
       catalog_endpoint: string;
       health_endpoint: string;

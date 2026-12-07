@@ -15,7 +15,7 @@ function createCatalogRegistrar(): McpRegistrar {
       });
     },
     registerResource() {
-      // Resources are described by the static catalog resource list and registered live by the stdio server.
+      // Resources are described by the static catalog resource list and registered by the live MCP server.
     },
   };
 }

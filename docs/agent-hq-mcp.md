@@ -1,25 +1,18 @@
 # Agent HQ MCP Server
 
-Connect Agent HQ to ChatGPT desktop, Claude desktop, or any MCP-compatible client — locally over stdio, or remotely over Streamable HTTP.
+Connect an MCP client to Agent HQ over Streamable HTTP. Use `http://127.0.0.1:3501/mcp` on the API host or your published HTTPS endpoint for a remote connector.
 
 ---
 
 ## Overview
 
-The Agent HQ MCP server is a thin adapter between MCP clients and the Agent HQ API. It is served over two transports that share one tool surface:
+The Agent HQ API serves MCP at `/mcp`. Local clients and remote connectors use the same tools and resources.
 
 ```text
-Local client (Claude Desktop / ChatGPT desktop / CLI)
-  -> stdio
-Agent HQ MCP server (api/src/mcp/server.ts)
-  -> HTTP localhost
-Agent HQ API
-
-Remote client (Claude connector / ChatGPT custom connector)
-  -> HTTPS
-Agent HQ API /mcp  (api/src/mcp/httpServer.ts)
-  -> in-process HTTP
-Agent HQ API /api/v1
+MCP client
+  -> Streamable HTTP
+Agent HQ API /mcp (api/src/mcp/httpServer.ts)
+  -> Agent HQ REST API /api/v1
 ```
 
 Design goals:
@@ -32,7 +25,7 @@ Design goals:
 Assumptions:
 - every MCP server process or request carries an Agent HQ API key bound to one Agent HQ agent identity
 - no direct database access from the MCP server; every tool call goes through the REST API and its capability policy
-- the stdio transport serves one local client; the HTTP transport serves any number of remote ones, authenticated per request
+- the HTTP endpoint authenticates each request
 
 ---
 
@@ -631,68 +624,15 @@ What v1 does not need:
 
 ---
 
-## Prerequisites
-
-- Agent HQ is installed and running locally
-- Node.js 18+ installed
-- Agent HQ API reachable at `http://localhost:3501` or your configured local port
-
----
-
-## Build
-
-```bash
-cd /path/to/agent-hq/api
-npm install
-npm run build
-```
-
-This builds the MCP server to:
-
-```text
-api/dist/mcp/server.js
-```
-
----
-
 ## Client Setup
 
-### Claude Desktop
-
-Add to Claude desktop config:
-
-macOS path:
-`~/Library/Application Support/Claude/claude_desktop_config.json`
-
-```json
-{
-  "mcpServers": {
-    "agent-hq": {
-      "command": "node",
-      "args": ["/absolute/path/to/agent-hq/api/dist/mcp/server.js"],
-      "env": {
-        "AGENT_HQ_MCP_API_KEY": "ahq_mcp_..."
-      }
-    }
-  }
-}
-```
-
-Restart Claude Desktop after saving.
-
-### ChatGPT Desktop
-
-In ChatGPT Desktop settings, add an MCP integration with:
-
-- Command: `node`
-- Args: `/absolute/path/to/agent-hq/api/dist/mcp/server.js`
-- Env: `AGENT_HQ_MCP_API_KEY=ahq_mcp_...`
-
----
+- **On the API host**, select Streamable HTTP (called HTTP in some clients). Enter `http://127.0.0.1:3501/mcp`, substituting your configured API port. Set the `Authorization` header to `Bearer <your MCP key>`.
+- **For a Claude or ChatGPT remote connector**, enter `https://<your-host>/mcp`. With OAuth enabled, select a Remote MCP client identity on the Agent HQ consent screen. See [OAuth for connectors](#oauth-for-connectors).
+- **For a managed agent**, assign the hosted `agent-hq` server in Capabilities. The tool gateway supplies that agent’s MCP key and run identity. See [Hosted MCP servers](operations/hosted-mcp-servers.md#agent-hqs-own-server-over-http).
 
 ## Remote Transport (Streamable HTTP)
 
-The API serves the same tool surface over MCP's Streamable HTTP transport at `/mcp`, so remote clients — Claude connectors, ChatGPT custom connectors, anything speaking Streamable HTTP — can reach an Agent HQ install published at an HTTPS URL. No separate process: the transport is mounted inside the API (`api/src/mcp/httpServer.ts`) and is enabled by default.
+The API enables `/mcp` by default. A reverse proxy can publish this endpoint over HTTPS for remote clients.
 
 ```text
 POST https://<your-agent-hq-host>/mcp
@@ -702,13 +642,13 @@ Accept: application/json, text/event-stream
 
 Properties worth knowing before pointing a connector at it:
 
-- **Discovery and execution use the same identity permissions.** Every tool call still travels through `/api/v1` carrying the caller's own MCP key, so `authorizeMcpApiRequestIfPresent` and the agent's capability policy apply exactly as they do for a local stdio client. A key that cannot move a task over stdio cannot move it from a phone.
+- **Discovery and execution use the same identity permissions.** Every tool call still travels through `/api/v1` carrying the caller's own MCP key, so `authorizeMcpApiRequestIfPresent` and the agent's capability policy apply to local and remote callers alike.
 - **Servers are built per request** (stateless transport, no session id). Remote connectors reconnect freely, and per-request construction keeps one client's identity from outliving its request.
 - **Keys are read from `Authorization: Bearer` or `x-api-key`.** Remote connectors send a plain bearer token and nothing else. This route accepts MCP keys only: the operator token that `/api/v1` also accepts is not an identity the tool surface can be scoped to.
-- **Rate limiting is per key**, defaulting to 120 requests/minute.
+- **Rate limiting** defaults to 120 requests per minute per MCP key. Requests carrying a run identity have a separate budget for that run.
 - **Authenticated requests emit `[agent-hq-mcp-http] trace` logs** with UTC time, agent/key ID, policy fingerprint, method, tool name, HTTP status, protocol/API result, and duration. Tool-list responses include the actual count and a catalog fingerprint. Arguments, credentials, resource URIs, and result text are excluded. A tool failure can have HTTP 200; inspect `result` as well as `http_status`.
 
-Publishing the endpoint (TLS, a public hostname, tunnel or reverse proxy) is deployment work outside this document. Both major clients connect from the vendor's cloud rather than from your device, so `localhost` and VPN-only hosts are unreachable to them.
+Publishing the endpoint (TLS, a public hostname, tunnel or reverse proxy) is deployment work outside this document. Claude and ChatGPT remote connectors connect from the vendor’s cloud and need a publicly reachable HTTPS URL.
 
 Publish only what a connector needs: `/mcp`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, `/authorize`, `/oauth/consent`, `/token`, `/register` and `/revoke`. Do not route the whole API port. `/api/v1` requires the operator token or an MCP key on every request (see [Authentication to the REST API](#authentication-to-the-rest-api)), but a connector never calls it — `/mcp` reaches it over loopback through `AGENT_HQ_INTERNAL_BASE_URL` — so exposing it only adds attack surface to an API that can run commands on the host.
 
@@ -931,8 +871,7 @@ trusted-admin defaults and would bypass the capability policy entirely.
 server instructions at initialize (`api/src/mcp/serverInstructions.ts`): the core concepts and a
 read, propose, apply, verify routine, so Claude or ChatGPT can configure Agent HQ for the operator.
 They are the condensed form of `skills/agent-hq-admin`, which Claude Code users can install for the
-full guidance. The stdio server sends none, because worker agents use it and would pay for the
-guidance on every run.
+full guidance. The optional stdio adapter omits these setup instructions.
 
 **The operator password is not user auth.** One password, scrypt-hashed in `app_settings`, with an
 in-process lockout after five failures. Agent HQ has no user accounts: the UI and `/api/v1`
@@ -948,86 +887,41 @@ is not an authorization endpoint. If real user accounts arrive, this is the piec
 | `AGENT_HQ_OAUTH_ALLOW_DCR` | `1` | Set to `0` to require pre-registered clients |
 | `AGENT_HQ_OAUTH_ACCESS_TOKEN_TTL_SECONDS` | `3600` | Access token lifetime |
 
-### Smoke test
+## Smoke test
+
+With your agent’s MCP key in `AGENT_HQ_MCP_API_KEY`, request the available tools.
 
 ```bash
 curl -sS -X POST http://127.0.0.1:3501/mcp \
-  -H "Authorization: Bearer ahq_mcp_..." \
+  -H "Authorization: Bearer ${AGENT_HQ_MCP_API_KEY}" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-A valid key returns the identity's permitted tool list. No key returns HTTP 401 with a JSON-RPC error and a `WWW-Authenticate` header.
+A valid key returns the identity's permitted tool list. A request without a key returns HTTP 401.
 
 ---
 
 ## Configuration
 
-The MCP server supports config via environment variables and optional local config file.
-
-### Environment variables
-
-| Variable | Default | Description |
-|---|---|---|
-| `AGENT_HQ_API_URL` | `http://localhost:3501` | Agent HQ API base URL |
-| `AGENT_HQ_MCP_API_KEY` | none | Required agent-bound MCP API key |
-| `MCP_RATE_LIMIT_RPM` | `60` | Max requests per minute |
-
-The HTTP transport is configured on the API process, not the stdio server:
+Set the following environment variables on the API process.
 
 | Variable | Default | Description |
 |---|---|---|
 | `AGENT_HQ_MCP_HTTP_ENABLED` | `1` | Set to `0` to unmount `/mcp` |
-| `AGENT_HQ_MCP_HTTP_RATE_LIMIT_RPM` | `120` | Per-key request ceiling |
+| `AGENT_HQ_MCP_HTTP_RATE_LIMIT_RPM` | `120` | Requests per minute per key or identified run |
 | `AGENT_HQ_MCP_HTTP_ALLOWED_HOSTS` | none | Comma-separated Host allow-list; enables DNS rebinding protection |
 | `AGENT_HQ_INTERNAL_BASE_URL` | `http://127.0.0.1:<port>` | Base URL the tool handlers call back into |
 
-Example:
+### Agent-bound credentials
 
-```json
-{
-  "mcpServers": {
-    "agent-hq": {
-      "command": "node",
-      "args": ["/path/to/agent-hq/api/dist/mcp/server.js"],
-      "env": {
-        "AGENT_HQ_API_URL": "http://localhost:9999",
-        "AGENT_HQ_MCP_API_KEY": "ahq_mcp_..."
-      }
-    }
-  }
-}
-```
-
-### Config file
-
-Create:
-
-```text
-~/.agent-hq/mcp.json
-```
-
-Example:
-
-```json
-{
-  "api_url": "http://localhost:3501",
-  "api_key": "ahq_mcp_...",
-  "rate_limit_rpm": 120
-}
-```
-
-Environment variables take precedence over config file values.
-
-### Agent-bound key materialization
-
-For OpenClaw agents, Agent HQ materializes the assigned `agent-hq` MCP server into the agent workspace `.mcp.json`. During materialization it issues or reuses a key for that specific agent and writes it to the server env as `AGENT_HQ_MCP_API_KEY`.
+For a hosted `agent-hq` assignment, the gateway authenticates HTTP requests with the agent’s issued MCP key and supplies the run identity. See [Hosted MCP servers](operations/hosted-mcp-servers.md#agent-hqs-own-server-over-http).
 
 The runtime trust boundary is:
 
 ```text
-AGENT_HQ_MCP_API_KEY
+Bearer MCP key
   -> mcp_api_keys.key_hash
   -> agents.id
   -> resolved agent slug / key role (admin keys act with operator authority)
@@ -1036,70 +930,15 @@ AGENT_HQ_MCP_API_KEY
 
 Missing, invalid, disabled, revoked, unmapped, or disabled-agent keys are rejected with a clear authorization error. An `admin` or `super_admin` key grants operator authority for protected task status writes, while the audit actor remains the resolved agent slug.
 
-### Legacy compatibility
+### Optional stdio adapter
 
-Current implementation may still read legacy fallback names for backward compatibility, but new configuration should use Agent HQ names only.
+Clients that require a local command can still launch `node /absolute/path/to/agent-hq/api/dist/mcp/server.js` from a built API checkout. Set `AGENT_HQ_MCP_API_KEY` in the process environment and, if needed, `AGENT_HQ_API_URL` (default `http://localhost:3501`). The adapter also reads `~/.agent-hq/mcp.json`. Its process-level rate limit defaults to 60 requests per minute and can be set with `MCP_RATE_LIMIT_RPM`.
 
----
+## Debugging HTTP connections
 
-## Smoke Test
-
-Run the MCP server manually and send `initialize` plus `tools/list` over stdio:
-
-```bash
-cd /path/to/agent-hq/api
-
-printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke-test","version":"1.0"}}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n' \
-  | node dist/mcp/server.js
-```
-
-Expected result:
-- valid JSON-RPC responses
-- Agent HQ tool list returned
-- server ready over stdio
-
----
-
-## Debugging
-
-MCP protocol traffic uses stdout, so logs should go to stderr.
-
-Example:
-
-```bash
-node dist/mcp/server.js 2>&1 1>/dev/null
-```
-
-Expected log shape:
-
-```text
-[agent-hq-mcp] Starting, API: http://localhost:3501 | Rate limit: 60 req/min | Auth: configured
-[agent-hq-mcp] MCP server connected, ready for tool calls via stdio.
-```
-
-Useful checks:
-- confirm `api/dist/mcp/server.js` exists
-- confirm the API is reachable at `AGENT_HQ_API_URL`
-- confirm `AGENT_HQ_MCP_API_KEY` is present in the MCP server env (without it the API answers `401 api_auth_required`)
-- confirm the client config points at the built server path
-- confirm the client was restarted after config changes
-
----
-
-## Rate Limiting
-
-Default rate limit:
-- 60 requests per minute
-- process-level token bucket
-
-Typical rate limit error:
-
-```json
-{
-  "ok": false,
-  "error": "Rate limit exceeded. Maximum 60 requests per minute."
-}
-```
+- If the client cannot reach the server, verify the API host and port and check that `AGENT_HQ_MCP_HTTP_ENABLED` is enabled. A remote connector needs the published HTTPS URL.
+- For HTTP 401, check the MCP key or reconnect through OAuth. For a missing tool, check the connected identity’s capability permissions.
+- For HTTP 429, check `AGENT_HQ_MCP_HTTP_RATE_LIMIT_RPM` on the API. The default is 120 requests per minute per key or identified run.
 
 ---
 
@@ -1197,4 +1036,4 @@ Avoid legacy product naming in new docs.
 
 ## Summary
 
-Agent HQ MCP is a local stdio MCP server that exposes a broad first-class control surface for Agent HQ through typed tools and self-describing resources. It routes everything through the existing API, covers core planning, routing, capability, and assignment objects, and minimizes the need for clients to guess raw REST calls.
+The Agent HQ API serves typed tools and resources over Streamable HTTP at `/mcp`. The connected identity’s capability permissions govern which tools it can discover and use.
