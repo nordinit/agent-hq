@@ -141,6 +141,12 @@ export interface RuntimeRecovery {
 }
 
 export interface Agent {
+  project_ids?: number[];
+  agent_kind?: 'managed' | 'external';
+  oauth_selectable?: boolean;
+  last_authenticated_at?: string | null;
+  connected_clients?: string[];
+  has_active_api_key?: boolean;
   runtime_recovery?: RuntimeRecovery | null;
   id: number;
   name: string;
@@ -172,7 +178,7 @@ export interface Agent {
   hooks_url: string | null;
   last_active: string | null;
   created_at: string;
-  runtime_type: AgentRuntimeType;
+  runtime_type: AgentRuntimeType | null;
   runtime_config: AgentRuntimeConfig | null;
   preferred_provider: string | null;
   provider_connection_id: number | null;

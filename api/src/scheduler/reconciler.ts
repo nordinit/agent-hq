@@ -243,7 +243,7 @@ async function getReconcilerProjectIds(db: Db): Promise<number[]> {
     FROM (
       SELECT id AS project_id FROM projects
       UNION ALL
-      SELECT project_id FROM agents WHERE project_id IS NOT NULL
+      SELECT project_id FROM agent_project_memberships
       UNION ALL
       SELECT project_id FROM tasks WHERE project_id IS NOT NULL
       UNION ALL

@@ -859,13 +859,14 @@ revoked token revokes every grant in the rotation chain along with its access to
 replaying a token it should have discarded is either buggy or compromised, and those are
 indistinguishable from the server's side.
 
-**One endpoint, many identities.** The connector chooses nothing; the operator does. Every agent
-provisioned as a remote MCP client (`role = 'Remote MCP client'`) is offered on the consent screen
+**One endpoint, many identities.** The connector chooses nothing; the operator does. Every enabled external agent with OAuth consent enabled is offered on the consent screen
 with its project and capability list, so Claude and ChatGPT can hit the same `/mcp` and act as
 different identities with different audit actors. A returning client pre-selects whatever it
 connected as last. The posted agent id is always validated against that eligibility list — an id
 outside it is refused rather than defaulted, because an agent holding an admin key resolves to
 trusted-admin defaults and would bypass the capability policy entirely.
+
+Call `agent_hq_whoami` to see the identity, assigned project, credential type and effective capabilities for the current connection.
 
 **Setup help comes from the connected client.** Agent HQ has no built-in assistant. `/mcp` returns
 server instructions at initialize (`api/src/mcp/serverInstructions.ts`): the core concepts and a
@@ -1037,3 +1038,10 @@ Avoid legacy product naming in new docs.
 ## Summary
 
 The Agent HQ API serves typed tools and resources over Streamable HTTP at `/mcp`. The connected identity’s capability permissions govern which tools it can discover and use.
+
+
+### Agents assigned to several projects
+
+Operators add and remove individual projects from the agent's **Projects** card or the project's **Assigned Agents** roster. One identity keeps its credentials, audit history and capability policy across those memberships. Assignment makes its existing project-scoped grants effective there for its connected clients. Active-run grants still require an active run. Tenant-wide grants keep their tenant scope.
+
+REST clients can add a membership with `PUT /api/v1/agents/{id}/projects/{projectId}` and remove it with `DELETE` on the same path. Both actions are idempotent and require an operator. Agent responses include `project_ids`. The legacy `project_id` identifies the primary project. Removing the primary promotes another membership when available. The MCP identity discovery tool lists all assigned projects.

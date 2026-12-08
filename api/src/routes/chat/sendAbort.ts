@@ -43,9 +43,10 @@ async function loadChatInstance(instanceId: number): Promise<ChatInstanceRow | u
     SELECT ji.session_key, ji.agent_id, ji.tenant_id, a.session_key AS agent_session_key,
            a.runtime_type, a.runtime_config, a.name AS agent_name, a.job_title,
            a.openclaw_agent_id, a.preferred_provider, a.provider_connection_id,
-           a.model, a.timeout_seconds, a.project_id
+           a.model, a.timeout_seconds, COALESCE(t.project_id, a.project_id) AS project_id
     FROM job_instances ji
     JOIN agents a ON a.id = ji.agent_id
+    LEFT JOIN tasks t ON t.id = ji.task_id
     WHERE ji.id = ?
   `, instanceId) as ChatInstanceRow | undefined;
 }

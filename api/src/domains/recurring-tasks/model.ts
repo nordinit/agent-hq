@@ -315,11 +315,12 @@ async function requireWorkflowForProject(db: Db, projectId: number, workflowId: 
 
 async function requireAgent(db: Db, agentId: number | null, tenantId: number | null): Promise<void> {
   if (agentId == null) return;
-  const row = await db.get(`SELECT id, tenant_id FROM agents WHERE id = ? LIMIT 1`, agentId) as { id: number; tenant_id: number | null } | undefined;
+  const row = await db.get(`SELECT id, tenant_id, agent_kind FROM agents WHERE id = ? LIMIT 1`, agentId) as { id: number; tenant_id: number | null; agent_kind: string } | undefined;
   if (!row) throw badRequest(`agent_id ${agentId} does not exist`, 'agent_not_found');
   if (tenantId != null && row.tenant_id !== tenantId) {
     throw badRequest(`agent_id ${agentId} is not available in this tenant`, 'agent_not_found');
   }
+  if (row.agent_kind === 'external') throw badRequest('External identities cannot be pinned to recurring tasks', 'external_agent');
 }
 
 async function validateWorkflowFields(db: Db, workflow: WorkflowValidationRow, taskType: string, statusOnCreate: string): Promise<void> {

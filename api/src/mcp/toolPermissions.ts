@@ -15,6 +15,8 @@ function declare(names: readonly string[], alternatives: ToolPermissionRequireme
 }
 const any = (...capabilities: AgentMcpCapabilityKey[]): ToolPermissionRequirement => capabilities.map(key => [key]);
 
+// Authenticated callers can always inspect their own identity.
+declare(['whoami'], [[]]);
 declare(['get_task', 'get_task_context', 'get_task_notes', 'get_task_history', 'get_task_instances',
   'get_task_relationship_types', 'list_task_relationships'],
 any('tasks.read_active_context', 'tasks.read_project_context', 'tasks.manage_project_tasks'));

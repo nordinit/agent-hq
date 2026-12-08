@@ -23,7 +23,7 @@ export async function delegationTarget(db: Db, path: string, body: Record<string
     }
     const instance = path.match(/^\/chat\/instances\/([^/]+)\/send$/);
     if (instance) {
-        sql = 'SELECT a.project_id FROM job_instances ji JOIN agents a ON a.id=ji.agent_id AND a.tenant_id=ji.tenant_id WHERE ji.id=? AND ji.tenant_id=?';
+        sql = 'SELECT COALESCE(t.project_id, a.project_id) AS project_id FROM job_instances ji LEFT JOIN tasks t ON t.id=ji.task_id AND t.tenant_id=ji.tenant_id JOIN agents a ON a.id=ji.agent_id AND a.tenant_id=ji.tenant_id WHERE ji.id=? AND ji.tenant_id=?';
         id = instance[1];
     }
     if (!sql)

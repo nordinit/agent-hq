@@ -640,7 +640,7 @@ router.get('/task-events/receipts', async (req: Request, res: Response) => {
     if (!identity) return res.status(401).json({ error: 'MCP API key is required', code: 'mcp_api_key_missing' });
 
     const db = getDb();
-    const assignedProjectId = await getAssignedProjectId(db, identity);
+    const assignedProjectId = req.assignedRequestProjectId === undefined ? await getAssignedProjectId(db, identity) : req.assignedRequestProjectId;
     if (!assignedProjectId) {
       return res.status(403).json({
         error: `${identity.agentSlug} does not have an assigned project for external task-event management.`,
@@ -713,7 +713,7 @@ router.get('/task-events/receipts/:receiptId', async (req: Request, res: Respons
     if (!identity) return res.status(401).json({ error: 'MCP API key is required', code: 'mcp_api_key_missing' });
 
     const db = getDb();
-    const assignedProjectId = await getAssignedProjectId(db, identity);
+    const assignedProjectId = req.assignedRequestProjectId === undefined ? await getAssignedProjectId(db, identity) : req.assignedRequestProjectId;
     if (!assignedProjectId) {
       return res.status(403).json({
         error: `${identity.agentSlug} does not have an assigned project for external task-event management.`,

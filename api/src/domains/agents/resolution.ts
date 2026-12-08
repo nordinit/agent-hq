@@ -20,7 +20,7 @@ export interface ResolutionEntry {
   execution_approval?: {state:'approval_present'|'held';revision_id:string|null;digest:string|null;reason:string};
 }
 export interface AgentResolution {
-  agent: { id: number; name: string; enabled: boolean; runtime_type: string; model: string | null };
+  agent: { id: number; name: string; enabled: boolean; runtime_type: string | null; model: string | null };
   sources: ResolutionSource[];
   entries: ResolutionEntry[];
   context: { team_id: number | null; team_name: string | null; section: string; workflow_id: number | null };
@@ -61,10 +61,12 @@ export function describeAssignments(kind: 'tool' | 'mcp', candidates: { teamRows
 export async function getAgentResolution(db: Db, agentId: number, tenantId: number, workflowId: number | null = null): Promise<AgentResolution> {
   const agent = await db.get<Row>(`SELECT id, name, enabled, runtime_type, model, skill_names, project_id FROM agents WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL`, agentId, tenantId);
   if (!agent) throw Object.assign(new Error('Agent not found'), { status: 404 });
+  let workflowProject = agent.project_id;
   let workflowOwner: number | null = null;
   if (workflowId !== null) {
-    const workflow = await db.get<Row>(`SELECT id, team_id FROM workflows WHERE id = ? AND tenant_id = ? AND project_id = ?`, workflowId, tenantId, agent.project_id);
+    const workflow = await db.get<Row>(`SELECT id, team_id, project_id FROM workflows WHERE id = ? AND tenant_id = ? AND project_id IN (SELECT project_id FROM agent_project_memberships WHERE agent_id = ?)`, workflowId, tenantId, agentId);
     if (!workflow) throw Object.assign(new Error('Workflow not found in this agent’s project'), { status: 404 });
+    workflowProject = workflow.project_id;
     workflowOwner = workflow.team_id == null ? null : Number(workflow.team_id);
   }
   const [teams, tools, servers, skills, policy, teamId] = await Promise.all([
@@ -85,8 +87,8 @@ export async function getAgentResolution(db: Db, agentId: number, tenantId: numb
         ...(policy.policy_mode === 'explicit' ? [{ source_id: 'agent', state: c.enabled ? 'active' as const : 'opted_out' as const, explanation: c.explicit_enabled === null ? 'Not listed in the explicit policy; therefore unavailable.' : c.enabled ? 'Enabled in the explicit policy.' : 'Disabled in the explicit policy.' }] : [])],
     })),
   ];
-  const workflows = await db.all<{ id: number; name: string }>(`SELECT id, name FROM workflows WHERE tenant_id = ? AND project_id = ? ORDER BY name`, tenantId, agent.project_id);
-  const graph = workflowId === null ? null : await getWorkflowGraph(db, { project_id: agent.project_id, workflow_id: workflowId, tenant_id: tenantId });
+  const workflows = await db.all<{ id: number; name: string }>(`SELECT id, name FROM workflows WHERE tenant_id = ? AND project_id IN (SELECT project_id FROM agent_project_memberships WHERE agent_id = ?) ORDER BY name`, tenantId, agentId);
+  const graph = workflowId === null ? null : await getWorkflowGraph(db, { project_id: workflowProject, workflow_id: workflowId, tenant_id: tenantId });
   const routing = graph?.nodes.flatMap(node => node.assignments.filter(a => a.agent_id === agentId).map(a => ({ status: node.id, task_type: a.task_type, rule_id: a.rule_id, effective: a.enabled && a.effective_for_workflow }))) ?? [];
   const findings: AgentResolution['findings'] = [];
   const approvals=await db.all<{resource_kind:string;resource_id:number;revision_id:string;digest:string}>(`SELECT b.resource_kind,b.resource_id,b.revision_id,r.digest FROM execution_bindings b JOIN executable_revisions r ON r.id=b.revision_id AND r.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.enabled=1 AND (b.expires_at IS NULL OR b.expires_at>now()) AND r.published_at IS NOT NULL AND r.revoked_at IS NULL AND ((b.subject_kind='agent' AND b.subject_id=?) OR (b.subject_kind='team' AND b.subject_id=ANY(?::bigint[]))) ORDER BY CASE WHEN b.subject_kind='agent' THEN 0 ELSE 1 END,b.id`,tenantId,agentId,teams.map(t=>Number(t.id)));
@@ -107,7 +109,7 @@ export async function getAgentResolution(db: Db, agentId: number, tenantId: numb
   if (policy.policy_mode === 'explicit' && blocked.length) findings.push({ code: 'defaults_replaced', severity: 'info', message: `The explicit permission policy excludes ${blocked.length} capabilities that the default policy enables. This may be intentional.` });
   for (const entry of entries.filter(e => e.kind !== 'permission' && !e.effective)) findings.push({ code: 'excluded_resource', severity: 'info', entry_id: entry.id, message: `${entry.label} is excluded: ${entry.sources[0]?.explanation}` });
   return {
-    agent: { id: agentId, name: String(agent.name), enabled: Number(agent.enabled) === 1, runtime_type: String(agent.runtime_type ?? 'openclaw'), model: agent.model == null ? null : String(agent.model) },
+    agent: { id: agentId, name: String(agent.name), enabled: Number(agent.enabled) === 1, runtime_type: agent.runtime_type == null ? null : String(agent.runtime_type), model: agent.model == null ? null : String(agent.model) },
     sources: [{ id: 'defaults', label: 'Built-in permission defaults', href: `/agents/${agentId}` }, ...teams.map(t => ({ id: `team:${t.id}`, label: String(t.name), primary: Number(t.is_primary) === 1, href: `/teams/${t.id}` })), { id: 'agent', label: String(agent.name), href: `/agents/${agentId}` }],
     workflows, routing, entries, context: { team_id: teamId, team_name: teamContext?.teamName ?? null, section: teamContext?.section ?? '', workflow_id: workflowId }, policy_revision: agentMcpPolicyRevision(policy), policy_mode: policy.policy_mode, findings,
   };

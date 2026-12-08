@@ -52,6 +52,7 @@ declare global {
       projectTaskLifecycle?: ProjectTaskLifecycleAuthorization;
       /** Assigned project selected by MCP capability authorization, never caller JSON. */
       metricsProjectId?: number;
+      assignedRequestProjectId?: number | null;
       projectObservationAll?: boolean;
     }
   }
@@ -861,10 +862,40 @@ async function getScopedInstanceContexts(db: Db, identity: McpApiIdentity): Prom
   }));
 }
 
-async function getCanonicalAgentProjectId(db: Db, identity: McpApiIdentity): Promise<number | null> {
-  if (!await hasColumn(db, 'agents', 'project_id')) return null;
-  const row = await db.get(`SELECT project_id FROM agents WHERE id = ? AND tenant_id = ? LIMIT 1`, identity.agentId, identity.tenantId) as { project_id: number | null } | undefined;
-  return parsePositiveInt(row?.project_id);
+/** Resolve the project of this request. Existing capability-specific checks below still
+ * validate every referenced resource and distinguish active-run grants from assigned-project grants. */
+async function requestMembershipProject(db: Db, identity: McpApiIdentity, req: Request, path: string): Promise<number | null> {
+  const members = await db.all<{project_id: number}>(`SELECT m.project_id FROM agent_project_memberships m
+    JOIN agents a ON a.id = m.agent_id WHERE m.agent_id = ? AND m.tenant_id = ?
+    ORDER BY (m.project_id = a.project_id) DESC, m.project_id`, identity.agentId, identity.tenantId);
+  if (members.length <= 1) return members[0]?.project_id ?? null;
+  const body = requestBodyRecord(req.body);
+  const candidate = parsePositiveInt(firstPresent(req.query.project_id, body.project_id,
+    requestBodyRecord(body.scope).project_id, requestBodyRecord(requestBodyRecord(body.definition).scope).project_id));
+  let target = candidate;
+  const [, resource, idText] = path.split('/');
+  const id = parsePositiveInt(idText);
+  const workflow = parsePositiveInt(body.workflow_id ?? req.query.workflow_id);
+  if (resource === 'projects' && id != null) target = id;
+  else if (resource === 'tasks' && id != null) target = await db.value<number>('SELECT project_id FROM tasks WHERE id = ? AND tenant_id = ?', id, identity.tenantId) ?? null;
+  else if (resource === 'recurring-task-series' && id != null) target = await getRecurringTaskSeriesProjectId(db, id);
+  else if ((resource === 'workflows' && id != null) || workflow != null) target = await db.value<number>('SELECT project_id FROM workflows WHERE id = ? AND tenant_id = ?', resource === 'workflows' && id != null ? id : workflow, identity.tenantId) ?? null;
+  else if (candidate == null) {
+    const rule = path.match(/^\/(?:routing\/(?:assignment-rules|rules)|assignment-rules|routing-rules)\/(\d+)$/);
+    const transition = path.match(/^\/routing\/transitions\/(\d+)$/);
+    const requirement = path.match(/^\/routing\/transition-requirements\/(\d+)$/);
+    const receipt = path.match(/^\/external\/task-events\/receipts\/(\d+)$/);
+    if (rule) target = (await getRoutingRuleScopeFromRuleId(db, Number(rule[1]), identity.tenantId))?.projectId ?? null;
+    else if (transition) target = (await getRoutingTransitionScopeFromTransitionId(db, Number(transition[1]), identity.tenantId))?.projectId ?? null;
+    else if (requirement) target = (await getTransitionRequirementScopeFromRequirementId(db, Number(requirement[1]), identity.tenantId))?.projectId ?? null;
+    else if (receipt) target = await db.value<number>(`SELECT t.project_id FROM external_task_event_receipts r
+      JOIN tasks t ON t.id = r.task_id WHERE r.id = ? AND t.tenant_id = ?`, Number(receipt[1]), identity.tenantId) ?? null;
+    else if (resource === 'agents' && id != null) target = await db.value<number>(`SELECT project_id FROM agent_project_memberships
+      WHERE agent_id = ? AND tenant_id = ? AND project_id = ANY(?::bigint[]) ORDER BY project_id LIMIT 1`,
+      id, identity.tenantId, members.map(m => m.project_id)) ?? null;
+    else return members[0].project_id;
+  }
+  return members.some(m => m.project_id === target) ? target : null;
 }
 
 async function getTenantAgentProjectId(db: Db, identity: McpApiIdentity, agentId: number): Promise<number | null | undefined> {
@@ -930,16 +961,7 @@ async function loadAgentHostExecutionFields(db: Db, identity: McpApiIdentity, ag
 }
 
 async function agentBelongsToProject(db: Db, identity: McpApiIdentity, agentId: number, projectId: number): Promise<boolean> {
-  if (!await hasTable(db, 'agents')) return false;
-  const hasAgentTenant = await hasColumn(db, 'agents', 'tenant_id');
-  const row = await db.get(`
-    SELECT project_id
-    FROM agents
-    WHERE id = ?
-      ${hasAgentTenant ? 'AND tenant_id = ?' : ''}
-    LIMIT 1
-  `, agentId, ...(hasAgentTenant ? [identity.tenantId] : [])) as { project_id: number | null } | undefined;
-  return parsePositiveInt(row?.project_id) === projectId;
+  return !!await db.get('SELECT 1 FROM agent_project_memberships WHERE agent_id = ? AND tenant_id = ? AND project_id = ?', agentId, identity.tenantId, projectId);
 }
 
 async function workflowBelongsToProject(db: Db, identity: McpApiIdentity, workflowId: number, projectId: number): Promise<boolean> {
@@ -983,7 +1005,7 @@ async function validateProjectTaskCrudRequestScope(
     if (targetAgentProjectId === undefined) {
       return { ok: false, reason: `Requested agent #${requestedAgentId} is outside the MCP key tenant or does not exist.` };
     }
-    if (targetAgentProjectId !== projectId) {
+    if (!await agentBelongsToProject(db, identity, requestedAgentId, projectId)) {
       return { ok: false, reason: `Requested agent #${requestedAgentId} is outside the assigned project for ${identity.agentSlug}.` };
     }
   }
@@ -1468,7 +1490,17 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   const scopedProjectIds = new Set(taskScopes.map((row) => row.projectId).filter((value): value is number => value != null));
   const scopedWorkflowIds = new Set(taskScopes.map((row) => row.workflowId).filter((value): value is number => value != null));
   const scopedInstanceIds = new Set(instanceScopes.map((row) => row.instanceId));
-  const canonicalAgentProjectId = await getCanonicalAgentProjectId(db, identity);
+  const canonicalAgentProjectId = await requestMembershipProject(db, identity, req, requestPath);
+  req.assignedRequestProjectId = canonicalAgentProjectId;
+  // Project-level authority cannot change credentials, memberships or configuration shared
+  // with a project the caller does not administer.
+  const agentTarget = requestPath.match(/^\/agents\/(\d+)(?:\/|$)/);
+  if (agentTarget && method !== 'GET' && !permissionState.enabledCapabilities.has('admin.full_access') && !identity.globalAdminAccess) {
+    const target = Number(agentTarget[1]);
+    const outside = await db.get(`SELECT 1 FROM agent_project_memberships m WHERE m.agent_id = ?
+      AND NOT EXISTS (SELECT 1 FROM agent_project_memberships own WHERE own.agent_id = ? AND own.project_id = m.project_id AND own.tenant_id = m.tenant_id) LIMIT 1`, target, identity.agentId);
+    if (outside) { res.status(403).json({ code: 'delegation_denied', error: 'This agent also belongs to a project outside your authority.' }); return; }
+  }
 
   const executionCredential=await db.get<{instance_id:number;durable_run_id:string;expires_at:string}>('SELECT instance_id,durable_run_id,expires_at FROM execution_credential_scopes WHERE key_id=?',identity.keyId);
   if(executionCredential) {
@@ -1496,14 +1528,14 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     if(boundary.requirements.includes('runs.dispatch')) {
       const target=await delegationTarget(db,requestPath,requestBodyRecord(req.body),resolvedTenantId);
       const tenantAuthority=permissionState.enabledCapabilities.has('admin.full_access')||identity.globalAdminAccess;
-      if(target&&(!target.exists||(!tenantAuthority&&(canonicalAgentProjectId==null||target.projectId!==canonicalAgentProjectId)))){res.status(403).json({code:'delegation_scope_denied',error:'Delegated execution target is outside the caller’s tenant/project scope. Global reconciliation requires an operator.'});return;}
+      if(target&&(!target.exists||(!tenantAuthority&&(target.projectId==null||!await agentBelongsToProject(db,identity,identity.agentId,target.projectId))))){res.status(403).json({code:'delegation_scope_denied',error:'Delegated execution target is outside the caller’s tenant/project scope. Global reconciliation requires an operator.'});return;}
     }
     if (boundary.effect === 'permission_change'&&/^\/agents\/[^/]+\/mcp-permissions/.test(requestPath)) {
       const target = Number(requestPath.split('/')[2]);
       if (target === identity.agentId) { res.status(403).json({code:'self_elevation_denied',error:'An MCP identity cannot change its own authority.'});return; }
       if (method==='DELETE') { res.status(403).json({code:'delegation_denied',error:'MCP identities must replace grants explicitly; restoring implicit role defaults requires an operator.'});return; }
       const subject=await db.get<{tenant_id:number;project_id:number|null}>('SELECT tenant_id,project_id FROM agents WHERE id=?',target);
-      if(!subject||subject.tenant_id!==resolvedTenantId||(!permissionState.enabledCapabilities.has('admin.full_access')&&!identity.globalAdminAccess&&subject.project_id!==canonicalAgentProjectId)) {res.status(403).json({code:'delegation_denied',error:'Permission target is outside the caller’s tenant/project delegation scope.'});return;}
+      if(!subject||subject.tenant_id!==resolvedTenantId||(!permissionState.enabledCapabilities.has('admin.full_access')&&!identity.globalAdminAccess&&(canonicalAgentProjectId==null||!await agentBelongsToProject(db,identity,target,canonicalAgentProjectId)))) {res.status(403).json({code:'delegation_denied',error:'Permission target is outside the caller’s tenant/project delegation scope.'});return;}
       const proposed = requestBodyRecord(req.body).enabled_capabilities;
       if (Array.isArray(proposed) && proposed.some(k=>typeof k!=='string'||!permissionState.enabledCapabilities.has(k as AgentMcpCapabilityKey))) {
         res.status(403).json({code:'delegation_denied',error:'Cannot delegate a capability the caller does not hold.'});return;
@@ -1796,7 +1828,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
         requiredCapability,
       });
     }
-    if (targetProjectId !== canonicalAgentProjectId) {
+    if (!await agentBelongsToProject(db, identity, targetAgentId, canonicalAgentProjectId)) {
       return deny({
         reason: `Agent #${targetAgentId} is outside the assigned project for ${identity.agentSlug}.`,
         requiredCapability,
@@ -2476,6 +2508,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   // are empty between runs, so an agent could analyze the graph it routes through only while
   // mid-run, and a board-scoped client — which owns no dispatched task at all — never could.
   const routingScopeInScope = async (projectId: number | null, workflowId: number | null): Promise<boolean> => {
+    if (projectId != null && workflowId != null && !await workflowBelongsToProject(db, identity, workflowId, projectId)) return false;
     if (projectId != null && scopedProjectIds.has(projectId)) return true;
     if (workflowId != null && scopedWorkflowIds.has(workflowId)) return true;
     if (canonicalAgentProjectId == null) return false;

@@ -147,7 +147,8 @@ function portableAgent(row: Row): ProjectManifest['agents'][number] {
     job_title: String(row.job_title ?? ''),
     job_instructions: String(row.job_instructions ?? ''),
     system_role: (row.system_role as string | null) ?? null,
-    runtime_type: String(row.runtime_type ?? 'openclaw'),
+    agent_kind: row.agent_kind === 'external' ? 'external' : 'managed',
+    runtime_type: row.agent_kind === 'external' && !row.runtime_type ? null : String(row.runtime_type ?? 'openclaw'),
     runtime_config: parseJson(row.runtime_config, {}),
     model: (row.model as string | null) ?? null,
     preferred_provider: (row.preferred_provider as string | null) ?? null,
@@ -219,7 +220,8 @@ export interface ProjectManifest {
     job_title: string;
     job_instructions: string;
     system_role: string | null;
-    runtime_type: string;
+    agent_kind?: string;
+    runtime_type: string | null;
     runtime_config: unknown;
     model: string | null;
     preferred_provider: string | null;
@@ -281,7 +283,7 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
 
   const warnings: ProjectImportWarning[] = [];
   const tenantId=project.tenant_id==null?null:Number(project.tenant_id);
-  const agentRows=await selectRows(db,'agents','WHERE project_id=? AND tenant_id IS NOT DISTINCT FROM ?',[projectId,tenantId],'name ASC,id ASC');
+  const agentRows=await selectRows(db,'agents','WHERE id IN (SELECT agent_id FROM agent_project_memberships WHERE project_id=?) AND tenant_id IS NOT DISTINCT FROM ?',[projectId,tenantId],'name ASC,id ASC');
   const workflowRows=await selectRows(db,'workflows','WHERE project_id=? AND tenant_id IS NOT DISTINCT FROM ?',[projectId,tenantId],'name ASC,id ASC');
   const agents = agentRows.map(portableAgent);
   const workflows = workflowRows.map(portableWorkflow);
@@ -290,7 +292,7 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
   const agentsByRef = new Map(agents.map((agent) => [agent.ref, agent]));
   const workflowsByType = new Map(workflows.map((workflow) => [workflow.workflow_type, workflow]));
 
-  for (const assignment of await selectRows(db, 'agent_tool_assignments', 'WHERE agent_id IN (SELECT id FROM agents WHERE project_id = ?)', [projectId], 'id ASC')) {
+  for (const assignment of await selectRows(db, 'agent_tool_assignments', 'WHERE agent_id IN (SELECT agent_id FROM agent_project_memberships WHERE project_id = ?)', [projectId], 'id ASC')) {
     const tool = await db.get('SELECT slug, name FROM tools WHERE id = ?', assignment.tool_id) as { slug: string; name: string } | undefined;
     const agent = agentsByRef.get(`agent:${assignment.agent_id}`);
     if (tool && agent) {
@@ -298,7 +300,7 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
     }
   }
 
-  for (const assignment of await selectRows(db, 'agent_mcp_assignments', 'WHERE agent_id IN (SELECT id FROM agents WHERE project_id = ?)', [projectId], 'id ASC')) {
+  for (const assignment of await selectRows(db, 'agent_mcp_assignments', 'WHERE agent_id IN (SELECT agent_id FROM agent_project_memberships WHERE project_id = ?)', [projectId], 'id ASC')) {
     const server = await db.get('SELECT slug, name FROM mcp_servers WHERE id = ?', assignment.mcp_server_id) as { slug: string; name: string } | undefined;
     const agent = agentsByRef.get(`agent:${assignment.agent_id}`);
     if (server && agent) {
@@ -614,7 +616,8 @@ export async function importProjectManifest(
               session_key: sessionKey,
               workspace_path: '',
               status: 'idle',
-              runtime_type: agent.runtime_type ?? 'openclaw',
+              agent_kind: agent.agent_kind === 'external' ? 'external' : 'managed',
+              runtime_type: agent.runtime_type ?? (agent.agent_kind === 'external' ? null : 'openclaw'),
               runtime_config: stringifyStable(agent.runtime_config ?? {}),
               model: agent.model ?? null,
               preferred_provider: agent.preferred_provider ?? null,

@@ -138,7 +138,7 @@ export default function RoutingRulesSection({
     ])
       .then(([r, a, statuses]) => {
         setRules(r.rules);
-        setAgentsList(a.map(ag => ({ id: ag.id, name: ag.name })));
+        setAgentsList(a.filter(agent => agent.agent_kind !== 'external').map(ag => ({ id: ag.id, name: ag.name })));
         setStatusCatalog(statuses.statuses);
       })
       .catch(e => console.error(e))

@@ -162,9 +162,8 @@ export async function createRoutingRule(db: Db, input: Record<string, unknown>) 
     if (typeof taskType === 'string') await requireRoutingRuleTaskTypeForWorkflow(db, validationWorkflowId, taskType);
     await requireRoutingRuleStatusForWorkflow(db, validationWorkflowId, status);
   }
-  if (scope.workflowId) {
-    const workflow = await requireWorkflow(db, scope.workflowId, scope.tenantId);
-    await requireAgentInWorkflowProject(db, workflow, target.agent_id, scope.tenantId);
+  if (scope.projectId != null) {
+    await requireAgentInWorkflowProject(db, { project_id: scope.projectId }, target.agent_id, scope.tenantId);
   }
 
   const hasScopedColumns = await tableHasRoutingRuleScopeColumns(db);
@@ -255,9 +254,8 @@ export async function updateRoutingRule(db: Db, input: Record<string, unknown> &
     if (typeof nextTaskType === 'string') await requireRoutingRuleTaskTypeForWorkflow(db, validationWorkflowId, nextTaskType);
     await requireRoutingRuleStatusForWorkflow(db, validationWorkflowId, nextStatus);
   }
-  if (scope.workflowId) {
-    const workflow = await requireWorkflow(db, scope.workflowId, scope.tenantId);
-    await requireAgentInWorkflowProject(db, workflow, target.agent_id, scope.tenantId);
+  if (scope.projectId != null) {
+    await requireAgentInWorkflowProject(db, { project_id: scope.projectId }, target.agent_id, scope.tenantId);
   }
 
   if (await tableHasRoutingRuleScopeColumns(db)) {

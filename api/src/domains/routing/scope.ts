@@ -610,21 +610,12 @@ export async function resolveRoutingRuleTarget(
   const tenantId = Number.isFinite(Number(input.tenant_id)) ? Number(input.tenant_id) : null;
   const tenant = await tenantPredicateFor(db, 'agents', 'agents', tenantId);
 
-  if (agentId != null && Number.isFinite(agentId)) {
-    const agent = await db.get(`SELECT id FROM agents WHERE id = ?${tenant.sql}`, agentId, ...tenant.params);
-    if (!agent) {
-      throw withStatus(`Agent ${agentId} not found`, 404);
-    }
-    return { agent_id: agentId };
-  }
-
-  if (jobId != null && Number.isFinite(jobId)) {
-    const agent = await db.get(`SELECT id FROM agents WHERE id = ?${tenant.sql}`, jobId, ...tenant.params);
-    if (!agent) {
-      throw withStatus(`Agent ${jobId} not found`, 404);
-    }
-    return { agent_id: jobId };
-  }
-
-  throw withStatus('agent_id is required', 400);
+  const id = agentId ?? jobId;
+  if (id == null || !Number.isFinite(id)) throw withStatus('agent_id is required', 400);
+  const agent = await db.get<{ agent_kind: string }>(
+    `SELECT agent_kind FROM agents WHERE id = ?${tenant.sql}`, id, ...tenant.params,
+  );
+  if (!agent) throw withStatus(`Agent ${id} not found`, 404);
+  if (agent.agent_kind === 'external') throw withStatus('External identities cannot receive dispatch rules', 400);
+  return { agent_id: id };
 }

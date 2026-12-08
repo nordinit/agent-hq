@@ -41,6 +41,7 @@ async function seed(): Promise<void> {
     CHATGPT_MOBILE, 1, 87, 'ChatGPT Mobile', 'chatgpt-mobile', 'agent:chatgpt-mobile:main',
     ATLAS, 1, 86, 'Atlas', 'atlas', 'agent:atlas:main',
     703, 1, 86, 'Retired Mobile', 'retired-mobile', 'agent:retired-mobile:main');
+  await db.run("UPDATE agents SET agent_kind = 'external', oauth_selectable = true WHERE role = 'Remote MCP client'");
   await setOperatorPassword(db, OPERATOR_PASSWORD);
   resetOperatorPasswordLockout();
 }

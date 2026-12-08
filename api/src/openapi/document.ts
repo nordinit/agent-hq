@@ -2423,6 +2423,8 @@ export const openApiDocument: OpenApiDocument = {
         required: ['id', 'name'],
         properties: {
           id: { type: 'integer' },
+          agent_kind: { type: 'string', enum: ['managed', 'external'], description: 'Managed agents run in HQ. External identities authenticate into their assigned project.' },
+          oauth_selectable: { type: 'boolean', description: 'Operator-controlled eligibility for the connector consent screen.' },
           name: { type: 'string' },
           role: { type: 'string', nullable: true },
           job_title: { type: 'string', nullable: true },
@@ -2446,6 +2448,8 @@ export const openApiDocument: OpenApiDocument = {
         type: 'object',
         required: ['name'],
         properties: {
+          agent_kind: { type: 'string', enum: ['managed', 'external'], description: 'Managed agents run in HQ. External identities authenticate into their assigned project.' },
+          oauth_selectable: { type: 'boolean', description: 'Operator-controlled eligibility for the connector consent screen.' },
           name: { type: 'string' },
           role: { type: 'string' },
           session_key: { type: 'string' },
@@ -2464,7 +2468,7 @@ export const openApiDocument: OpenApiDocument = {
       },
       AgentUpdateRequest: {
         allOf: [ref('AgentCreateRequest')],
-        description: 'Any subset of mutable agent fields. Repository ownership fields are workflow-owned and rejected here.',
+        description: 'Agent kind is immutable. External identities support name, role, project_id, enabled and oauth_selectable. Repository settings belong to workflows.',
       },
       RuntimeDriverDiagnosticRequest: {
         type: 'object',

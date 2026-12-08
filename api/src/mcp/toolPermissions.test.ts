@@ -15,6 +15,11 @@ test('every product tool has explicit metadata and every declared capability exi
   for (const name of declaredToolNames()) {
     const requirement = getToolPermissionRequirement(name);
     expect(requirement.length).toBeGreaterThan(0);
+    if (name === 'agent_hq_whoami') {
+      expect(requirement).toEqual([[]]);
+      expect(canDiscoverTool(name, new Set())).toBe(true);
+      continue;
+    }
     for (const clause of requirement) {
       expect(clause.length).toBeGreaterThan(0);
       for (const key of clause) expect(known.has(key)).toBe(true);

@@ -166,7 +166,7 @@ async function resolveProjectOutcomeInstance(db: Db, taskId: number, options: Po
   const task = await db.get(`
     SELECT t.active_instance_id, ji.id AS instance_id, ji.task_id AS instance_task_id, ji.tenant_id AS instance_tenant_id
     FROM tasks t
-    JOIN agents a ON a.id = ? AND a.tenant_id = t.tenant_id AND a.project_id = t.project_id
+    JOIN agent_project_memberships m ON m.agent_id = ? AND m.tenant_id = t.tenant_id AND m.project_id = t.project_id
     LEFT JOIN job_instances ji ON ji.id = t.active_instance_id
     WHERE t.id = ? AND t.tenant_id = ? AND t.project_id = ?
   `, identity.agentId, taskId, identity.tenantId, grant.projectId) as {
@@ -202,7 +202,7 @@ async function auditProjectOutcome(
     INSERT INTO task_history (tenant_id, task_id, changed_by, field, old_value, new_value)
     SELECT t.tenant_id, t.id, ?, 'project_lifecycle_outcome', NULL, ?
     FROM tasks t
-    JOIN agents a ON a.id = ? AND a.tenant_id = t.tenant_id AND a.project_id = t.project_id
+    JOIN agent_project_memberships m ON m.agent_id = ? AND m.tenant_id = t.tenant_id AND m.project_id = t.project_id
     WHERE t.id = ? AND t.tenant_id = ? AND t.project_id = ?
   `, identity.auditActor, detail, identity.agentId, taskId, identity.tenantId, options.projectLifecycle.projectId);
   if (written.changes !== 1 && result.result === 'applied') {

@@ -1,5 +1,7 @@
 'use client';
 import { RuntimeRecoveryBanner } from '@/components/RuntimeRecoveryBanner';
+import { ExternalIdentityForm } from '@/components/agents/ExternalIdentityForm';
+import { AgentProjectsCard } from '@/components/agents/AgentProjectsCard';
 import { AgentMcpAccessCard } from '@/components/agents/AgentMcpAccessCard';
 import { formatDateTime, formatTime } from '@/lib/date';
 
@@ -294,6 +296,7 @@ export default function AgentDetailPage() {
   const [addingMcpServer, setAddingMcpServer] = useState<number | null>(null);
   const [removingMcpServer, setRemovingMcpServer] = useState<number | null>(null);
 
+  const [externalProjects, setExternalProjects] = useState<import('@/lib/api').Project[]>([]);
   // Agent HQ MCP permissions
   const [mcpPermissionPolicy, setMcpPermissionPolicy] = useState<AgentMcpPermissionPolicy | null>(null);
   // Per-server MCP tool allowlists (separate from Agent HQ capability policy)
@@ -592,49 +595,59 @@ export default function AgentDetailPage() {
   // ── Effects ──────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    Promise.all([
-      api.getAgent(id),
-      api.getInstances().then(all => all.filter(i => i.agent_id === id).slice(0, 20)),
-      api.getLogs({ agent_id: id, limit: 30 }),
-      api.getAgentDocs(id),
-      api.getAgentTools(id).catch(() => [] as AgentToolAssignment[]),
-      api.getAgentMcpServers(id).catch(() => [] as AgentMcpAssignment[]),
-      api.getAgentMcpPermissions(id).catch(() => null as AgentMcpPermissionPolicy | null),
-      api.getAgentMcpToolAllowlists(id).catch(() => null as AgentMcpToolAllowlistPolicy | null),
-      api.getTools().catch(() => [] as Tool[]),
-      api.getMcpServers().catch(() => [] as McpServer[]),
-      api.getProviders().catch(() => ({ providers: [] })),
-      api.getSkills().catch(() => [] as import('@/lib/api').SkillEntry[]),
-    ])
-      .then(([a, inst, lg, d, atools, amcp, permissionPolicy, toolAllowlistPolicy, tools, mcpServers, providerResponse, skills]) => {
+    let current = true;
+    api.getAgent(id).then(async a => {
+      if (!current) return;
+      if (a.agent_kind === 'external') {
+        const [policy, projects] = await Promise.all([api.getAgentMcpPermissions(id), api.getProjects()]);
+        if (!current) return;
         setAgent(a);
-        setInstances(inst);
-        setLogs(lg);
-        setDocs(d);
-        setAgentTools(atools);
-        setAgentMcpServers(amcp);
-        setMcpPermissionPolicy(permissionPolicy);
-        setMcpToolAllowlists(toolAllowlistPolicy?.servers ?? []);
-        setMcpToolAllowlistDraft(Object.fromEntries(
-          (toolAllowlistPolicy?.servers ?? []).map((server) => [server.mcp_server_id, server.tool_allowlist.join('\n')]),
-        ));
-        setAllTools(tools);
-        setAllMcpServers(mcpServers);
-        setAllSkills(skills);
-        setProviders(providerResponse.providers);
-        const firstExisting = d.find((doc: AgentDoc) => doc.exists);
-        if (firstExisting) setActiveDoc(firstExisting.filename);
-        if (a.runtime_type === 'claude-code') loadClaudeMd('claude-code');
-        // Auto-enter edit mode if ?mode=edit is in the URL
-        if (searchParams.get('mode') === 'edit') {
-          enterEditMode(a, providerResponse.providers);
-        }
-      })
-      .catch(e => setError(String(e)))
-      .finally(() => setLoading(false));
-
-    void loadConnections();
-    loadProvisionStatus();
+        setExternalProjects(projects);
+        setMcpPermissionPolicy(policy);
+        setEditMode(searchParams.get('mode') === 'edit');
+        return;
+      }
+      void loadConnections();
+      loadProvisionStatus();
+      const [inst, lg, d, atools, amcp, permissionPolicy, toolAllowlistPolicy, tools, mcpServers, providerResponse, skills] = await Promise.all([
+        api.getInstances().then(all => all.filter(i => i.agent_id === id).slice(0, 20)),
+        api.getLogs({ agent_id: id, limit: 30 }),
+        api.getAgentDocs(id),
+        api.getAgentTools(id).catch(() => [] as AgentToolAssignment[]),
+        api.getAgentMcpServers(id).catch(() => [] as AgentMcpAssignment[]),
+        api.getAgentMcpPermissions(id).catch(() => null as AgentMcpPermissionPolicy | null),
+        api.getAgentMcpToolAllowlists(id).catch(() => null as AgentMcpToolAllowlistPolicy | null),
+        api.getTools().catch(() => [] as Tool[]),
+        api.getMcpServers().catch(() => [] as McpServer[]),
+        api.getProviders().catch(() => ({ providers: [] })),
+        api.getSkills().catch(() => [] as import('@/lib/api').SkillEntry[]),
+      ]);
+      if (!current) return;
+      setAgent(a);
+      setInstances(inst);
+      setLogs(lg);
+      setDocs(d);
+      setAgentTools(atools);
+      setAgentMcpServers(amcp);
+      setMcpPermissionPolicy(permissionPolicy);
+      setMcpToolAllowlists(toolAllowlistPolicy?.servers ?? []);
+      setMcpToolAllowlistDraft(Object.fromEntries(
+        (toolAllowlistPolicy?.servers ?? []).map((server) => [server.mcp_server_id, server.tool_allowlist.join('\n')]),
+      ));
+      setAllTools(tools);
+      setAllMcpServers(mcpServers);
+      setAllSkills(skills);
+      setProviders(providerResponse.providers);
+      const firstExisting = d.find((doc: AgentDoc) => doc.exists);
+      if (firstExisting) setActiveDoc(firstExisting.filename);
+      if (a.runtime_type === 'claude-code') loadClaudeMd('claude-code');
+      // Auto-enter edit mode if ?mode=edit is in the URL
+      if (searchParams.get('mode') === 'edit') {
+        enterEditMode(a, providerResponse.providers);
+      }
+    }).catch(e => { if (current) setError(String(e)); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
   }, [id]);
 
   // Fetch dynamic models when MiniMax (or any dynamic-model provider) is selected in edit mode
@@ -714,15 +727,38 @@ export default function AgentDetailPage() {
         <ArrowLeft className="w-4 h-4" />
       </Button>
       <div className="flex flex-wrap items-center gap-2">
-        <StatusDot status={agent.status} />
+        {agent.agent_kind !== 'external' && <StatusDot status={agent.status} />}
         <h1 className="text-2xl font-bold text-white">{agent.name}</h1>
         <span className="text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded whitespace-nowrap">
           Agent #{agent.id}
         </span>
       </div>
-      <Badge variant={agent.status}>{agent.status}</Badge>
+      {agent.agent_kind === 'external' ? <span className="text-sm text-cyan-300">External</span> : <Badge variant={agent.status}>{agent.status}</Badge>}
     </div>
   );
+
+  if (agent.agent_kind === 'external') {
+    const finishEdit = () => { setEditMode(false); router.replace(`/agents/${id}`); };
+    return <div className="space-y-6">
+      {identityHeader}
+      <Card>
+        {editMode ? <ExternalIdentityForm agent={agent} projects={externalProjects} onCancel={finishEdit}
+          onSave={updated => { setAgent(updated); finishEdit(); }} /> : <>
+          <div className="flex items-center justify-between"><h2 className="font-semibold">External identity</h2>
+            <Button size="sm" onClick={() => setEditMode(true)}>Edit identity</Button></div>
+          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+            <div><dt className="text-slate-400">Role</dt><dd>{agent.role}</dd></div>
+            <div><dt className="text-slate-400">OAuth consent</dt><dd>{agent.oauth_selectable ? 'Selectable' : 'Off'}</dd></div>
+            <div><dt className="text-slate-400">API key</dt><dd>{agent.has_active_api_key ? 'Active' : 'None active'}</dd></div>
+            <div><dt className="text-slate-400">Last authenticated activity</dt><dd>{agent.last_authenticated_at ? formatDateTime(agent.last_authenticated_at) : 'No recorded access'}</dd></div>
+            {Boolean(agent.connected_clients?.length) && <div><dt className="text-slate-400">Connected as {agent.name}</dt><dd>{agent.connected_clients?.join(', ')} · OAuth</dd></div>}
+          </dl>
+        </>}
+      </Card>
+      <AgentProjectsCard agent={agent} onChange={setAgent} />
+      <AgentMcpAccessCard agentId={id} agentName={agent.name} policy={mcpPermissionPolicy} onPolicyChange={setMcpPermissionPolicy} />
+    </div>;
+  }
 
   // ── Edit mode render ─────────────────────────────────────────────────────────
 
@@ -1722,6 +1758,7 @@ export default function AgentDetailPage() {
         </Card>
       </div>
 
+      <AgentProjectsCard agent={agent} onChange={setAgent} />
       <AgentMcpAccessCard key={agent.id} agentId={agent.id} agentName={agent.name}
         policy={mcpPermissionPolicy} onPolicyChange={setMcpPermissionPolicy} />
 

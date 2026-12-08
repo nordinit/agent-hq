@@ -45,7 +45,7 @@ export async function getMatchingAssignmentRules(db: Db, task: AssignmentRuleSco
   const workflowRepoSelect = hasWorkflowRepoColumns
     ? 's.repo_path as workflow_repo_path, s.repo_url as workflow_repo_url, s.repo_access_mode as workflow_repo_access_mode,'
     : 'NULL as workflow_repo_path, NULL as workflow_repo_url, NULL as workflow_repo_access_mode,';
-  const projectJoin = hasProjectsTable ? 'LEFT JOIN projects p ON p.id = a.project_id' : '';
+  const projectJoin = hasProjectsTable ? 'LEFT JOIN projects p ON p.id = ?' : '';
   const workflowJoin = hasWorkflowRepoColumns ? 'LEFT JOIN workflows s ON s.id = COALESCE(rr.workflow_id, ?)' : '';
 
   const tenantCondition = [
@@ -71,10 +71,11 @@ export async function getMatchingAssignmentRules(db: Db, task: AssignmentRuleSco
              ${workflowRepoSelect}
              a.os_user
       FROM workflow_task_routing_rules rr
-      JOIN agents a ON a.id = rr.agent_id AND a.enabled = 1
+      JOIN agents a ON a.id = rr.agent_id AND a.enabled = 1 AND a.agent_kind = 'managed'
       ${projectJoin}
       ${workflowJoin}
       WHERE ${scopeCondition}
+        ${task.project_id != null ? 'AND EXISTS (SELECT 1 FROM agent_project_memberships m WHERE m.agent_id = a.id AND m.project_id = ?)' : ''}
         ${tenantCondition ? `AND ${tenantCondition}` : ''}
         ${routingRuleEnabledCondition}
         AND rr.status = ?
@@ -83,7 +84,7 @@ export async function getMatchingAssignmentRules(db: Db, task: AssignmentRuleSco
                CASE WHEN rr.task_type = ? THEN 0 ELSE 1 END,
                rr.priority DESC,
                rr.id ASC
-    `, ...(hasWorkflowRepoColumns ? [task.workflow_id ?? null] : []), ...params, ...tenantParams, status, task.task_type ?? null, task.workflow_id ?? null, task.task_type ?? null) as AssignmentRuleRow[];
+    `, ...(hasProjectsTable ? [task.project_id ?? null] : []), ...(hasWorkflowRepoColumns ? [task.workflow_id ?? null] : []), ...params, ...(task.project_id != null ? [task.project_id] : []), ...tenantParams, status, task.task_type ?? null, task.workflow_id ?? null, task.task_type ?? null) as AssignmentRuleRow[];
 
   const loadWorkflowScopedRules = async (status: string): Promise<AssignmentRuleRow[]> => {
     if (!task.workflow_id) return [];

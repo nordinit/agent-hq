@@ -7,6 +7,8 @@ const encodeSkillFilePath = (filePath: string): string =>
 export const agentsClient = {
 // Agents
 getAgents: (projectId?: number | null) => apiFetch<Agent[]>(projectId ? `/api/v1/agents?project_id=${projectId}` : '/api/v1/agents'),
+changeAgentProject: (agentId: number, projectId: number, add: boolean) =>
+  apiFetch<void>(`/api/v1/agents/${agentId}/projects/${projectId}`, { method: add ? 'PUT' : 'DELETE' }),
 getSetupStatus: () => apiFetch<SetupStatus>('/api/v1/setup/status'),
 completeOnboarding: () =>
   apiFetch<{ ok: boolean; onboarding_completed: boolean; onboarding_provider_gate_passed: boolean }>('/api/v1/setup/onboarding/complete', { method: 'POST' }),

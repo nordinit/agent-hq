@@ -3,6 +3,16 @@ import { McpDomainContext } from '../registrar';
 
 export function registerAgentsTools(ctx: McpDomainContext) {
   const { api, registerTool, wrap } = ctx;
+  registerTool(
+    ['agent_hq_whoami'],
+    'Show the authenticated Agent HQ identity, project, credential type and effective capabilities.',
+    {},
+    () => wrap(async () => {
+      const { identity, enabled_capabilities } = await api.getEffectiveAccess();
+      return { identity, enabled_capabilities };
+    })(),
+    { domain: 'agents', rest_paths: ['/api/v1/mcp/access'] },
+  );
   const taskTypeSchema = z.string().min(1);
 
   registerTool(
@@ -34,6 +44,7 @@ export function registerAgentsTools(ctx: McpDomainContext) {
     ['agent_hq_create_agent'],
     'Create a new agent. Repository settings are workflow-owned and must be configured on workflows, not agents.',
     {
+      agent_kind: z.enum(['managed', 'external']).optional(),
       name: z.string().min(1).describe('Agent name'),
       role: z.string().optional().describe('Role label'),
       session_key: z.string().optional().describe('Session key for openclaw agents'),

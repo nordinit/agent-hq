@@ -1692,8 +1692,10 @@ async function claimTaskDispatch(db: Db, job: JobRow, task: CandidateTask, routi
   return db.withTransaction(async db => {
     // A real agent row lock serializes different tasks competing for the same
     // agent. The task row lock also serializes different agents for one task.
-    const agent = await db.get<{ enabled: number }>('SELECT enabled FROM agents WHERE id = ? FOR UPDATE', job.agent_id);
+    const agent = await db.get<{ enabled: number }>("SELECT enabled FROM agents WHERE id = ? AND agent_kind = 'managed' FOR UPDATE", job.agent_id);
     if (!agent?.enabled) return null;
+    if (task.project_id != null && !await db.get(
+      'SELECT 1 FROM agent_project_memberships WHERE agent_id = ? AND project_id = ?', job.agent_id, task.project_id)) return null;
     const current = await db.get<CandidateTask>('SELECT * FROM tasks WHERE id = ? FOR UPDATE', task.id);
     if (!current || current.active_instance_id != null || current.status !== task.status
       || current.workflow_id !== task.workflow_id || current.task_type !== task.task_type

@@ -68,7 +68,7 @@ export function AgentResolutionGraph({ agentId }: { agentId: number }) {
       </div>
       <div className="mt-4 flex flex-wrap gap-3">
         <label className="text-xs text-slate-400">Dispatch context<select aria-label="Workflow context" className={`${fieldClass} block mt-1 max-w-xs`} value={workflowId ?? ''} disabled={busy || draft !== null} onChange={e => setWorkflowId(e.target.value ? Number(e.target.value) : null)}><option value="">No workflow selected</option>{data.workflows.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
-        <div className="text-xs text-slate-400 pt-1">Runtime<p className="text-sm text-slate-100 mt-3">{data.agent.runtime_type}</p></div>
+        <div className="text-xs text-slate-400 pt-1">Runtime<p className="text-sm text-slate-100 mt-3">{data.agent.runtime_type ?? 'Unspecified'}</p></div>
         <div className="text-xs text-slate-400 pt-1">Configured model<p className="text-sm text-slate-100 mt-3">{data.agent.model || 'Runtime default'}</p></div>
         <div className="text-xs text-slate-400 pt-1">Permission policy<p className="text-sm text-slate-100 mt-3">{data.policy_mode}</p></div>
       </div>

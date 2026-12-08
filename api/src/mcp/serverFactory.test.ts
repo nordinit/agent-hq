@@ -32,7 +32,7 @@ test('long-lived server refreshes before listing and calling; catalog stays call
     const denied = await client.callTool({ name: 'agent_hq_get_task', arguments: { task_id: 1 } });
     expect(denied.isError).toBe(true);
     expect(api.getTask).toHaveBeenCalledTimes(1);
-    expect((await client.listTools()).tools).toEqual([]);
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['agent_hq_whoami']);
     expect(notify).toHaveBeenCalled();
     grants = ['workflow_definitions.manage_project_scope','runs.dispatch','host.execute'];
     const changed = await client.listTools();

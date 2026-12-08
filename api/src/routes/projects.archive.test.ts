@@ -150,3 +150,17 @@ describe('project archive', () => {
     expect(await db.value('SELECT count(*) FROM agents WHERE id = 23 AND deleted_at IS NULL')).toBe(0);
   });
 });
+
+it('adds a project concurrently, lists both rosters and preserves a shared agent when its primary project is deleted', async () => {
+  const root = '/api/v1/agents';
+  const add = () => api('PUT', '/21/projects/1', root);
+  expect((await Promise.all([add(), add()])).map(r => r.status)).toEqual([200, 200]);
+  expect((await api('GET', '/21', root)).body.project_ids).toEqual([1, 2]);
+  expect(ids((await api('GET', '?project_id=1', root)).body)).toContain(21);
+  expect(ids((await api('GET', '?project_id=2', root)).body)).toContain(21);
+  await api('POST', '/2/archive');
+  expect((await api('DELETE', '/2')).status).toBe(200);
+  expect((await api('GET', '/21', root)).body).toMatchObject({ id: 21, project_id: 1, project_ids: [1] });
+  expect((await api('DELETE', '/21/projects/1', root)).status).toBe(200);
+  expect((await api('GET', '/21', root)).body.project_ids).toEqual([]);
+});

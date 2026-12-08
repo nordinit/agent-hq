@@ -42,6 +42,7 @@ async function seed(): Promise<void> {
     // Not a remote MCP identity. Atlas resolves to trusted-admin defaults, which is exactly the
     // identity a connector must never be able to select.
     702, 1, 86, 'Atlas', 'atlas', 'agent:atlas:main');
+  await db.run("UPDATE agents SET agent_kind = 'external', oauth_selectable = true WHERE role = 'Remote MCP client'");
   await setOperatorPassword(db, OPERATOR_PASSWORD);
   resetOperatorPasswordLockout();
 }

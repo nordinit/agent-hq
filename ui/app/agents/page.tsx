@@ -1,4 +1,5 @@
 'use client';
+import { ExternalIdentityForm } from '@/components/agents/ExternalIdentityForm';
 import { formatDateTime } from '@/lib/date';
 
 import { useEffect, useMemo, useState } from 'react';
@@ -203,6 +204,7 @@ function codexRuntimeConfigToJson(cfg: CodexRuntimeConfig): string {
 }
 
 function runtimeBadge(agent: Agent) {
+  if (agent.agent_kind === 'external') return <span className="text-xs text-cyan-300">External</span>;
   switch (agent.runtime_type) {
     case 'claude-code':
       return (
@@ -248,6 +250,7 @@ export default function AgentsPage() {
   const [filterProjectId, setFilterProjectId] = useProjectFilterPreference({ validProjectIds });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [agentKind, setAgentKind] = useState<'managed' | 'external'>('managed');
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -356,6 +359,7 @@ export default function AgentsPage() {
       raw_json: '',
       raw_json_expanded: false,
     });
+    setAgentKind('managed');
     setEditId(null);
     setFormError(null);
     setProvision({ phase: 'idle' });
@@ -580,7 +584,7 @@ export default function AgentsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Agents</h1>
-          <p className="text-slate-400 text-sm mt-1">Registered agents and their runtime adapters</p>
+          <p className="text-slate-400 text-sm mt-1">Managed agents and external identities</p>
         </div>
         <Button variant="primary" onClick={openCreate}>
           <Plus className="w-4 h-4" /> New Agent
@@ -624,6 +628,15 @@ export default function AgentsPage() {
       {showForm && (
         <Card className="border-amber-500/30">
           <h2 className="font-semibold text-white mb-4">{editId ? 'Edit Agent' : 'New Agent'}</h2>
+
+          {provision.phase === 'idle' && <label className="mb-4 block text-sm text-slate-300">Agent kind
+            <select value={agentKind} onChange={e => setAgentKind(e.target.value as 'managed' | 'external')}
+              className="ml-3 rounded border border-slate-600 bg-slate-800 px-3 py-2">
+              <option value="managed">Managed</option><option value="external">External</option>
+            </select>
+          </label>}
+          {agentKind === 'external' && <ExternalIdentityForm projects={projects} initialProjectId={filterProjectId}
+            onCancel={() => setShowForm(false)} onSave={agent => router.push(`/agents/${agent.id}`)} />}
 
           {/* Provision success / pending state — shown after create */}
           {provision.phase === 'pending' && (
@@ -676,7 +689,7 @@ export default function AgentsPage() {
             </div>
           )}
 
-          {provision.phase === 'idle' && (
+          {agentKind === 'managed' && provision.phase === 'idle' && (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <label className="block">
@@ -1431,7 +1444,7 @@ export default function AgentsPage() {
             <Card key={agent.id} className="hover:border-slate-600 transition-colors">
               <div className="flex items-start justify-between mb-3">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <StatusDot status={agent.status} />
+                  {agent.agent_kind !== 'external' && <StatusDot status={agent.status} />}
                   <h3 className="font-semibold text-white"><Link href={`/agents/${agent.id}`} className="hover:underline">{agent.name}</Link></h3>
                   <span className="text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded whitespace-nowrap">
                     Agent #{agent.id}
@@ -1465,7 +1478,7 @@ export default function AgentsPage() {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant={agent.status}>{agent.status}</Badge>
+                {agent.agent_kind !== 'external' && <Badge variant={agent.status}>{agent.status}</Badge>}
                 {agent.runtime_recovery && <span className="text-xs text-amber-300">{agent.runtime_recovery.state === 'attention' ? 'Recovery needs attention' : 'Recovering tools'}</span>}
                 <code className="text-xs text-slate-500 bg-slate-700/50 px-1.5 py-0.5 rounded">
                   {agent.session_key}
@@ -1504,7 +1517,7 @@ export default function AgentsPage() {
                   ϟ profile {(agent.runtime_config as HermesRuntimeConfig).profile || '—'}
                 </div>
               )}
-              {agent.last_active && (
+              {agent.agent_kind !== 'external' && agent.last_active && (
                 <p className="text-slate-600 text-xs mt-3">
                   Last active: {formatDateTime(agent.last_active)}
                 </p>

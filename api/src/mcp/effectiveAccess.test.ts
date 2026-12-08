@@ -5,6 +5,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { setupTestDb, teardownTestDb } from '../db/testDb';
+import { listRemoteMcpIdentities } from './oauth/identities';
+import { getMatchingAssignmentRules } from '../services/dispatch/routing/assignmentRules';
+import { resolveRoutingRuleTarget } from '../domains/routing/scope';
 import { getDb } from '../db/client';
 import { authorizeMcpApiRequestIfPresent, issueMcpApiKeyForAgent } from '../lib/mcpApiAuth';
 // Requests authenticate as the operator unless they carry an MCP key of their own.
@@ -72,6 +75,37 @@ describe('identity permissions across API and MCP transports', () => {
     return JSON.parse(content[0].text);
   }
 
+  test('external identities keep their grants and consent settings independent of job titles and routing', async () => {
+    const db = getDb();
+    const url = `${baseUrl}/api/v1/agents`;
+    const write = (path: string, method: string, fields: Record<string, unknown>) =>
+      fetch(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) });
+    const created = await write(url, 'POST', {
+      name: 'File service', agent_kind: 'external', project_id: 1, role: 'Storage', oauth_selectable: true,
+    });
+    expect(created.status).toBe(201);
+    const agent = await created.json() as { id: number };
+    expect(agent).toMatchObject({ agent_kind: 'external', runtime_type: null, preferred_provider: null, model: null, workspace_path: '' });
+    const policy = await (await fetch(`${url}/${agent.id}/mcp-permissions`)).json() as { policy_mode: string; capabilities: Array<{ enabled: boolean }> };
+    expect(policy.policy_mode).toBe('explicit');
+    expect(policy.capabilities.filter((item: {enabled: boolean}) => item.enabled)).toEqual([]);
+    const issued = await issueMcpApiKeyForAgent(db, agent.id);
+    expect((await new AgentHqApiClient(baseUrl, issued.apiKey).getEffectiveAccess()).identity.agent_id).toBe(agent.id);
+    const edited = await write(`${url}/${agent.id}`, 'PUT', { role: 'Attachments' });
+    expect(await edited.json()).toMatchObject({ role: 'Attachments', oauth_selectable: true, has_active_api_key: true, last_authenticated_at: expect.any(String) });
+    expect((await listRemoteMcpIdentities(db)).map(i => i.agentId)).toContain(agent.id);
+    expect((await write(`${url}/${agent.id}`, 'PUT', { runtime_type: 'codex' })).status).toBe(400);
+    expect((await write(`${url}/${agent.id}/provision`, 'POST', {})).status).toBe(400);
+    await expect(resolveRoutingRuleTarget(db, { agent_id: agent.id, tenant_id: 1 })).rejects.toThrow('External identities');
+    await db.run("INSERT INTO workflows (id,tenant_id,project_id,name,workflow_type) VALUES (42,1,1,'Operations','generic')");
+    await db.run(`INSERT INTO workflow_task_routing_rules (tenant_id,project_id,workflow_id,workflow_type,status,agent_id)
+      VALUES (1,1,42,'generic','ready',?), (1,1,42,'generic','ready',7)`, agent.id);
+    const candidates = await getMatchingAssignmentRules(db, { workflow_id: 42, project_id: 1, tenant_id: 1, workflow_type: 'generic', status: 'ready', task_type: null });
+    expect(candidates.map(row => row.agent_id)).toEqual([7]);
+    await write(`${url}/${agent.id}`, 'PUT', { role: 'Remote MCP client', oauth_selectable: false });
+    expect((await listRemoteMcpIdentities(db)).map(i => i.agentId)).not.toContain(agent.id);
+  });
+
   test('self access uses the presented key and remains available with no grants', async () => {
     const scoped = await new AgentHqApiClient(baseUrl, key).getEffectiveAccess();
     const admin = await new AgentHqApiClient(baseUrl, adminKey).getEffectiveAccess();
@@ -81,7 +115,7 @@ describe('identity permissions across API and MCP transports', () => {
     expect(admin.policy_fingerprint).not.toBe(scoped.policy_fingerprint);
     await replaceDelegatorFixturePolicy(getDb(), 7, []);
     const empty = await new AgentHqApiClient(baseUrl, key).getEffectiveAccess();
-    expect(empty.tool_names).toEqual([]);
+    expect(empty.tool_names).toEqual(['agent_hq_whoami']);
     expect(empty.policy_fingerprint).not.toBe(scoped.policy_fingerprint);
     expect((await fetch(`${baseUrl}/api/v1/mcp/access`)).status).toBe(401);
     expect((await fetch(`${baseUrl}/api/v1/mcp/access?tenant_id=2`, { headers: auth() })).status).toBe(403);
@@ -98,7 +132,10 @@ describe('identity permissions across API and MCP transports', () => {
     for (const client of [remote, local]) {
       const rejected = await client.callTool({ name: 'agent_hq_create_workflow_type', arguments: { key: 'stale-list', name: 'Stale', project_id: 1 } });
       expect(rejected.isError).toBe(true);
-      expect((await client.listTools()).tools).toEqual([]);
+      expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['agent_hq_whoami']);
+      expect(await call(client, 'whoami', {})).toMatchObject({ ok: true, data: {
+        identity: { agent_id: 7, project_name: 'Assigned', auth_method: 'api_key' }, enabled_capabilities: [],
+      } });
     }
     expect(await getDb().get("SELECT key FROM workflow_types WHERE key = 'stale-list'")).toBeUndefined();
   });

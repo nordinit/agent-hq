@@ -6,17 +6,13 @@
  * capability policy. It is chosen by the operator at the consent screen instead, from the set
  * below.
  *
- * ELIGIBILITY IS A ROLE MARKER, NOT A LIST OF EVERY AGENT. Only agents provisioned as remote MCP
- * clients qualify. That restriction is load-bearing: the consent form posts back an agent id, and
- * without a server-side eligibility check an operator — or anyone who reached the form — could
- * name an admin-keyed agent's id and mint a connector token with trusted-admin defaults. Selection is always
- * validated against this set, never trusted from the form.
+ * Consent eligibility is an explicit operator-controlled setting, independent of the job title.
  */
 
 import type { Db } from '../../db/adapter/types';
 import { getAgentMcpPermissionPolicy } from '../../lib/mcpApiAuth';
 
-/** Written by provision-remote-mcp-identity.ts; the marker that makes an agent selectable here. */
+/** Written by provision-remote-mcp-identity.ts; the default descriptive role. */
 export const REMOTE_MCP_CLIENT_ROLE = 'Remote MCP client';
 
 export interface ConsentIdentity {
@@ -48,12 +44,12 @@ async function shapeIdentity(db: Db, row: Record<string, unknown>): Promise<Cons
  */
 export async function listRemoteMcpIdentities(db: Db): Promise<ConsentIdentity[]> {
   const rows = await db.all(`
-    SELECT a.id, a.name, a.slug, a.tenant_id, p.name AS project_name
+    SELECT a.id, a.name, a.slug, a.tenant_id, (SELECT string_agg(p.name, ', ' ORDER BY p.name) FROM agent_project_memberships m
+      JOIN projects p ON p.id = m.project_id WHERE m.agent_id = a.id) AS project_name
     FROM agents a
-    LEFT JOIN projects p ON p.id = a.project_id
-    WHERE a.role = ? AND a.enabled = 1
+    WHERE a.agent_kind = 'external' AND a.oauth_selectable AND a.enabled = 1 AND a.deleted_at IS NULL
     ORDER BY a.name ASC
-  `, REMOTE_MCP_CLIENT_ROLE) as Array<Record<string, unknown>>;
+  `) as Array<Record<string, unknown>>;
 
   const identities: ConsentIdentity[] = [];
   for (const row of rows) identities.push(await shapeIdentity(db, row));

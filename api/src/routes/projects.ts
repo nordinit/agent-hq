@@ -1,3 +1,4 @@
+import { changeProjectMembership } from '../domains/agents/projectMemberships';
 import {projectContext} from '../domains/access/projectContext';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../db/client';
@@ -81,11 +82,11 @@ interface Project {
 function projectSelectSql(whereClause = ''): string {
   return `
     SELECT p.*,
-      COUNT(a.id) as agent_count,
+      COUNT(m.agent_id) as agent_count,
       CASE WHEN p.id = CAST((SELECT value FROM app_settings WHERE key = 'default_project_id') AS INTEGER)
         THEN 1 ELSE 0 END as is_default
     FROM projects p
-    LEFT JOIN agents a ON a.project_id = p.id
+    LEFT JOIN agent_project_memberships m ON m.project_id = p.id AND m.tenant_id = p.tenant_id
     ${whereClause}
     GROUP BY p.id
   `;
@@ -118,7 +119,8 @@ async function countRunningProjectInstances(db: ReturnType<typeof getDb>, projec
   const row = await db.get<{ count: number }>(`
     SELECT COUNT(*) as count FROM job_instances ji
     JOIN agents a ON a.id = ji.agent_id
-    WHERE a.project_id = ? AND a.tenant_id = ? AND ji.status IN ('queued', 'dispatched', 'running')
+    LEFT JOIN tasks t ON t.id = ji.task_id
+    WHERE COALESCE(t.project_id, a.project_id) = ? AND a.tenant_id = ? AND ji.status IN ('queued', 'dispatched', 'running')
   `, projectId, tenantId);
   return Number(row?.count ?? 0);
 }
@@ -436,12 +438,13 @@ router.get('/:id/cascade-check', async (req: Request, res: Response) => {
     const runningInstancesRow = await db.get(`
       SELECT COUNT(*) as count FROM job_instances ji
       JOIN agents a ON a.id = ji.agent_id
-      WHERE a.project_id = ? AND a.tenant_id = ? AND ji.status IN ('queued', 'dispatched', 'running')
+      LEFT JOIN tasks t ON t.id = ji.task_id
+      WHERE COALESCE(t.project_id, a.project_id) = ? AND a.tenant_id = ? AND ji.status IN ('queued', 'dispatched', 'running')
     `, req.params.id, tenantId) as { count: number };
 
     const workflowCountRow = await db.get(`SELECT COUNT(*) as count FROM workflows WHERE project_id = ? AND tenant_id = ?`, req.params.id, tenantId) as { count: number };
     const taskCountRow = await db.get(`SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND tenant_id = ?`, req.params.id, tenantId) as { count: number };
-    const agentCountRow = await db.get(`SELECT COUNT(*) as count FROM agents WHERE project_id = ? AND tenant_id = ?`, req.params.id, tenantId) as { count: number };
+    const agentCountRow = await db.get(`SELECT COUNT(*) as count FROM agent_project_memberships WHERE project_id = ? AND tenant_id = ?`, req.params.id, tenantId) as { count: number };
 
     return res.json({
       active_tasks: activeTasksRow.count ?? 0,
@@ -461,61 +464,71 @@ router.get('/:id/cascade-check', async (req: Request, res: Response) => {
 // history still references it). Archiving first is the confirmation step.
 router.delete('/:id', async (req: Request, res: Response) => {
   try {
-    const db = getDb();
-    const tenantId = await resolveTenantIdFromRequest(db, req);
-    const projectId = Number(req.params.id);
-    const project = await db.get(`SELECT * FROM projects ${tenantScopedWhere({ where: 'id = ?' })}`, ...tenantScopedParams(tenantId, [projectId])) as Project | undefined;
-    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const result = await getDb().withTransaction(async db => {
+      const tenantId = await resolveTenantIdFromRequest(db, req);
+      const projectId = Number(req.params.id);
+      const project = await db.get(`SELECT * FROM projects ${tenantScopedWhere({ where: 'id = ?' })} FOR UPDATE`, ...tenantScopedParams(tenantId, [projectId])) as Project | undefined;
+      if (!project) return { status: 404, body: { error: 'Project not found' } };
 
-    if (!project.archived_at) {
-      return res.status(409).json({
-        error: 'Only an archived project can be deleted. Archive it first.',
-        code: 'project_not_archived',
-      });
-    }
+      if (!project.archived_at) {
+        return { status: 409, body: {
+          error: 'Only an archived project can be deleted. Archive it first.',
+          code: 'project_not_archived',
+        } };
+      }
 
-    const runningInstances = await countRunningProjectInstances(db, projectId, tenantId);
-    if (runningInstances > 0) {
-      return res.status(409).json({
-        error: `Project ${projectId} still has ${runningInstances} run(s) in flight. Wait for them to finish, then delete it.`,
-        code: 'project_has_running_instances',
-        running_instances: runningInstances,
-      });
-    }
+      const runningInstances = await countRunningProjectInstances(db, projectId, tenantId);
+      if (runningInstances > 0) {
+        return { status: 409, body: {
+          error: `Project ${projectId} still has ${runningInstances} run(s) in flight. Wait for them to finish, then delete it.`,
+          code: 'project_has_running_instances',
+          running_instances: runningInstances,
+        } };
+      }
 
-    const agents = await db.all<Record<string, unknown>>(
-      'SELECT * FROM agents WHERE project_id = ? AND tenant_id = ? AND deleted_at IS NULL ORDER BY id',
-      projectId,
-      tenantId,
-    );
-    const busy = agents.filter((agent) => agent.status !== 'idle');
-    if (busy.length > 0) {
-      return res.status(409).json({
-        error: `Agents still busy: ${busy.map((agent) => `${agent.name} (${agent.status})`).join(', ')}. Wait until they are idle.`,
-        code: 'project_agents_busy',
-      });
-    }
+      // Serialize assignment changes before deciding which agents the project owns exclusively.
+      await db.all('SELECT id FROM agents WHERE project_id = ? AND tenant_id = ? ORDER BY id FOR UPDATE', projectId, tenantId);
+      const agents = await db.all<Record<string, unknown>>(
+        `SELECT a.* FROM agents a WHERE a.project_id = ? AND a.tenant_id = ? AND a.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM agent_additional_projects m WHERE m.agent_id = a.id AND m.project_id <> a.project_id) ORDER BY a.id`,
+        projectId,
+        tenantId,
+      );
+      const busy = agents.filter((agent) => agent.status !== 'idle');
+      if (busy.length > 0) {
+        return { status: 409, body: {
+          error: `Agents still busy: ${busy.map((agent) => `${agent.name} (${agent.status})`).join(', ')}. Wait until they are idle.`,
+          code: 'project_agents_busy',
+        } };
+      }
 
-    let agentsDeleted = 0;
-    let agentsArchived = 0;
-    for (const agent of agents) {
-      const result = await deleteAgentWithCleanup(db, agent);
-      if (result.archived) agentsArchived++; else agentsDeleted++;
-    }
+      // Promote another membership before the primary project's FK is cleared.
+      const shared = await db.all<{id: number}>(`SELECT a.id FROM agents a WHERE a.project_id = ? AND a.tenant_id = ?
+        AND EXISTS (SELECT 1 FROM agent_additional_projects m WHERE m.agent_id = a.id AND m.project_id <> a.project_id)`, projectId, tenantId);
+      for (const agent of shared) await changeProjectMembership(db, tenantId, agent.id, projectId, false);
 
-    const actor = extractActor(req);
-    await writeProjectAudit(db, project.id, 'project', project.id, 'deleted', actor, {
-            name: project.name, description: project.description,
-          });
+      let agentsDeleted = 0;
+      let agentsArchived = 0;
+      for (const agent of agents) {
+        const result = await deleteAgentWithCleanup(db, agent);
+        if (result.archived) agentsArchived++; else agentsDeleted++;
+      }
 
-    await runTenantScopedDelete(db, { table: 'projects', id: projectId, tenantId });
-    return res.json({
-      ok: true,
-      deleted: true,
-      project_id: projectId,
-      agents_deleted: agentsDeleted,
-      agents_archived: agentsArchived,
+      const actor = extractActor(req);
+      await writeProjectAudit(db, project.id, 'project', project.id, 'deleted', actor, {
+              name: project.name, description: project.description,
+            });
+
+      await runTenantScopedDelete(db, { table: 'projects', id: projectId, tenantId });
+      return { status: 200, body: {
+        ok: true,
+        deleted: true,
+        project_id: projectId,
+        agents_deleted: agentsDeleted,
+        agents_archived: agentsArchived,
+       } };
     });
+    return res.status(result.status).json(result.body);
   } catch (err) {
     return sendRouteError(res, err);
   }
@@ -562,7 +575,8 @@ router.get('/:id/metrics', async (req: Request, res: Response) => {
         COUNT(CASE WHEN ji.status = 'failed' THEN 1 END) as job_runs_failed
       FROM job_instances ji
       JOIN agents a ON a.id = ji.agent_id
-      WHERE a.project_id = ? AND a.tenant_id = ?
+      LEFT JOIN tasks t ON t.id = ji.task_id
+      WHERE COALESCE(t.project_id, a.project_id) = ? AND a.tenant_id = ?
     `, Number(req.params.id), tenantId) as { job_runs_total: number; job_runs_success: number; job_runs_failed: number };
 
     const workflowCount = (await db.get('SELECT COUNT(*) as n FROM workflows WHERE project_id = ? AND tenant_id = ?', Number(req.params.id), tenantId) as { n: number }).n;
@@ -607,8 +621,9 @@ router.get('/:id/jobs', async (req: Request, res: Response) => {
       SELECT a.*, a.name as agent_name, a.session_key as agent_session_key,
              a.job_title as title, p.name as project_name
       FROM agents a
-      LEFT JOIN projects p ON p.id = a.project_id
-      WHERE a.project_id = ? AND a.tenant_id = ?
+      JOIN agent_project_memberships m ON m.agent_id = a.id
+      JOIN projects p ON p.id = m.project_id
+      WHERE m.project_id = ? AND a.tenant_id = ?
       ORDER BY a.created_at DESC
     `, req.params.id, tenantId);
     return res.json(jobs);

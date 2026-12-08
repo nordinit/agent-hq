@@ -162,7 +162,7 @@ function SeriesModal({
   const taskTypeValues = useMemo(() => taskTypes.map(option => option.value), [taskTypes]);
   const statusValues = useMemo(() => statuses.map(status => status.name), [statuses]);
   const selectedProjectWorkflows = workflows.filter(workflow => workflow.project_id === form.project_id);
-  const projectAgents = agents.filter(agent => !form.project_id || agent.project_id === form.project_id || agent.project_id == null);
+  const projectAgents = agents.filter(agent => !form.project_id || (agent.project_ids ?? [agent.project_id]).includes(form.project_id) || agent.project_id == null);
   const validation = {
     title_template: form.title_template.trim() ? undefined : 'Task title template is required.',
     project_id: form.project_id ? undefined : 'Choose the project that will own generated tasks.',
@@ -447,7 +447,7 @@ export default function RecurringTasksPage() {
       .then(([projectList, workflowList, agentList]) => {
         setProjects(projectList);
         setWorkflows(workflowList);
-        setAgents(agentList);
+        setAgents(agentList.filter(agent => agent.agent_kind !== 'external'));
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to load recurring task inputs'));
   }, []);

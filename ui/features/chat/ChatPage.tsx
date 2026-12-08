@@ -155,7 +155,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
 
   const filteredAgents = useMemo(() => {
     if (!projectAgentIds) return agents;
-    return agents.filter(agent => agent.project_id === selectedProjectId || projectAgentIds.has(agent.id));
+    return agents.filter(agent => (agent.project_ids ?? [agent.project_id]).some(id => id === selectedProjectId) || projectAgentIds.has(agent.id));
   }, [agents, projectAgentIds, selectedProjectId]);
 
   const runtimeInstanceIdsRef = useRef<number[]>([]);
@@ -422,7 +422,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
           if (target && openDirectOnLoad) void openDirectChatForAgent(target);
           else setSelectedAgentId(target?.id ?? null);
         } else if (!deepLinkAgentIdRef.current) {
-          const first = agentData.find(agent => !selectedProjectId || agent.project_id === selectedProjectId);
+          const first = agentData.find(agent => !selectedProjectId || (agent.project_ids ?? [agent.project_id]).some(id => id === selectedProjectId));
           if (first) setSelectedAgentId(current => current ?? first.id);
         }
       })

@@ -180,7 +180,7 @@ export default function ProjectDetailPage() {
     if (!addAgentId) return;
     setAddingAgent(true);
     try {
-      await api.updateAgent(Number(addAgentId), { project_id: projectId } as any);
+      await api.changeAgentProject(Number(addAgentId), projectId, true);
       setAddAgentId('');
       load();
     } catch (e) {
@@ -212,7 +212,7 @@ export default function ProjectDetailPage() {
 
   const handleRemoveFromProject = async (id: number) => {
     try {
-      await api.updateAgent(id, { project_id: null } as any);
+      await api.changeAgentProject(id, projectId, false);
       load();
     } catch (e) {
       alert(String(e));
@@ -220,7 +220,7 @@ export default function ProjectDetailPage() {
   };
 
   // Agents not assigned to this project
-  const unassignedAgents = allAgents.filter(a => a.project_id !== projectId);
+  const unassignedAgents = allAgents.filter(a => !projectAgents.some(member => member.id === a.id));
 
   if (loading) return (
     <div className="flex items-center justify-center h-64">
@@ -572,7 +572,8 @@ export default function ProjectDetailPage() {
       {/* Agents Tab */}
       {pageTab === 'agents' && <div className="space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="font-semibold text-white">Assigned Agents</h2>
+          <div><h2 className="font-semibold text-white">Assigned Agents</h2>
+            <p className="text-xs text-slate-400">Assignment applies the agent’s existing project permissions here, including for its connected clients.</p></div>
           {unassignedAgents.length > 0 && (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
               <select

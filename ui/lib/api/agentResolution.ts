@@ -16,7 +16,7 @@ export interface ResolutionEntry {
   execution_approval?: {state:'approval_present'|'held';revision_id:string|null;digest:string|null;reason:string};
 }
 export interface AgentResolution {
-  agent: { id: number; name: string; enabled: boolean; runtime_type: string; model: string | null };
+  agent: { id: number; name: string; enabled: boolean; runtime_type: string | null; model: string | null };
   sources: ResolutionSource[];
   entries: ResolutionEntry[];
   context: { team_id: number | null; team_name: string | null; section: string; workflow_id: number | null };

@@ -141,7 +141,7 @@ export default function WorkflowGraphSection({
     if (!projectId) { setAgents([]); return; }
     let cancelled = false;
     api.getAgents(projectId)
-      .then(list => { if (!cancelled) setAgents(list); })
+      .then(list => { if (!cancelled) setAgents(list.filter(agent => agent.agent_kind !== 'external')); })
       .catch(() => { if (!cancelled) setAgents([]); });
     return () => { cancelled = true; };
   }, [projectId]);

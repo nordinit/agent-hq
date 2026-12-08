@@ -118,7 +118,7 @@ export default function ContextWorkspace() {
   }, []);
 
   const projectAgents = useMemo(
-    () => (selection.projectId ? agents.filter((agent) => agent.project_id === selection.projectId) : agents),
+    () => (selection.projectId ? agents.filter((agent) => (agent.project_ids ?? [agent.project_id]).some(id => id === selection.projectId)) : agents),
     [agents, selection.projectId],
   );
 
@@ -264,7 +264,7 @@ export default function ContextWorkspace() {
             <option value="">All projects</option>
             {projects.map((project) => (
               <option key={project.id} value={project.id}>
-                {project.name} ({agents.filter((agent) => agent.project_id === project.id).length})
+                {project.name} ({agents.filter((agent) => (agent.project_ids ?? [agent.project_id]).some(id => id === project.id)).length})
               </option>
             ))}
           </select>
@@ -279,7 +279,7 @@ export default function ContextWorkspace() {
             {selection.projectId
               ? projectAgents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)
               : projects.map((project) => {
-                  const members = agents.filter((agent) => agent.project_id === project.id);
+                  const members = agents.filter((agent) => (agent.project_ids ?? [agent.project_id]).some(id => id === project.id));
                   return members.length ? (
                     <optgroup key={project.id} label={project.name}>
                       {members.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}

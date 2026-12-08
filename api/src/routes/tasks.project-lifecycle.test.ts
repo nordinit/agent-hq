@@ -244,3 +244,17 @@ it('keeps the applied audit result if response enrichment fails after commit', a
   expect(await audit()).toMatchObject({ result: 'applied' });
   expect(await db.all(`SELECT id FROM task_history WHERE field = 'project_lifecycle_outcome'`)).toHaveLength(1);
 });
+
+it('honors secondary project access on an existing key and revokes it as soon as membership is removed', async () => {
+  const { changeProjectMembership } = await import('../domains/agents/projectMemberships');
+  const read = (id: number) => fetch(`${baseUrl}/tasks/${id}/context`, { headers: { 'x-api-key': apiKey } });
+  await replaceAgentMcpPermissionPolicy(db, 7, ['tasks.read_project_context']);
+  expect((await read(102)).status).toBe(403);
+  expect(await changeProjectMembership(db, 1, 7, 2, true)).toBe(true);
+  expect(await changeProjectMembership(db, 1, 7, 3, true)).toBe(false);
+  expect((await read(101)).status).toBe(200);
+  expect((await read(102)).status).toBe(200);
+  expect((await read(103)).status).toBe(403);
+  await changeProjectMembership(db, 1, 7, 2, false);
+  expect((await read(102)).status).toBe(403);
+});

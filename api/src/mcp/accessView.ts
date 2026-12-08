@@ -18,14 +18,14 @@ export function describeToolAccess(enabledCapabilities: readonly string[]): McpT
     return {
       name, available, requires_any: requirement,
       reason: available
-        ? `Allowed by ${matches.length?matches.map(clause=>clause.join(' + ')).join(' or '):'tenant business administration'}. Resource, field, publication and execution scope are checked on each call.`
+        ? `Allowed by ${matches.length?matches.map(clause=>clause.length ? clause.join(' + ') : 'authenticated self access').join(' or '):'tenant business administration'}. Resource, field, publication and execution scope are checked on each call.`
         : `Requires ${requirement.map(clause => clause.join(' + ')).join(' or ')}${requirement.some(c=>c.some(k=>EXPLICIT_AUTHORITIES.has(k)))?' explicitly; admin is not an override':'.'}`,
     };
   });
 }
 
 export interface McpEffectiveAccess {
-  identity: { agent_id: number; agent_slug: string; key_id: number; key_role: string; tenant_id: number; project_id: number | null };
+  identity: { agent_name?: string; project_name?: string | null; projects?: {id: number; name: string}[]; auth_method?: 'oauth' | 'api_key'; agent_id: number; agent_slug: string; key_id: number; key_role: string; tenant_id: number; project_id: number | null };
   policy_mode: 'default' | 'explicit';
   default_policy: string;
   enabled_capabilities: string[];

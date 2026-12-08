@@ -281,7 +281,7 @@ export default function McpDocsPage() {
                 <li>
                   <span className="font-medium text-slate-200">Remote connector.</span>{' '}
                   Publish Agent HQ over HTTPS with <code className="font-mono text-xs text-cyan-200">AGENT_HQ_PUBLIC_URL</code> set, then add{' '}
-                  <code className="font-mono text-xs text-cyan-200">https://&lt;your-host&gt;/mcp</code> as a custom connector. On the consent screen, pick a Remote MCP client identity.
+                  <code className="font-mono text-xs text-cyan-200">https://&lt;your-host&gt;/mcp</code> as a custom connector. On the consent screen, select the external identity for the project. Call <code className="font-mono">agent_hq_whoami</code> in your connected client to check its identity and access.
                 </li>
                 <li>
                   <span className="font-medium text-slate-200">Local client.</span>{' '}

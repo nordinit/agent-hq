@@ -130,35 +130,33 @@ async function main(): Promise<void> {
   await assertProjectInTenant(db, projectId, tenantId);
 
   const sessionKey = `agent:${options.slug}:main`;
-  const existingAgentId = await resolveExistingAgentId(db, sessionKey);
+  const { agentId, created, policy } = await db.withTransaction(async tx => {
+    const existingAgentId = await resolveExistingAgentId(tx, sessionKey);
 
-  let agentId: number;
-  let created = false;
-  if (existingAgentId) {
-    agentId = existingAgentId;
-    await db.run(
-      // role is re-asserted, not just set on create: it is the marker that makes this identity
-      // selectable on the consent screen, and an agent edited elsewhere could have lost it.
-      `UPDATE agents SET name = ?, slug = ?, role = ?, tenant_id = ?, project_id = ?, enabled = 1 WHERE id = ?`,
-      options.name,
-      options.slug,
-      REMOTE_MCP_CLIENT_ROLE,
-      tenantId,
-      projectId,
-      agentId,
-    );
-  } else {
-    const result = await db.run(`
-      INSERT INTO agents (tenant_id, name, slug, session_key, role, job_title, project_id, enabled, runtime_type, workspace_path)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'openclaw', '')
-    `, tenantId, options.name, options.slug, sessionKey, REMOTE_MCP_CLIENT_ROLE, REMOTE_MCP_CLIENT_ROLE, projectId);
-    agentId = Number(result.lastInsertId);
-    created = true;
-  }
+    let agentId: number;
+    let created = false;
+    if (existingAgentId) {
+      agentId = existingAgentId;
+      const result = await tx.run(
+        `UPDATE agents SET name = ?, slug = ?, oauth_selectable = true, project_id = ?, enabled = 1
+         WHERE id = ? AND tenant_id = ? AND agent_kind = 'external' AND deleted_at IS NULL`,
+        options.name, options.slug, projectId, agentId, tenantId,
+      );
+      if (!result.changes) throw new Error('The session key is already in use by another identity');
+    } else {
+      const result = await tx.run(`
+        INSERT INTO agents (tenant_id, name, slug, session_key, role, job_title, project_id, enabled, agent_kind, oauth_selectable, runtime_type, preferred_provider, workspace_path)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'external', true, NULL, NULL, '')
+      `, tenantId, options.name, options.slug, sessionKey, REMOTE_MCP_CLIENT_ROLE, REMOTE_MCP_CLIENT_ROLE, projectId);
+      agentId = Number(result.lastInsertId);
+      created = true;
+    }
 
-  // Existing identities keep their saved policy unless replacement was explicitly requested.
-  // New identities start with an explicit empty policy, not inherited runtime/admin defaults.
-  const policy = await resolveProvisionedIdentityPolicy(db, agentId, created, options.capabilities);
+    // Existing identities keep their saved policy unless replacement was explicitly requested.
+    // New identities start with an explicit empty policy, not inherited runtime/admin defaults.
+    const policy = await resolveProvisionedIdentityPolicy(tx, agentId, created, options.capabilities);
+    return { agentId, created, policy };
+  });
 
   const existingKeys = await db.all(
     `SELECT id, key_prefix, last_used_at FROM mcp_api_keys WHERE agent_id = ? AND enabled = 1 AND revoked_at IS NULL ORDER BY id DESC`,

@@ -74,7 +74,7 @@ export async function requireTransitionRequirementFieldsForWorkflow(
   await requireTransitionRequirementFieldsForScope(db, { workflowId }, taskType, fieldName, matchField, requirementType);
 }
 
-export async function requireAgentInWorkflowProject(db: Db, workflow: WorkflowRecord, agentId: number, tenantId?: number | null): Promise<void> {
+export async function requireAgentInWorkflowProject(db: Db, workflow: Pick<WorkflowRecord, 'project_id'>, agentId: number, tenantId?: number | null): Promise<void> {
   if (!await tableHasColumn(db, 'agents', 'project_id')) return;
 
   const hasTenant = await tableHasColumn(db, 'agents', 'tenant_id');
@@ -84,7 +84,7 @@ export async function requireAgentInWorkflowProject(db: Db, workflow: WorkflowRe
   if (!agent) {
     throw withStatus(`Agent ${agentId} not found`, 404);
   }
-  if (!agent || agent.project_id === workflow.project_id) return;
+  if (agent.project_id === workflow.project_id || await db.get('SELECT 1 FROM agent_project_memberships WHERE agent_id = ? AND project_id = ?', agentId, workflow.project_id)) return;
 
   throw withStatus(`Agent ${agentId} is not assigned to project ${workflow.project_id}`, 400);
 }
