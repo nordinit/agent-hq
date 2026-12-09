@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import { effectiveAssignmentSql } from '../teams/effectiveAssignmentSql';
 import type { Db } from '../../db/adapter/types';
 import { dependencyPins, checkDependencyPins } from './dependencies';
 import { fetchEffectiveAgentToolRows, fetchEffectiveAgentMcpRows } from '../teams/effectiveCapabilities';
@@ -119,6 +120,39 @@ export async function requireAgentExecutionCapability(db: Db, agentId: number, c
     if (Number(row?.enabled) !== 1)
         throw new ExecutionDenied(`Agent #${agentId} requires explicit ${capability}.`, capability === 'host.execute' ? 'host_execute_missing' : 'tools_execute_missing');
 }
+// Both the launch check and the Approvals list resolve live grants for agent a and revision r.
+const ACTIVE_BINDING_FOR_AGENT = `r.published_at IS NOT NULL AND r.revoked_at IS NULL
+      AND b.enabled=1 AND (b.expires_at IS NULL OR b.expires_at>now())
+      AND ((b.subject_kind='agent' AND b.subject_id=a.id) OR (b.subject_kind='team' AND EXISTS(
+        SELECT 1 FROM team_members tm JOIN teams te ON te.id=tm.team_id AND te.tenant_id=r.tenant_id
+        WHERE tm.agent_id=a.id AND tm.team_id=b.subject_id AND tm.enabled=1 AND te.enabled=1 AND te.deleted_at IS NULL)))`;
+
+export interface McpServerGrant {
+    id: number;
+    slug: string;
+    approved: boolean;
+}
+
+export async function listMcpServerGrants(db: Db, tenantId: number, agentIds: number[]): Promise<Map<number, McpServerGrant[]>> {
+    const rows = await db.all<{ agent_id: number; resource_id: number; slug: string; approved: boolean }>(`
+      SELECT a.id AS agent_id, s.resource_id, s.slug, EXISTS (
+        SELECT 1 FROM executable_revisions r JOIN execution_bindings b ON b.revision_id=r.id AND b.tenant_id=r.tenant_id
+        WHERE r.tenant_id=a.tenant_id AND r.resource_kind='mcp_server' AND r.resource_id=s.resource_id
+          AND ${ACTIVE_BINDING_FOR_AGENT}
+      ) AS approved
+      FROM (${effectiveAssignmentSql('mcp_server')}) s JOIN agents a ON a.id=s.agent_id AND a.enabled=1
+      ORDER BY a.id, s.slug, s.resource_id
+    `, tenantId, agentIds, tenantId);
+    const byAgent = new Map<number, McpServerGrant[]>();
+    for (const row of rows) {
+        const id = Number(row.agent_id);
+        const servers = byAgent.get(id) ?? [];
+        servers.push({ id: Number(row.resource_id), slug: row.slug, approved: row.approved });
+        byAgent.set(id, servers);
+    }
+    return byAgent;
+}
+
 /**
  * The published revision bound to an enabled agent for a resource, directly or through one of its
  * teams; a direct binding wins. Checks no execution capability: approvedExecutable does.
@@ -126,11 +160,7 @@ export async function requireAgentExecutionCapability(db: Db, agentId: number, c
 export async function findBoundRevision(db: Db, tenantId: number, agentId: number, kind: ExecutableKind, resourceId: number, revisionId?: string): Promise<Row | undefined> {
     return db.get<Row>(`SELECT r.*, b.subject_kind AS bound_subject_kind, b.expires_at AS bound_expires_at, b.credential AS bound_credential FROM executable_revisions r JOIN execution_bindings b ON b.revision_id=r.id AND b.tenant_id=r.tenant_id
     JOIN agents a ON a.id=? AND a.tenant_id=r.tenant_id AND a.enabled=1
-    WHERE r.tenant_id=? AND r.resource_kind=? AND r.resource_id=? AND r.published_at IS NOT NULL AND r.revoked_at IS NULL
-      AND b.enabled=1 AND (b.expires_at IS NULL OR b.expires_at>now()) AND (?::text IS NULL OR r.id=?)
-      AND ((b.subject_kind='agent' AND b.subject_id=a.id) OR (b.subject_kind='team' AND EXISTS(
-        SELECT 1 FROM team_members tm JOIN teams te ON te.id=tm.team_id AND te.tenant_id=r.tenant_id
-        WHERE tm.agent_id=a.id AND tm.team_id=b.subject_id AND tm.enabled=1 AND te.enabled=1 AND te.deleted_at IS NULL)))
+    WHERE r.tenant_id=? AND r.resource_kind=? AND r.resource_id=? AND ${ACTIVE_BINDING_FOR_AGENT} AND (?::text IS NULL OR r.id=?)
     ORDER BY CASE WHEN b.subject_kind='agent' THEN 0 ELSE 1 END,b.id LIMIT 1`, agentId, tenantId, kind, resourceId, revisionId ?? null, revisionId ?? null);
 }
 /** Always reload publication/binding state; no cached authorization survives revocation. */

@@ -161,10 +161,40 @@ describe('operator edits approve what they change', () => {
       tool_access: { granted: false, registry_tools: 0, mcp_servers: 1 },
     });
     await replaceAgentMcpPermissionPolicy(db, id, ['host.execute', 'tools.execute']);
-    expect(await read()).toMatchObject({ needs_attention: false, tool_access: { granted: true, mcp_servers: 1 } });
+    const grant = { id: server.lastInsertId, slug: 'review-tools', approved: false };
+    expect(await read()).toMatchObject({ needs_attention: true, mcp_server_grants: [grant], tool_access: { granted: true, mcp_servers: 1 } });
+    const draft = await call('POST', '/execution/revisions', { resource_kind: 'mcp_server', resource_id: server.lastInsertId });
+    expect(draft.status).toBe(201);
+    expect((await call('POST', `/execution/revisions/${draft.body.id}/publish`, { digest: draft.body.digest })).status).toBe(200);
+    expect(await read()).toMatchObject({ needs_attention: true, mcp_server_grants: [grant] });
+    expect((await call('POST', '/execution/bindings', { subject_kind: 'agent', subject_id: id, revision_id: draft.body.id })).status).toBe(200);
+    expect(await read()).toMatchObject({ needs_attention: false, mcp_server_grants: [{ ...grant, approved: true }] });
+    await db.run("UPDATE execution_bindings SET expires_at=now()-interval '1 minute' WHERE revision_id=?", draft.body.id);
+    expect(await read()).toMatchObject({ needs_attention: true, mcp_server_grants: [grant] });
     await replaceAgentMcpPermissionPolicy(db, id, ['host.execute']);
     await db.run('UPDATE mcp_servers SET enabled=0 WHERE id=?', server.lastInsertId);
     expect(await read()).toMatchObject({ needs_attention: false, tool_access: { granted: false, mcp_servers: 0 } });
+  });
+
+  it('accepts active team MCP grants and respects membership, agent opt-outs and revocation', async () => {
+    const id = await createAgent();
+    const db = getDb();
+    const team = (await db.run("INSERT INTO teams(tenant_id,name,slug) VALUES (1,'AP','ap')")).lastInsertId;
+    await db.run('INSERT INTO team_members(team_id,agent_id,enabled) VALUES (?,?,1)', team, id);
+    const server = (await db.run("INSERT INTO mcp_servers(tenant_id,name,slug,transport,url,command) VALUES (1,'Invoices','invoices','streamable-http','https://example.test/mcp','')")).lastInsertId;
+    const draft = (await call('POST', '/execution/revisions', { resource_kind: 'mcp_server', resource_id: server })).body;
+    await call('POST', `/execution/revisions/${draft.id}/publish`, { digest: draft.digest });
+    await call('POST', '/execution/bindings', { subject_kind: 'team', subject_id: team, revision_id: draft.id });
+    const read = async () => (await call('GET', `/execution/approvals?agent_id=${id}`)).body.agents[0].mcp_server_grants;
+    expect(await read()).toEqual([{ id: server, slug: 'invoices', approved: true }]);
+    await db.run('INSERT INTO agent_mcp_assignments(agent_id,mcp_server_id,enabled) VALUES (?,?,0)', id, server);
+    expect(await read()).toEqual([]);
+    await db.run('UPDATE agent_mcp_assignments SET enabled=1 WHERE agent_id=? AND mcp_server_id=?', id, server);
+    await db.run('UPDATE team_members SET enabled=0 WHERE team_id=? AND agent_id=?', team, id);
+    expect(await read()).toEqual([{ id: server, slug: 'invoices', approved: false }]);
+    await db.run('UPDATE team_members SET enabled=1 WHERE team_id=? AND agent_id=?', team, id);
+    await call('POST', `/execution/revisions/${draft.id}/revoke`, {});
+    expect(await read()).toEqual([{ id: server, slug: 'invoices', approved: false }]);
   });
 
   it('keeps agents approved when the operator edits or assigns a skill', async () => {

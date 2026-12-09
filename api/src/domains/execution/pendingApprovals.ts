@@ -7,6 +7,8 @@ import {
   createExecutableDraft,
   executableDigest,
   findBoundRevision,
+  listMcpServerGrants,
+  type McpServerGrant,
   publishExecutable,
   resourceSnapshot,
   stable,
@@ -67,6 +69,7 @@ export interface AgentApprovals {
   agent: { id: number; name: string; project_id: number | null; project_name: string | null; runtime_type: string | null };
   /** Allowed to run on this machine: the host.execute permission. */
   host_execute: boolean;
+  mcp_server_grants: McpServerGrant[];
   tool_access: { granted: boolean; registry_tools: number; mcp_servers: number };
   /** Tasks that could not start because the agent may not run on this machine. */
   host_execute_holds: ApprovalHold[];
@@ -230,7 +233,7 @@ export async function listApprovals(db: Db, tenantId: number, options: { agentId
   const agentIds = agents.map(agent => agent.id);
   const [registryTools, mcpServers] = await Promise.all([
     countEffectiveAssignments(db, tenantId, agentIds, 'tool'),
-    countEffectiveAssignments(db, tenantId, agentIds, 'mcp_server'),
+    listMcpServerGrants(db, tenantId, agentIds),
   ]);
 
   // The workflows each agent is routed to: a rule names its workflow, or covers every workflow of
@@ -311,8 +314,10 @@ export async function listApprovals(db: Db, tenantId: number, options: { agentId
     const hostExecute = agent.host_execute === true || Number(agent.host_execute) === 1;
     const routed = workflows.some((workflow) => workflow.routes.count > 0);
     const checks = [setup, ...workflows];
-    const toolAccess = { granted: agent.tools_execute, registry_tools: registryTools.get(id) ?? 0, mcp_servers: mcpServers.get(id) ?? 0 };
+    const serverGrants = mcpServers.get(id) ?? [];
+    const toolAccess = { granted: agent.tools_execute, registry_tools: registryTools.get(id) ?? 0, mcp_servers: serverGrants.length };
     const needsAttention = agentHolds.length > 0
+      || serverGrants.some(server => !server.approved)
       || (!toolAccess.granted && toolAccess.registry_tools + toolAccess.mcp_servers > 0)
       || checks.some((check) => check.state === 'changed_since_approval')
       || (routed && (!hostExecute || checks.some((check) => check.state !== 'approved')));
@@ -322,6 +327,7 @@ export async function listApprovals(db: Db, tenantId: number, options: { agentId
         project_name: agent.project_name ?? null, runtime_type: agent.runtime_type,
       },
       host_execute: hostExecute,
+      mcp_server_grants: serverGrants,
       tool_access: toolAccess,
       host_execute_holds: agentHolds.filter((hold) => hold.reason_code === 'host_execute_missing').map(brief),
       routed,

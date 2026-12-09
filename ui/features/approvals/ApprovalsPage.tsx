@@ -24,6 +24,7 @@ import {
   type CellStatus,
 } from '@/lib/approvalStatus';
 import { ApprovalDrawer, type ApprovalTarget } from './ApprovalDrawer';
+import { ExecutableRevisionReview } from '@/components/agents/ExecutableRevisionReview';
 import { HowApprovalsWork, StatusChip } from './HowApprovalsWork';
 
 type View = 'attention' | 'all';
@@ -85,10 +86,11 @@ function ReviewToolPermission({ agentId }: { agentId: number }) {
 }
 
 /** The expanded row: every check for one agent, with a plain reason and the action that fits. */
-function AgentChecks({ entry, approvedFor, onReview }: {
+function AgentChecks({ entry, approvedFor, onReview, onBound }: {
   entry: AgentApprovals;
   approvedFor: (workflowId: number, agentId: number) => string[];
   onReview: (target: ApprovalTarget) => void;
+  onBound: () => void;
 }) {
   const name = entry.agent.name;
   const toolAccess = toolAccessStatus(entry);
@@ -113,6 +115,16 @@ function AgentChecks({ entry, approvedFor, onReview }: {
           explanation={toolAccess.detail} holds={[]}>
           {toolAccess.tone === 'attention' && <ReviewToolPermission agentId={entry.agent.id} />}
         </CheckRow>
+        {(entry.mcp_server_grants ?? []).map(server => {
+          const detail = server.approved
+            ? 'An active grant lets this agent use the published revision.'
+            : 'This agent needs an active grant for a published revision of this server.';
+          return <CheckRow key={server.id} name={`${server.slug} MCP server #${server.id}`}
+            status={{ label: server.approved ? 'Approved' : 'Needs approval', tone: server.approved ? 'ok' : 'attention', detail }}
+            explanation={detail} holds={[]}>
+            {!server.approved && <ExecutableRevisionReview agentId={entry.agent.id} mcpServerId={server.id} onBound={onBound} />}
+          </CheckRow>;
+        })}
         <CheckRow name="Agent setup" sub="Instructions, skills, model, credentials" status={setupStatus(entry)}
           explanation={setupExplanation(entry)} holds={entry.setup.holds}>
           {entry.setup.state !== 'approved'
@@ -223,7 +235,7 @@ export default function ApprovalsPage() {
 
     {entries && <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-slate-700 bg-slate-800/40 px-4 py-3 text-sm">
       <span className={stuckTasks > 0 ? 'font-medium text-red-200' : 'text-slate-400'}>
-        {stuckTasks === 0 ? 'No task is waiting on an approval' : `${stuckTasks} ${stuckTasks === 1 ? 'task can’t' : 'tasks can’t'} start`}
+        {stuckTasks === 0 ? 'No active task holds' : `${stuckTasks} ${stuckTasks === 1 ? 'task can’t' : 'tasks can’t'} start`}
       </span>
       <span className={attention.length > 0 ? 'text-amber-200' : 'text-slate-400'}>
         {attention.length} {attention.length === 1 ? 'agent needs' : 'agents need'} your attention
@@ -291,6 +303,8 @@ export default function ApprovalsPage() {
                       </button>
                       <div className="min-w-0">
                         <Link href={`/agents/${entry.agent.id}`} onClick={event => event.stopPropagation()} className="font-semibold text-white hover:text-amber-200">{entry.agent.name}</Link>
+                        {(entry.mcp_server_grants ?? []).filter(server => !server.approved).map(server =>
+                          <p key={server.id} className="text-xs text-amber-200">{server.slug} MCP server #{server.id} needs approval</p>)}
                         <p className="text-xs text-slate-500">{[entry.agent.project_name, entry.agent.runtime_type ?? 'openclaw'].filter(Boolean).join(' · ')}</p>
                       </div>
                     </div>
@@ -306,7 +320,7 @@ export default function ApprovalsPage() {
                 </tr>
                 {open && <tr className="border-b border-slate-700/60 bg-slate-900/40">
                   <td colSpan={6} className="px-3 py-3">
-                    <AgentChecks entry={entry} approvedFor={approvedFor} onReview={target => setReview({ agentId: entry.agent.id, target })} />
+                    <AgentChecks entry={entry} approvedFor={approvedFor} onBound={() => { setMessage('MCP server revision bound to ' + entry.agent.name + '.'); void load(); }} onReview={target => setReview({ agentId: entry.agent.id, target })} />
                   </td>
                 </tr>}
               </Fragment>;

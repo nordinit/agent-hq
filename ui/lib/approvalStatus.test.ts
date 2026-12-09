@@ -31,6 +31,7 @@ function workflow(name: string, state: WorkflowCheck['state'], extra: Partial<Wo
 function agent(extra: Partial<AgentApprovals> = {}): AgentApprovals {
   return {
     agent: { id: 1, name: 'Reviewer', project_id: 99, project_name: 'Agency', runtime_type: 'claude-code' },
+    mcp_server_grants: [],
     host_execute: true, host_execute_holds: [], routed: true, needs_attention: true, holds: [],
     tool_access: { granted: false, registry_tools: 0, mcp_servers: 0 },
     setup: { resource_kind: 'agent_runtime', resource_id: 1, resource_name: "Reviewer's setup", state: 'approved', digest: 'd', approved_revision_id: '1', changes: [], error: null, holds: [] },

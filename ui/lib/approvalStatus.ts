@@ -160,6 +160,9 @@ export function workflowExplanation(entry: AgentApprovals, check: WorkflowCheck,
 export function stillNeeded(entry: AgentApprovals, target: 'permission' | SetupCheck, grantingPermission: boolean): string[] {
   const needed: string[] = [];
   if (toolAccessStatus(entry).tone === 'attention') needed.push('enabling tools.execute for its assigned tools or MCP servers');
+  for (const server of entry.mcp_server_grants ?? []) {
+    if (!server.approved) needed.push(`approving ${server.slug} MCP server #${server.id}`);
+  }
   if (target !== 'permission' && !entry.host_execute && !grantingPermission) needed.push('allowing it to run on this machine');
   if (target === 'permission' || target.resource_kind === 'workflow_setup') {
     if (entry.setup.state !== 'approved') needed.push(`approving ${entry.agent.name}'s own setup`);
