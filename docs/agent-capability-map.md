@@ -41,7 +41,7 @@ Every setting in the drawer says what it is, why it needs your approval, and whe
 
 **Approve** approves exactly what the drawer showed you. If the setup changes again before you select it, nothing is approved and the page asks you to review the new change. Only the operator can approve here; an agent's key can't.
 
-An assigned MCP server appears in **Needs attention** when the agent has no active grant for a published revision. The check includes enabled team assignments and respects agent opt-outs. Expand the agent and choose **Review revision** for the named server. Review its snapshot, publish the reviewed revision if needed, then select **Bind to this agent**. The page refreshes after binding.
+An assigned MCP server appears in **Needs attention** when the agent has no active grant for a published revision. The check includes enabled team assignments and respects agent opt-outs. Choose **Review** beside the named server. Check the server configuration and choose **Approve**. Agent HQ publishes that exact revision and grants the selected agent access in one transaction. If the configuration changes during review, reload the review before approving.
 
 **Review and approve executable revisions** on this page still works on one revision at a time, by kind and ID, for tools and MCP servers as well.
 

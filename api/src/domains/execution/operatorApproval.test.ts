@@ -176,6 +176,52 @@ describe('operator edits approve what they change', () => {
     expect(await read()).toMatchObject({ needs_attention: false, tool_access: { granted: false, mcp_servers: 0 } });
   });
 
+  it('approves exactly the reviewed MCP server for one agent without changing inherited assignments', async () => {
+    const id = await createAgent();
+    const other = await createAgent({ session_key: 'agent:other:main' });
+    const db = getDb();
+    const team = (await db.run("INSERT INTO teams(tenant_id,name,slug) VALUES (1,'AP','ap')")).lastInsertId;
+    const server = (await db.run(`INSERT INTO mcp_servers(tenant_id,name,slug,transport,url,headers,command)
+      VALUES (1,'Invoices','invoices','streamable-http','https://example.test/mcp',?, '')`, JSON.stringify({ Authorization: 'fixture-credential' }))).lastInsertId;
+    await db.run('INSERT INTO team_members(team_id,agent_id,enabled) VALUES (?,?,1),(?,?,1)', team, id, team, other);
+    await db.run('INSERT INTO team_mcp_assignments(team_id,mcp_server_id) VALUES (?,?)', team, server);
+    const preview = `/execution/approvals?agent_id=${id}&mcp_server_id=${server}`;
+    const revisions = () => db.all("SELECT id FROM executable_revisions WHERE resource_kind='mcp_server' AND resource_id=?", server);
+    const approve = (digest: string, as: 'operator' | 'agent' = 'operator') => call('POST', '/execution/approvals', {
+      agent_id: id, profiles: [{ resource_kind: 'mcp_server', resource_id: server, digest }],
+    }, as);
+    expect((await call('GET', preview, undefined, 'agent')).status).toBe(403);
+    const reviewed = await call('GET', preview);
+    expect(reviewed.status).toBe(200);
+    expect(reviewed.body.snapshot.url).toBe('https://example.test/mcp');
+    expect(JSON.stringify(reviewed.body)).not.toContain('fixture-credential');
+    expect(await revisions()).toEqual([]);
+    expect((await approve(reviewed.body.digest, 'agent')).status).toBe(403);
+    await db.run("UPDATE mcp_servers SET url='https://example.test/updated' WHERE id=?", server);
+    expect((await approve(reviewed.body.digest)).status).toBe(409);
+    expect(await revisions()).toEqual([]);
+    const { digest } = (await call('GET', preview)).body;
+    await db.run('UPDATE team_members SET enabled=0 WHERE team_id=? AND agent_id=?', team, id);
+    expect((await approve(digest)).status).toBe(409);
+    expect((await call('GET', preview)).status).toBe(409);
+    await db.run('UPDATE team_members SET enabled=1 WHERE team_id=? AND agent_id=?', team, id);
+    const result = await approve(digest);
+    expect(result.status).toBe(200);
+    expect(result.body.host_execute_granted).toBe(false);
+    expect((await approve(digest)).body).toEqual(result.body);
+    expect(await revisions()).toHaveLength(1);
+    const revisionId = result.body.approved[0].revision_id;
+    expect(await db.all("SELECT subject_kind,subject_id FROM execution_bindings WHERE revision_id=?", revisionId))
+      .toEqual([{ subject_kind: 'agent', subject_id: id }]);
+    expect(await db.all('SELECT agent_id FROM agent_mcp_assignments WHERE mcp_server_id=?', server)).toEqual([]);
+    const grants = async (agent: number) => (await call('GET', `/execution/approvals?agent_id=${agent}`)).body.agents[0].mcp_server_grants;
+    expect((await grants(id))[0].approved).toBe(true);
+    expect((await grants(other))[0].approved).toBe(false);
+    await call('POST', `/execution/revisions/${revisionId}/revoke`, {});
+    expect((await call('GET', preview)).status).toBe(409);
+    expect((await approve(digest)).status).toBe(409);
+  });
+
   it('accepts active team MCP grants and respects membership, agent opt-outs and revocation', async () => {
     const id = await createAgent();
     const db = getDb();

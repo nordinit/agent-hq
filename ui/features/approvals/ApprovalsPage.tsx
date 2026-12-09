@@ -24,7 +24,6 @@ import {
   type CellStatus,
 } from '@/lib/approvalStatus';
 import { ApprovalDrawer, type ApprovalTarget } from './ApprovalDrawer';
-import { ExecutableRevisionReview } from '@/components/agents/ExecutableRevisionReview';
 import { HowApprovalsWork, StatusChip } from './HowApprovalsWork';
 
 type View = 'attention' | 'all';
@@ -86,11 +85,10 @@ function ReviewToolPermission({ agentId }: { agentId: number }) {
 }
 
 /** The expanded row: every check for one agent, with a plain reason and the action that fits. */
-function AgentChecks({ entry, approvedFor, onReview, onBound }: {
+function AgentChecks({ entry, approvedFor, onReview }: {
   entry: AgentApprovals;
   approvedFor: (workflowId: number, agentId: number) => string[];
   onReview: (target: ApprovalTarget) => void;
-  onBound: () => void;
 }) {
   const name = entry.agent.name;
   const toolAccess = toolAccessStatus(entry);
@@ -122,7 +120,7 @@ function AgentChecks({ entry, approvedFor, onReview, onBound }: {
           return <CheckRow key={server.id} name={`${server.slug} MCP server #${server.id}`}
             status={{ label: server.approved ? 'Approved' : 'Needs approval', tone: server.approved ? 'ok' : 'attention', detail }}
             explanation={detail} holds={[]}>
-            {!server.approved && <ExecutableRevisionReview agentId={entry.agent.id} mcpServerId={server.id} onBound={onBound} />}
+            {!server.approved && <Button size="sm" variant="primary" onClick={() => onReview({ kind: 'mcp_server', server })}>Review</Button>}
           </CheckRow>;
         })}
         <CheckRow name="Agent setup" sub="Instructions, skills, model, credentials" status={setupStatus(entry)}
@@ -304,7 +302,13 @@ export default function ApprovalsPage() {
                       <div className="min-w-0">
                         <Link href={`/agents/${entry.agent.id}`} onClick={event => event.stopPropagation()} className="font-semibold text-white hover:text-amber-200">{entry.agent.name}</Link>
                         {(entry.mcp_server_grants ?? []).filter(server => !server.approved).map(server =>
-                          <p key={server.id} className="text-xs text-amber-200">{server.slug} MCP server #{server.id} needs approval</p>)}
+                          <p key={server.id} className="text-xs text-amber-200">{server.slug} MCP server #{server.id} needs approval
+                            {!open && <button type="button" aria-label={`Review ${server.slug} for ${entry.agent.name}`}
+                              className="ml-2 text-amber-300 underline" onClick={event => {
+                                event.stopPropagation();
+                                setReview({ agentId: entry.agent.id, target: { kind: 'mcp_server', server } });
+                              }}>Review</button>}
+                          </p>)}
                         <p className="text-xs text-slate-500">{[entry.agent.project_name, entry.agent.runtime_type ?? 'openclaw'].filter(Boolean).join(' · ')}</p>
                       </div>
                     </div>
@@ -320,7 +324,7 @@ export default function ApprovalsPage() {
                 </tr>
                 {open && <tr className="border-b border-slate-700/60 bg-slate-900/40">
                   <td colSpan={6} className="px-3 py-3">
-                    <AgentChecks entry={entry} approvedFor={approvedFor} onBound={() => { setMessage('MCP server revision bound to ' + entry.agent.name + '.'); void load(); }} onReview={target => setReview({ agentId: entry.agent.id, target })} />
+                    <AgentChecks entry={entry} approvedFor={approvedFor} onReview={target => setReview({ agentId: entry.agent.id, target })} />
                   </td>
                 </tr>}
               </Fragment>;
@@ -330,7 +334,7 @@ export default function ApprovalsPage() {
       </div>
     </div>}
 
-    {review && reviewed && <ApprovalDrawer entry={reviewed} target={review.target}
+    {review && reviewed && <ApprovalDrawer key={`${reviewed.agent.id}-${review.target.kind}-${review.target.kind === 'mcp_server' ? review.target.server.id : review.target.kind === 'setup' ? review.target.check.resource_id : ''}`} entry={reviewed} target={review.target}
       approvedFor={review.target.kind === 'setup' && review.target.check.resource_kind === 'workflow_setup' ? approvedFor(review.target.check.resource_id, reviewed.agent.id) : []}
       onClose={() => setReview(null)}
       onApproved={text => { setReview(null); setMessage(text); void load(); }} />}

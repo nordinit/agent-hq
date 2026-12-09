@@ -93,7 +93,7 @@ export async function publishExecutable(db: Db, tenantId: number, id: string, di
         return { id, digest, published: true };
     });
 }
-export async function bindExecutable(db: Db, tenantId: number, subjectKind: 'agent' | 'team', subjectId: number, revisionId: string, actor: string, expiresAt: string | null = null) {
+export async function bindExecutable(db: Db, tenantId: number, subjectKind: 'agent' | 'team', subjectId: number, revisionId: string, actor: string, expiresAt: string | null = null, options: { preserveAssignment?: boolean } = {}) {
     if (expiresAt && (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now()))
         throw new ExecutionDenied('Binding expiry must be in the future.');
     return db.withTransaction(async (tx) => {
@@ -105,7 +105,7 @@ export async function bindExecutable(db: Db, tenantId: number, subjectKind: 'age
       VALUES(?,?,?,?,?,?,?,?::timestamptz) ON CONFLICT(tenant_id,subject_kind,subject_id,resource_kind,resource_id)
       DO UPDATE SET revision_id=EXCLUDED.revision_id,enabled=1,expires_at=EXCLUDED.expires_at,changed_by=EXCLUDED.changed_by,updated_at=now()`, tenantId, subjectKind, subjectId, row.resource_kind, row.resource_id, revisionId, actor, expiresAt);
         await tx.run("INSERT INTO execution_audit(tenant_id,actor,action,revision_id,decision) VALUES(?,?,'bind',?,'allowed')", tenantId, actor, revisionId);
-        if (row.resource_kind === 'tool' || row.resource_kind === 'mcp_server') {
+        if (!options.preserveAssignment && (row.resource_kind === 'tool' || row.resource_kind === 'mcp_server')) {
             const table = subjectKind === 'agent' ? (row.resource_kind === 'tool' ? 'agent_tool_assignments' : 'agent_mcp_assignments') : (row.resource_kind === 'tool' ? 'team_tool_assignments' : 'team_mcp_assignments');
             const subjectColumn = subjectKind === 'agent' ? 'agent_id' : 'team_id', resourceColumn = row.resource_kind === 'tool' ? 'tool_id' : 'mcp_server_id';
             await tx.run(`INSERT INTO ${table}(${subjectColumn},${resourceColumn},enabled) VALUES(?,?,1) ON CONFLICT(${subjectColumn},${resourceColumn}) DO UPDATE SET enabled=1`, subjectId, row.resource_id);

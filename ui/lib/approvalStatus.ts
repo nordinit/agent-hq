@@ -157,17 +157,18 @@ export function workflowExplanation(entry: AgentApprovals, check: WorkflowCheck,
 }
 
 /** What else must pass before the agent's tasks can start, besides the check being approved. */
-export function stillNeeded(entry: AgentApprovals, target: 'permission' | SetupCheck, grantingPermission: boolean): string[] {
+export function stillNeeded(entry: AgentApprovals, target: 'permission' | SetupCheck | { resource_kind: 'mcp_server'; resource_id: number }, grantingPermission: boolean): string[] {
   const needed: string[] = [];
   if (toolAccessStatus(entry).tone === 'attention') needed.push('enabling tools.execute for its assigned tools or MCP servers');
   for (const server of entry.mcp_server_grants ?? []) {
+    if (target !== 'permission' && target.resource_kind === 'mcp_server' && target.resource_id === server.id) continue;
     if (!server.approved) needed.push(`approving ${server.slug} MCP server #${server.id}`);
   }
   if (target !== 'permission' && !entry.host_execute && !grantingPermission) needed.push('allowing it to run on this machine');
-  if (target === 'permission' || target.resource_kind === 'workflow_setup') {
+  if (target === 'permission' || target.resource_kind !== 'agent_runtime') {
     if (entry.setup.state !== 'approved') needed.push(`approving ${entry.agent.name}'s own setup`);
   }
-  if (target === 'permission' || target.resource_kind === 'agent_runtime') {
+  if (target === 'permission' || target.resource_kind !== 'workflow_setup') {
     const workflows = entry.workflows.filter(check => check.state !== 'approved' && check.routes.count > 0);
     if (workflows.length > 0) needed.push(`approving its ${workflows.length === 1 ? 'workflow' : 'workflows'} ${workflows.map(check => check.workflow.name).join(', ')}`);
   }

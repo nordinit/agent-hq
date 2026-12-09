@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AlertCircle, ShieldCheck, X } from 'lucide-react';
-import { api, type AgentApprovals, type ProfileChange, type SetupCheck, type WorkflowCheck } from '@/lib/api';
+import { api, type AgentApprovals, type McpServerReview, type ProfileChange, type SetupCheck, type WorkflowCheck } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { formatDateTime } from '@/lib/date';
 import {
@@ -20,7 +20,8 @@ import {
 import { describeValue, fieldGuide, type FieldContext } from '@/lib/approvalFields';
 import { StatusChip } from './HowApprovalsWork';
 
-export type ApprovalTarget = { kind: 'permission' } | { kind: 'setup'; check: SetupCheck | WorkflowCheck };
+export type ApprovalTarget = { kind: 'permission' } | { kind: 'setup'; check: SetupCheck | WorkflowCheck }
+  | { kind: 'mcp_server'; server: AgentApprovals['mcp_server_grants'][number] };
 
 const CHANGE_LABELS: Record<ProfileChange['change'], string> = {
   added: 'Added',
@@ -99,6 +100,23 @@ export function ApprovalDrawer({ entry, target, approvedFor = [], onClose, onApp
   const [alsoAllow, setAlsoAllow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [serverReview, setServerReview] = useState<McpServerReview | null>(null);
+  const [reviewVersion, setReviewVersion] = useState(0);
+  const server = target.kind === 'mcp_server' ? target.server : null;
+  const serverId = server?.id;
+  useEffect(() => {
+    if (!serverId) return;
+    let current = true;
+    setServerReview(null);
+    setError(null);
+    api.getMcpServerReview(entry.agent.id, serverId).then(result => {
+      if (current) setServerReview(result);
+    }).catch(err => {
+      if (current) setError(err instanceof Error ? err.message : String(err));
+    });
+    return () => { current = false; };
+  }, [entry.agent.id, serverId, reviewVersion]);
+
   const name = entry.agent.name;
   const check = target.kind === 'setup' ? target.check : null;
   const workflow = check && isWorkflow(check) ? check : null;
@@ -110,38 +128,42 @@ export function ApprovalDrawer({ entry, target, approvedFor = [], onClose, onApp
   }, [onClose]);
 
   const title = target.kind === 'permission' ? 'Allowed to run on this machine'
-    : workflow ? `Workflow setup: ${workflow.workflow.name}` : 'Agent setup';
+    : server ? `${server.slug} MCP server #${server.id}` : workflow ? `Workflow setup: ${workflow.workflow.name}` : 'Agent setup';
   const status: CellStatus = target.kind === 'permission' ? permissionStatus(entry)
-    : workflow ? workflowStatus(workflow) : setupStatus(entry);
+    : server ? { label: 'Needs approval', tone: 'attention', detail: '' } : workflow ? workflowStatus(workflow) : setupStatus(entry);
   const what = target.kind === 'permission'
     ? `Whether Agent HQ may start ${name} on this machine at all. With it, ${name} can start its runtime and run commands here, as your user account.`
+    : server ? `The connection ${name} will use to reach the ${server.slug} MCP server.`
     : workflow
       ? `How tasks in ${workflow.workflow.name} prepare their workspace for ${name}: which repository it gets, how it gets it, and the commands that run before it starts. These are set on the workflow, so every agent in it gets the same setup, but each agent needs its own approval.`
       : `Everything that decides how ${name} behaves: its instructions, skills, model, runtime settings and the credentials it uses. These are set on ${name}'s agent page.`;
   const context: FieldContext = { agentId: entry.agent.id, agentName: name, workflowId: workflow?.workflow.id, workflowName: workflow?.workflow.name };
   const why = target.kind === 'permission' ? permissionExplanation(entry)
+    : server ? `${server.slug} is assigned to ${name} and needs an approved revision.`
     : workflow ? `${routesSentence(name, workflow)} ${workflowExplanation(entry, workflow, approvedFor)}` : setupExplanation(entry);
-  const holds = target.kind === 'permission' ? entry.host_execute_holds : check!.holds;
+  const holds = target.kind === 'permission' ? entry.host_execute_holds : check?.holds ?? [];
   const firstApproval = check?.state === 'not_approved';
-  const approvable = target.kind === 'permission' ? !entry.host_execute : Boolean(check?.digest && !check.error && check.state !== 'approved');
-  const granting = target.kind === 'permission' || (!entry.host_execute && alsoAllow);
-  const needed = stillNeeded(entry, target.kind === 'permission' ? 'permission' : check!, granting);
+  const approvable = target.kind === 'permission' ? !entry.host_execute : server ? Boolean(serverReview) : Boolean(check?.digest && !check.error && check.state !== 'approved');
+  const granting = target.kind === 'permission' || (Boolean(check) && !entry.host_execute && alsoAllow);
+  const needed = stillNeeded(entry, server ? { resource_kind: 'mcp_server', resource_id: server.id } : check ?? 'permission', granting);
 
   async function approve() {
     setBusy(true);
     setError(null);
     try {
+      const profile = serverReview ?? check;
       await api.approvePending({
         agent_id: entry.agent.id,
         grant_host_execute: granting,
-        profiles: check ? [{ resource_kind: check.resource_kind, resource_id: check.resource_id, digest: check.digest! }] : [],
+        profiles: profile?.digest ? [{ resource_kind: profile.resource_kind, resource_id: profile.resource_id, digest: profile.digest }] : [],
       });
-      const done = target.kind === 'permission' ? `${name} may now run on this machine.` : `Approved ${title.toLowerCase()} for ${name}.`;
+      const done = target.kind === 'permission' ? `${name} may now run on this machine.` : `Approved ${server ? title : title.toLowerCase()} for ${name}.`;
       const next = needed.length > 0
         ? ` Its tasks still wait for ${needed.join(' and ')}.`
-        : entry.holds.length > 0 ? ' Its waiting tasks start within about a minute.' : '';
+        : !server && entry.holds.length > 0 ? ' Its waiting tasks start within about a minute.' : '';
       onApproved(done + next);
     } catch (err) {
+      if (server) setServerReview(null);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
@@ -176,6 +198,16 @@ export function ApprovalDrawer({ entry, target, approvedFor = [], onClose, onApp
           </ul>}
         </Section>
 
+        {server && <Section title="Server configuration">
+          {serverReview ? <dl className="space-y-2">{Object.entries(serverReview.snapshot).map(([field, value]) =>
+              <div key={field}>
+                <dt className="text-xs text-slate-400">{field.replace(/_/g, ' ')}</dt>
+                <dd className="whitespace-pre-wrap break-all text-slate-100">{typeof value === 'string' ? value : JSON.stringify(value, (_key, item) => item?.$secret_ref ? 'Stored secret' : item, 2)}</dd>
+              </div>
+            )}</dl> : error ? <Button size="sm" onClick={() => setReviewVersion(version => version + 1)}>Reload review</Button>
+            : <p role="status">Loading server configuration…</p>}
+        </Section>}
+
         {check && check.state !== 'approved' && <Section title={firstApproval ? 'What you would approve' : 'What changed since you approved it'}>
           {check.error && <p className="flex items-start gap-2 text-red-300"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />This setup can’t be approved until this is fixed: {check.error}</p>}
           <p className="text-xs text-slate-400">
@@ -192,6 +224,7 @@ export function ApprovalDrawer({ entry, target, approvedFor = [], onClose, onApp
           <p>
             {target.kind === 'permission'
               ? `Adds the host.execute permission to ${name}'s current permissions; nothing else changes. You can remove it later on its Capability map.`
+              : server ? `Publishes the reviewed configuration and grants ${name} access to this revision of ${server.slug}.`
               : 'Agent HQ will run exactly what is shown above. If it changes again, it comes back here for you to review.'}
           </p>
           {check && !entry.host_execute && <label className="flex items-start gap-3 rounded-lg border border-slate-600 bg-slate-800/60 p-3">

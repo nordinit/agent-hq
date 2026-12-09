@@ -10,7 +10,7 @@ import { fetchAgentTools } from '../runtimes/toolInjection';
 import { executionReadiness } from '../domains/execution/readiness';
 import { fetchEffectiveAgentMcpRows } from '../domains/teams/effectiveCapabilities';
 import { reviewSnapshot } from '../domains/execution/review';
-import { approveReviewed, listApprovals } from '../domains/execution/pendingApprovals';
+import { approveReviewed, listApprovals, reviewAssignedServer } from '../domains/execution/pendingApprovals';
 import { OPERATOR_ACTOR } from '../lib/operatorActor';
 const router = Router();
 const kind = z.enum(['tool', 'mcp_server', 'agent_runtime', 'workflow_setup']);
@@ -25,9 +25,16 @@ router.get('/operations', handle(async (req, res) => {
 router.get('/readiness', handle(async (req, res) => res.json(await executionReadiness(getDb(), await resolveTenantIdFromRequest(getDb(), req)))));
 // Every enabled agent with where it stands on each check made before it starts, and what changed.
 router.get('/approvals', handle(async (req, res) => {
-    const { agent_id } = z.object({ agent_id: z.coerce.number().int().positive().optional() }).strict().parse(req.query);
+    const id = z.coerce.number().int().positive().optional();
+    const { agent_id, mcp_server_id } = z.object({ agent_id: id, mcp_server_id: id }).strict().parse(req.query);
     const db = getDb();
-    res.json({ agents: await listApprovals(db, await resolveTenantIdFromRequest(db, req), { agentId: agent_id }) });
+    const tenant = await resolveTenantIdFromRequest(db, req);
+    if (mcp_server_id) {
+        if (req.apiCredential !== 'operator') return res.status(403).json({ error: 'Only the operator can review the MCP server configuration.' });
+        if (!agent_id) return res.status(400).json({ error: 'Choose an agent to review this MCP server.' });
+        return res.json(await reviewAssignedServer(db, tenant, agent_id, mcp_server_id));
+    }
+    return res.json({ agents: await listApprovals(db, tenant, { agentId: agent_id }) });
 }));
 // Approves exactly what the operator reviewed; a setup that changed since then is refused with 409.
 router.post('/approvals', handle(async (req, res) => {
@@ -36,7 +43,7 @@ router.post('/approvals', handle(async (req, res) => {
     const body = z.object({
         agent_id: z.number().int().positive(),
         grant_host_execute: z.boolean().default(false),
-        profiles: z.array(z.object({ resource_kind: z.enum(['agent_runtime', 'workflow_setup']), resource_id: z.number().int().positive(), digest: z.string().regex(/^[a-f0-9]{64}$/) }).strict()).max(50).default([]),
+        profiles: z.array(z.object({ resource_kind: z.enum(['agent_runtime', 'workflow_setup', 'mcp_server']), resource_id: z.number().int().positive(), digest: z.string().regex(/^[a-f0-9]{64}$/) }).strict()).max(50).default([]),
     }).strict().parse(req.body);
     if (!body.grant_host_execute && body.profiles.length === 0)
         return res.status(400).json({ code: 'nothing_to_approve', error: 'Choose a setup to approve or grant host.execute.' });

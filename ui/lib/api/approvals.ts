@@ -54,15 +54,24 @@ export interface AgentApprovals {
   workflows: WorkflowCheck[];
 }
 
+export interface McpServerReview {
+  resource_kind: 'mcp_server';
+  resource_id: number;
+  digest: string;
+  snapshot: Record<string, unknown>;
+}
+
 export interface ApproveRequest {
   agent_id: number;
   grant_host_execute: boolean;
-  profiles: Array<{ resource_kind: SetupCheck['resource_kind']; resource_id: number; digest: string }>;
+  profiles: Array<{ resource_kind: SetupCheck['resource_kind'] | 'mcp_server'; resource_id: number; digest: string }>;
 }
 
 export const approvalsClient = {
   getApprovals: (agentId?: number) =>
     apiFetch<{ agents: AgentApprovals[] }>(`/api/v1/execution/approvals${agentId ? `?agent_id=${agentId}` : ''}`),
+  getMcpServerReview: (agentId: number, serverId: number) =>
+    apiFetch<McpServerReview>(`/api/v1/execution/approvals?agent_id=${agentId}&mcp_server_id=${serverId}`),
   approvePending: (data: ApproveRequest) =>
     apiFetch<{ agent_id: number; approved: Array<{ resource_kind: string; resource_id: number; revision_id: string }>; host_execute_granted: boolean }>(
       '/api/v1/execution/approvals', { method: 'POST', body: JSON.stringify(data) },

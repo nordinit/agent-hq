@@ -340,10 +340,28 @@ export async function listApprovals(db: Db, tenantId: number, options: { agentId
   return result;
 }
 
+async function requireAssignedServer(db: Db, tenantId: number, agentId: number, serverId: number) {
+  const grants = await listMcpServerGrants(db, tenantId, [agentId]);
+  if (!grants.get(agentId)?.some(server => server.id === serverId)) {
+    throw Object.assign(new Error('This MCP server is no longer assigned to this agent.'), { status: 409 });
+  }
+}
+
+export async function reviewAssignedServer(db: Db, tenantId: number, agentId: number, serverId: number) {
+  await requireAssignedServer(db, tenantId, agentId, serverId);
+  const snapshot = await resourceSnapshot(db, tenantId, 'mcp_server', serverId);
+  const digest = executableDigest(snapshot);
+  const revoked = await db.get("SELECT id FROM executable_revisions WHERE tenant_id=? AND resource_kind='mcp_server' AND resource_id=? AND digest=? AND revoked_at IS NOT NULL", tenantId, serverId, digest);
+  if (revoked) throw Object.assign(new Error('This revision was revoked. Update the server configuration to review a new revision.'), { status: 409 });
+  return { resource_kind: 'mcp_server' as const, resource_id: serverId, digest, snapshot: reviewSnapshot(snapshot) };
+}
+
+type ApprovalKind = ProfileKind | 'mcp_server';
+
 export interface ApprovalRequest {
   agentId: number;
   grantHostExecute: boolean;
-  profiles: Array<{ resource_kind: ProfileKind; resource_id: number; digest: string }>;
+  profiles: Array<{ resource_kind: ApprovalKind; resource_id: number; digest: string }>;
 }
 
 /**
@@ -355,8 +373,18 @@ export async function approveReviewed(db: Db, tenantId: number, actor: string, r
   const agent = await db.get<{ id: number }>('SELECT id FROM agents WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL', request.agentId, tenantId);
   if (!agent) throw Object.assign(new Error('Agent not found.'), { status: 404 });
   return db.withTransaction(async (tx) => {
-    const approved: Array<{ resource_kind: ProfileKind; resource_id: number; revision_id: string; digest: string }> = [];
+    const approved: Array<{ resource_kind: ApprovalKind; resource_id: number; revision_id: string; digest: string }> = [];
     for (const profile of request.profiles) {
+      if (profile.resource_kind === 'mcp_server') {
+        await tx.get('SELECT id FROM mcp_servers WHERE tenant_id=? AND id=? FOR UPDATE', tenantId, profile.resource_id);
+        await requireAssignedServer(tx, tenantId, request.agentId, profile.resource_id);
+        const bound = await findBoundRevision(tx, tenantId, request.agentId, 'mcp_server', profile.resource_id);
+        if (bound) {
+          if (bound.digest !== profile.digest) throw Object.assign(new Error('Another revision was approved. Refresh Approvals to see the active grant.'), { status: 409 });
+          approved.push({ ...profile, revision_id: String(bound.id) });
+          continue;
+        }
+      }
       const draft = await createExecutableDraft(tx, tenantId, profile.resource_kind, profile.resource_id, actor);
       if (!draft || draft.digest !== profile.digest) {
         throw Object.assign(new Error('This setup changed again after you reviewed it. Reload the list and review the new changes.'), { status: 409, code: 'execution_profile_changed' });
@@ -369,11 +397,13 @@ export async function approveReviewed(db: Db, tenantId: number, actor: string, r
       `, tenantId, request.agentId, profile.resource_kind, profile.resource_id);
       const expiry = existing?.expires_at == null ? null : new Date(existing.expires_at);
       await bindExecutable(tx, tenantId, 'agent', request.agentId, String(draft.id), actor,
-        expiry && expiry.getTime() > Date.now() ? expiry.toISOString() : null);
+        expiry && expiry.getTime() > Date.now() ? expiry.toISOString() : null, { preserveAssignment: profile.resource_kind === 'mcp_server' });
       approved.push({ resource_kind: profile.resource_kind, resource_id: profile.resource_id, revision_id: String(draft.id), digest: profile.digest });
     }
     if (request.grantHostExecute) await grantAgentMcpCapabilities(tx, request.agentId, ['host.execute'], actor);
-    await clearAgentLaunchHolds(tx, tenantId, request.agentId);
+    if (request.grantHostExecute || request.profiles.some(profile => profile.resource_kind !== 'mcp_server')) {
+      await clearAgentLaunchHolds(tx, tenantId, request.agentId);
+    }
     return { agent_id: request.agentId, approved, host_execute_granted: request.grantHostExecute };
   }).catch((error: unknown) => {
     if (error instanceof ExecutionDenied) throw Object.assign(new Error(error.message), { status: 409, code: 'execution_denied' });

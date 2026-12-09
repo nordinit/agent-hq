@@ -51,10 +51,12 @@ test('the review drawer shows what changed and approves exactly what was reviewe
   assert.match(drawer, /What changed since you approved it/);
   assert.match(drawer, /What you would approve/);
   assert.match(drawer, />Approved<\/p>[\s\S]*>Now<\/p>/);
-  assert.match(drawer, /digest: check\.digest!/);
+  assert.match(drawer, /digest: profile\.digest/);
+  assert.match(drawer, /const profile = serverReview \?\? check/);
+  assert.match(drawer, /getMcpServerReview\(entry.agent.id, serverId\)/);
   // host.execute is granted only for the permission itself, or when the operator ticks it.
   assert.match(drawer, /const \[alsoAllow, setAlsoAllow\] = useState\(false\)/);
-  assert.match(drawer, /const granting = target\.kind === 'permission' \|\| \(!entry\.host_execute && alsoAllow\)/);
+  assert.match(drawer, /const granting = target\.kind === 'permission' \|\| \(Boolean\(check\) && !entry\.host_execute && alsoAllow\)/);
   assert.match(drawer, /Approving this alone won’t start its tasks/);
   // Every setting says what it is, why it needs approval, its value in words, and where it is changed.
   assert.match(drawer, /const guide = fieldGuide\(change, context\)/);
