@@ -1045,3 +1045,7 @@ The Agent HQ API serves typed tools and resources over Streamable HTTP at `/mcp`
 Operators add and remove individual projects from the agent's **Projects** card or the project's **Assigned Agents** roster. One identity keeps its credentials, audit history and capability policy across those memberships. Assignment makes its existing project-scoped grants effective there for its connected clients. Active-run grants still require an active run. Tenant-wide grants keep their tenant scope.
 
 REST clients can add a membership with `PUT /api/v1/agents/{id}/projects/{projectId}` and remove it with `DELETE` on the same path. Both actions are idempotent and require an operator. Agent responses include `project_ids`. The legacy `project_id` identifies the primary project. Removing the primary promotes another membership when available. The MCP identity discovery tool lists all assigned projects.
+
+### Human accounts and roles
+
+The People domain includes user CRUD, role definitions and scoped assignments. Grant the individual MCP capabilities in the agent's policy. A user created through MCP activates their account with a link issued by a human owner. [People REST endpoints and MCP tools](people.md#api-and-mcp)

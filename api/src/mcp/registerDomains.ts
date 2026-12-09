@@ -1,3 +1,4 @@
+import { registerPeopleTools } from './domains/people';
 import {registerExecutionTools} from './domains/execution';
 import { McpDomainContext } from './registrar';
 import { registerAdvancedTools } from './domains/advanced';
@@ -25,6 +26,7 @@ export function registerAgentHqMcpDomains(context: McpDomainContext) {
   registerRecurringTaskSeriesTools(context);
   registerLifecycleTools(context);
   registerExternalTaskEventTools(context);
+  registerPeopleTools(context);
   registerAgentsTools(context);
   registerAdvancedTools(context);
   registerToolRegistryTools(context);

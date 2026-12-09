@@ -1,3 +1,4 @@
+import { publicAccountRouter,peopleRouter } from './routes/people';
 import executionRouter from './routes/execution';
 import contextRouter from './routes/context';
 import { activeProjectPredicate } from './lib/projectArchive';
@@ -93,12 +94,16 @@ app.use(cors(corsOptionsDelegate(allowedBrowserOrigins)));
 app.use('/api/v1', rejectCrossOriginRequests(allowedBrowserOrigins));
 // Every /api/v1 request authenticates as the operator or as an agent's MCP key; see lib/apiAuth.
 // Before body parsing, so an anonymous caller cannot make the API parse a 10 MB body.
+app.use('/api/v1/account', express.json({limit:'8kb'}), publicAccountRouter);
 app.use('/api/v1', authenticateApiRequest(apiAuthConfig));
 app.use(express.json({ limit: '10mb' }));
 app.use(handleJsonRequestErrors);
 
 // Scope checks read the body.
 app.use('/api/v1', authorizeMcpApiRequestIfPresent);
+app.use('/api/v1/people', peopleRouter);
+app.use('/api/v1', (req,res,next)=>{ if(req.person) {res.status(403).json({error:'This operation requires additional authority'});return;} next(); });
+
 app.use('/api/v1', recordInboundAgentActivity);
 
 function dispatchToWorkflowsAlias(req: express.Request, res: express.Response, targetUrl: string): void {

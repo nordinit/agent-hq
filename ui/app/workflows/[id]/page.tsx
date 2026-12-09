@@ -1,4 +1,5 @@
 'use client';
+import People from '@/features/people/People';
 import { EnvironmentSetupFields } from '@/components/EnvironmentSetupFields';
 import type { EnvironmentSetup } from '@/lib/api';
 import { formatDateTime, formatDate, formatTime, timeAgo } from '@/lib/date';
@@ -28,7 +29,7 @@ import { WorkflowTeamCard } from '@/components/WorkflowTeamCard';
 import { WorkflowSetupCard } from '@/components/WorkflowSetupCard';
 import { summarizeEnvironmentSetup } from '@/lib/environmentSetup';
 
-type Tab = 'overview' | 'tasks' | 'files' | 'metrics';
+type Tab = 'people' | 'overview' | 'tasks' | 'files' | 'metrics';
 
 const STATUS_BADGE: Record<Workflow['status'], string> = {
   planning: 'bg-slate-700 text-slate-300',
@@ -540,6 +541,7 @@ export default function WorkflowDetailPage() {
     { key: 'overview', label: 'Overview', icon: <Activity className="w-4 h-4" /> },
     { key: 'tasks', label: `Tasks (${taskTotal})`, icon: <ClipboardList className="w-4 h-4" /> },
     { key: 'files', label: 'Files', icon: <Files className="w-4 h-4" /> },
+    { key:'people',label:'People',icon:null },
     { key: 'metrics', label: 'Metrics', icon: <BarChart3 className="w-4 h-4" /> },
   ];
 
@@ -693,6 +695,7 @@ export default function WorkflowDetailPage() {
 
       {/* Tab Content */}
       <div className={tab === 'tasks' ? 'md:flex-1 md:min-h-0 flex flex-col md:overflow-hidden' : ''}>
+        {tab==='people' && <People scope={{project_id:workflow.project_id,workflow_id:workflow.id}}/>}
         {tab === 'overview' && <OverviewTab workflow={workflow} metrics={metrics} />}
         {tab === 'tasks' && <TasksTab workflow={workflow} tasks={tasks} buckets={buckets} onLoadMore={loadMoreInColumn} onRefresh={load} />}
         {tab === 'files' && <ProjectFiles projectId={workflow.project_id} workflowId={workflow.id} scope="workflow" />}

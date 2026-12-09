@@ -1,3 +1,4 @@
+import { peopleAuthority } from '../people/mcpAccess';
 import manifest from './operations.generated.json';
 export type OperationEffect = 'data_read' | 'data_write' | 'registration' | 'publication' | 'assignment' | 'execution' | 'host_configuration' | 'host_execution' | 'permission_change';
 export interface OperationPolicy {
@@ -195,15 +196,22 @@ export function navigationGroup(owner: string): string {
         return 'Observability';
     if (['settings', 'setup', 'runtime-drivers', 'providers', 'provider-connections', 'github-identities', 'artifacts'].includes(owner))
         return 'Host / Providers';
-    if (['mcp', 'tenants', 'companies', 'advanced'].includes(owner))
+    if (['people', 'account', 'mcp', 'tenants', 'companies', 'advanced'].includes(owner))
         return 'Identity / Access';
     return 'Workflow Policy / Routing';
+}
+/** Catalog the MCP boundary for People separately from personal-session authorization. */
+export function catalogPolicy(method: string, path: string): OperationPolicy | null {
+    const authority = peopleAuthority(method, path);
+    return authority
+        ? { requirements: [authority], effect: method === 'GET' ? 'data_read' : 'permission_change' }
+        : sensitiveOperation(method, path);
 }
 export function operationCatalog() {
     return manifest.operations.map(operation => {
         const path = operation.path.replace(/^\/api\/v1/, '');
         const example = policyExamplePath(path);
-        const policy = sensitiveOperation(operation.method, example);
+        const policy = catalogPolicy(operation.method, example);
         const projectRead = isProjectRead(operation.method, example);
         const owner = path.replace(/^\//, '').split('/')[0];
         const fields: Record<string, string[]> = {};
@@ -224,7 +232,7 @@ export function operationCatalog() {
             field_dependent_requirements: fields,
             scope_resolver: policy || projectRead ? 'tenant_owned_resource' : 'legacy_domain_scope',
             retry_policy: readOnly ? 'safe_read' : 'do_not_retry_automatically',
-            audit_policy: policy && policy.effect !== 'data_read' ? 'execution_audit' : 'domain_audit',
+            audit_policy: owner === 'people' ? 'domain_audit' : policy && policy.effect !== 'data_read' ? 'execution_audit' : 'domain_audit',
             exposure: operation.retired ? 'retired' : operation.compatibility ? 'compatibility' : operation.public ? 'public' : 'internal',
         };
     });

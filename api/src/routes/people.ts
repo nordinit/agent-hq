@@ -1,0 +1,756 @@
+import { updateWorkflow } from '../domains/workflows/admin';
+import { createTaskRecord, createTaskNoteRecord, updateTaskRecord } from '../domains/tasks/writeModel';
+import workflowFiles from './workflow-files';
+import projectFiles from './project-files';
+import { Router, Request, Response, NextFunction } from 'express';
+import { getDb } from '../db/client';
+import type { Db } from '../db/adapter/types';
+import { resolveTenantIdFromRequest } from '../lib/tenantContext';
+import {
+  authenticatePerson,
+  digest,
+  fail,
+  login,
+  normalizeEmail,
+  secret,
+  type Person,
+} from '../domains/people/accounts';
+import {
+  actorGrants,
+  adminPermissions,
+  audit,
+  can,
+  checkedPermissions,
+  covers,
+  grantsQuery,
+  permissions,
+  workspace,
+  type Grant,
+  type Permission,
+  type Scope,
+} from '../domains/people/policy';
+
+const safe =
+  (handler: (req: Request, res: Response) => Promise<unknown>) =>
+  (req: Request, res: Response, next: NextFunction) => {
+    handler(req, res).catch(next);
+  };
+export function peopleError(err: any, _req: Request, res: Response, _next: NextFunction) {
+  const status = err.code === '23505' || err.code === '23503' ? 409 : Number(err.status) || 500;
+  res.status(status).json({
+    error:
+      status === 500
+        ? 'Unable to complete request'
+        : err.code === '23505'
+          ? 'An account, role or assignment already exists'
+          : err.message,
+  });
+}
+export const publicAccountRouter = Router();
+const attempts = new Map<string, { count: number; until: number }>();
+let pending = 0;
+publicAccountRouter.post(
+  '/login',
+  safe(async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const now = Date.now();
+    for (const [key, item] of attempts) if (item.until <= now) attempts.delete(key);
+    const bucket = attempts.get(email) ?? { count: 0, until: now + 600000 };
+    if (bucket.count >= 12 || pending >= 8 || attempts.size >= 10000)
+      fail(429, 'Too many attempts. Try again later.');
+    bucket.count++;
+    attempts.set(email, bucket);
+    pending++;
+    try {
+      const token = await login(
+        getDb(),
+        email,
+        String(req.body?.password ?? ''),
+        req.body?.invitation ? String(req.body.invitation) : undefined,
+      );
+      attempts.delete(email);
+      res.set('Cache-Control', 'no-store').json({ token });
+    } finally {
+      pending--;
+    }
+  }),
+);
+publicAccountRouter.use(peopleError);
+
+export const peopleRouter = Router();
+peopleRouter.use((req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!req.person && req.apiCredential !== 'operator' && !(req.mcpIdentity && req.peopleAuthority)) {
+    res.status(403).json({ error: 'Human or operator authentication required' });
+    return;
+  }
+  next();
+});
+export function textField(value: unknown, label: string, max = 120) {
+  if (typeof value !== 'string' || !value.trim() || value.length > max) fail(400, 'Invalid ' + label);
+  return value.trim();
+}
+export function positive(value: unknown): number {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id < 1) fail(400, 'Invalid ID');
+  return id;
+}
+export async function tenant(req: Request) {
+  return req.person?.tenant_id ?? req.mcpIdentity?.tenantId ?? resolveTenantIdFromRequest(getDb(), req);
+}
+export interface Access {
+  tenantId: number;
+  person?: Person;
+  owner: boolean;
+  mcp?: Request['peopleAuthority'];
+  grants: Grant[];
+}
+export async function access(db: Db, req: Request, write = false): Promise<Access> {
+  const tenantId = await tenant(req);
+  if (write) await db.get('SELECT id FROM tenants WHERE id=? FOR UPDATE', tenantId);
+  const person = req.person
+    ? await authenticatePerson(db, (req.get('authorization') ?? '').slice(7))
+    : undefined;
+  if (req.person && !person) fail(401, 'Session ended');
+  return {
+    person,
+    tenantId,
+    owner: req.apiCredential === 'operator' || !!person?.owner,
+    mcp: req.peopleAuthority,
+    grants: await actorGrants(db, person),
+  };
+}
+export function requireAction(a: Access, key: Permission, scope = workspace) {
+  if (
+    (key === 'people.invite' && a.mcp === 'people.manage') ||
+    (key === 'roles.manage' && a.mcp === 'people.roles_manage')
+  )
+    return;
+  if (!can(a.owner, a.grants, key, scope)) fail(403, 'This action is outside your permissions');
+}
+function canDelegate(a: Access, role: number, scope: Scope) {
+  return (
+    a.owner ||
+    a.mcp === 'people.roles_manage' ||
+    a.grants.some((g) => g.delegable && g.role_id === role && covers(g, scope))
+  );
+}
+export async function resolveScope(
+  db: Db,
+  tenantId: number,
+  project: unknown,
+  workflow: unknown,
+): Promise<Scope> {
+  if (workflow != null) {
+    const w = await db.get<Scope>(
+      'SELECT project_id,id AS workflow_id FROM workflows WHERE tenant_id=? AND id=?',
+      tenantId,
+      positive(workflow),
+    );
+    if (!w || (project != null && w.project_id !== positive(project))) fail(404, 'Workflow not found');
+    return w;
+  }
+  if (
+    project != null &&
+    !(await db.get('SELECT 1 FROM projects WHERE tenant_id=? AND id=?', tenantId, positive(project)))
+  )
+    fail(404, 'Project not found');
+  return { project_id: project == null ? null : positive(project), workflow_id: null };
+}
+
+peopleRouter.get(
+  '/me',
+  safe(async (req, res) => {
+    const a = await access(getDb(), req);
+    res.json({
+      id: a.person?.id ?? null,
+      name: a.person?.name ?? 'Operator',
+      owner: a.owner,
+      tenant_id: a.tenantId,
+      manage:
+        a.owner ||
+        a.grants.some((g) => g.delegable || g.permissions.some((p) => adminPermissions.includes(p))),
+    });
+  }),
+);
+peopleRouter.post(
+  '/logout',
+  safe(async (req, res) => {
+    if (req.person)
+      await getDb().run(
+        'DELETE FROM person_sessions WHERE person_id=? AND token_hash=?',
+        req.person.id,
+        digest(req.get('authorization')!.slice(7)),
+      );
+    res.json({ ok: true });
+  }),
+);
+
+peopleRouter.get(
+  '/directory',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req);
+    const manageRoles = can(a.owner, a.grants, 'roles.manage', workspace),
+      managePeople = can(a.owner, a.grants, 'people.manage', workspace),
+      invite = can(a.owner, a.grants, 'people.invite', workspace);
+    if (!manageRoles && !managePeople && !invite && !a.grants.some((g) => g.delegable))
+      fail(403, 'People administration is restricted');
+    const grants = await db.all<Grant>(grantsQuery + ' WHERE g.tenant_id=? ORDER BY g.id', a.tenantId);
+    const roles = await db.all<{ id: number; permissions: Permission[] }>(
+      'SELECT id,name,description,permissions,revision FROM person_roles WHERE tenant_id=? ORDER BY name',
+      a.tenantId,
+    );
+    const projects = await db.all<{ id: number; name: string }>(
+      'SELECT id,name FROM projects WHERE tenant_id=? ORDER BY name',
+      a.tenantId,
+    );
+    const workflows = await db.all<{ id: number; project_id: number; name: string }>(
+      'SELECT id,project_id,name FROM workflows WHERE tenant_id=? ORDER BY name',
+      a.tenantId,
+    );
+    const visible = (scope: Scope) => manageRoles || a.grants.some((g) => g.delegable && covers(g, scope));
+    const shownWorkflows = workflows.filter((w) => visible({ project_id: w.project_id, workflow_id: w.id }));
+    const shownGrants = grants.filter(
+      (g) =>
+        manageRoles ||
+        canDelegate(a, g.role_id, {
+          project_id: g.project_id ?? workflows.find((w) => w.id === g.workflow_id)?.project_id ?? null,
+          workflow_id: g.workflow_id,
+        }),
+    );
+    res.json({
+      owner: a.owner,
+      invite,
+      manageRoles,
+      managePeople,
+      protectedAccounts: [
+        ...new Set(
+          grants
+            .filter((g) => g.delegable || g.permissions.some((p) => adminPermissions.includes(p)))
+            .map((g) => g.person_id),
+        ),
+      ].filter(() => managePeople),
+      catalog: permissions,
+      users: await db.all(
+        'SELECT id,name,' +
+          (manageRoles || invite || managePeople ? 'email' : 'NULL AS email') +
+          ',owner,disabled,password_hash IS NULL AS pending FROM people WHERE tenant_id=? ORDER BY name,id',
+        a.tenantId,
+      ),
+      roles: roles.filter((r) => manageRoles || a.grants.some((g) => g.role_id === r.id && g.delegable)),
+      grants: shownGrants,
+      projects: projects.filter(
+        (p) =>
+          visible({ project_id: p.id, workflow_id: null }) ||
+          shownWorkflows.some((w) => w.project_id === p.id),
+      ),
+      workflows: shownWorkflows,
+      delegation: a.grants.filter((g) => g.delegable),
+    });
+  }),
+);
+
+type Mutation = (
+  db: Db,
+  a: Access,
+  req: Request,
+) => Promise<{ detail: Record<string, unknown>; result?: Record<string, unknown> }>;
+function mutate(action: string, fn: Mutation) {
+  return safe(async (req, res) => {
+    const result = await getDb().withTransaction(async (db) => {
+      const a = await access(db, req, true);
+      const { detail, result } = await fn(db, a, req);
+      await audit(db, a.tenantId, a.person, action, detail, req.mcpIdentity?.auditActor);
+      return result ?? { ok: true };
+    });
+    res.json(result);
+  });
+}
+async function protectedAdmin(db: Db, id: number) {
+  return db.get(
+    `SELECT 1 FROM person_role_assignments g JOIN person_roles r ON r.id=g.role_id
+    WHERE g.person_id=? AND (g.delegable OR r.permissions && ?::text[]) LIMIT 1`,
+    id,
+    adminPermissions,
+  );
+}
+const userProjection = 'id,name,email,owner,disabled,password_hash IS NULL AS pending';
+function mayReadDirectory(a: Access) {
+  if (!a.owner && !a.mcp && !adminPermissions.some((key) => can(false, a.grants, key, workspace)))
+    fail(403, 'Workspace people access required');
+}
+peopleRouter.get(
+  '/users',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req);
+    mayReadDirectory(a);
+    res.json(
+      await db.all(
+        'SELECT ' + userProjection + ' FROM people WHERE tenant_id=? ORDER BY name,id',
+        a.tenantId,
+      ),
+    );
+  }),
+);
+peopleRouter.get(
+  '/users/:id',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req);
+    mayReadDirectory(a);
+    const user = await db.get(
+      'SELECT ' + userProjection + ' FROM people WHERE tenant_id=? AND id=?',
+      a.tenantId,
+      positive(req.params.id),
+    );
+    if (!user) fail(404, 'Person not found');
+    res.json(user);
+  }),
+);
+peopleRouter.delete(
+  '/users/:id',
+  mutate('user.delete', async (db, a, req) => {
+    if (a.mcp !== 'people.manage') requireAction(a, 'people.manage');
+    const id = positive(req.params.id);
+    const target = await db.get<{ owner: boolean }>(
+      'SELECT owner FROM people WHERE tenant_id=? AND id=?',
+      a.tenantId,
+      id,
+    );
+    if (!target) fail(404, 'Person not found');
+    if (target.owner || (!a.owner && (await protectedAdmin(db, id))))
+      fail(409, 'Remove protected responsibilities before deleting this account');
+    await db.run('DELETE FROM people WHERE id=?', id);
+    return { detail: { id } };
+  }),
+);
+peopleRouter.get(
+  '/roles',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req);
+    mayReadDirectory(a);
+    res.json({
+      catalog: permissions,
+      roles: await db.all(
+        'SELECT id,name,description,permissions,revision FROM person_roles WHERE tenant_id=? ORDER BY name',
+        a.tenantId,
+      ),
+    });
+  }),
+);
+peopleRouter.get(
+  '/assignments',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req);
+    mayReadDirectory(a);
+    res.json(await db.all(grantsQuery + ' WHERE g.tenant_id=? ORDER BY g.id', a.tenantId));
+  }),
+);
+peopleRouter.delete(
+  '/roles/:id',
+  mutate('role.delete', async (db, a, req) => {
+    requireAction(a, 'roles.manage');
+    const id = positive(req.params.id),
+      r = await db.get<{ permissions: Permission[] }>(
+        'SELECT permissions FROM person_roles WHERE id=? AND tenant_id=?',
+        id,
+        a.tenantId,
+      );
+    if (!r) fail(404, 'Role not found');
+    if (!a.owner && r.permissions.some((k) => adminPermissions.includes(k))) fail(403, 'Owner required');
+    if (await db.get('SELECT id FROM person_role_assignments WHERE role_id=?', id))
+      fail(409, 'Remove all assignments first');
+    await db.run('DELETE FROM person_roles WHERE id=?', id);
+    return { detail: { id } };
+  }),
+);
+peopleRouter.post(
+  '/users',
+  mutate('user.invite', async (db, a, req) => {
+    requireAction(a, 'people.invite');
+    const owner = req.body.owner === true;
+    if (owner && !a.owner) fail(403, 'Owner access required');
+    const invitation = secret();
+    const row = await db.get<{ id: number }>(
+      `INSERT INTO people(tenant_id,name,email,invite_hash,invite_expires_at,owner)
+    VALUES(?,?,?,?,now()+interval '2 days',?) RETURNING id`,
+      a.tenantId,
+      textField(req.body.name, 'name'),
+      normalizeEmail(req.body.email),
+      digest(invitation),
+      owner,
+    );
+    return {
+      detail: { id: row!.id, owner },
+      result: a.mcp ? { id: row!.id, pending: true } : { id: row!.id, invitation },
+    };
+  }),
+);
+peopleRouter.put(
+  '/users/:id',
+  mutate('user.update', async (db, a, req) => {
+    if (a.mcp !== 'people.manage') requireAction(a, 'people.manage');
+    const id = positive(req.params.id);
+    const target = await db.get<Person & { disabled: boolean }>(
+      'SELECT * FROM people WHERE tenant_id=? AND id=? FOR UPDATE',
+      a.tenantId,
+      id,
+    );
+    if (!target) fail(404, 'Person not found');
+    const { operation } = req.body;
+    if (
+      !a.owner &&
+      (!['enable', 'disable', 'rename'].includes(operation) || target.owner || (await protectedAdmin(db, id)))
+    )
+      fail(403, 'Human owner required');
+    if (
+      (operation === 'disable' || operation === 'remove_owner') &&
+      target.owner &&
+      !target.disabled &&
+      !(await db.get(
+        'SELECT id FROM people WHERE tenant_id=? AND owner AND NOT disabled AND password_hash IS NOT NULL AND id<>?',
+        a.tenantId,
+        id,
+      ))
+    )
+      fail(409, 'Keep at least one active owner');
+    let invitation: string | undefined;
+    if (operation === 'reset') {
+      invitation = secret();
+      await db.run(
+        "UPDATE people SET invite_hash=?,invite_expires_at=now()+interval '2 days' WHERE id=?",
+        digest(invitation),
+        id,
+      );
+    } else if (operation === 'disable' || operation === 'enable') {
+      await db.run('UPDATE people SET disabled=?,invite_hash=NULL WHERE id=?', operation === 'disable', id);
+    } else if (operation === 'make_owner' || operation === 'remove_owner') {
+      await db.run('UPDATE people SET owner=? WHERE id=?', operation === 'make_owner', id);
+    } else if (operation === 'rename') {
+      await db.run('UPDATE people SET name=? WHERE id=?', textField(req.body.name, 'name'), id);
+    } else fail(400, 'Unknown account operation');
+    if (operation === 'disable' || (operation === 'reset' && a.person?.id !== id)) {
+      await db.run('DELETE FROM person_sessions WHERE person_id=?', id);
+      if (operation === 'reset') await db.run('UPDATE people SET password_hash=NULL WHERE id=?', id);
+    }
+    return { detail: { id, operation }, result: invitation ? { invitation } : { ok: true } };
+  }),
+);
+
+const saveRole = mutate('role.save', async (db, a, req) => {
+  requireAction(a, 'roles.manage');
+  const selected = checkedPermissions(req.body.permissions);
+  const id = req.params.id ? positive(req.params.id) : null;
+  const existing = id
+    ? await db.get<{ permissions: Permission[]; revision: number }>(
+        'SELECT permissions,revision FROM person_roles WHERE tenant_id=? AND id=?',
+        a.tenantId,
+        id,
+      )
+    : undefined;
+  if (id && !existing) fail(404, 'Role not found');
+  if (a.mcp && [...selected, ...(existing?.permissions ?? [])].some((p) => adminPermissions.includes(p)))
+    fail(403, 'Human owner required');
+  if (
+    !a.owner &&
+    !a.mcp &&
+    [...selected, ...(existing?.permissions ?? [])].some(
+      (p) => adminPermissions.includes(p) || !can(false, a.grants, p, workspace),
+    )
+  )
+    fail(403, 'Only owners can define roles beyond your workspace authority');
+  const name = textField(req.body.name, 'role name');
+  const description = String(req.body.description ?? '').slice(0, 1000);
+  if (id) {
+    if (req.body.assignment_ids !== undefined) {
+      const ids = await db.all<{ id: number }>(
+        'SELECT id FROM person_role_assignments WHERE role_id=? ORDER BY id',
+        id,
+      );
+      if (JSON.stringify(ids.map((i) => i.id)) !== JSON.stringify(req.body.assignment_ids))
+        fail(409, 'Assignments changed. Review the role again.');
+    }
+    if (existing!.revision !== req.body.revision) fail(409, 'The role has changed. Reload before saving.');
+    if (
+      selected.some((p) => adminPermissions.includes(p)) &&
+      (await db.get(
+        'SELECT 1 FROM person_role_assignments WHERE role_id=? AND (project_id IS NOT NULL OR workflow_id IS NOT NULL OR delegable)',
+        id,
+      ))
+    )
+      fail(409, 'Workspace administration requires a workspace-only role without delegation');
+    await db.run(
+      'UPDATE person_roles SET name=?,description=?,permissions=?,revision=revision+1 WHERE id=?',
+      name,
+      description,
+      selected,
+      id,
+    );
+  }
+  const savedId =
+    id ??
+    (await db.value<number>(
+      'INSERT INTO person_roles(tenant_id,name,description,permissions) VALUES(?,?,?,?) RETURNING id',
+      a.tenantId,
+      name,
+      description,
+      selected,
+    ));
+  return {
+    detail: { id: savedId, name, before: existing?.permissions ?? [], after: selected },
+    result: { id: savedId },
+  };
+});
+peopleRouter.post('/roles', saveRole);
+peopleRouter.put('/roles/:id', saveRole);
+peopleRouter.post(
+  '/assignments',
+  mutate('assignment.add', async (db, a, req) => {
+    const person = positive(req.body.person_id),
+      role = positive(req.body.role_id);
+    const scope = await resolveScope(db, a.tenantId, req.body.project_id, req.body.workflow_id);
+    if (!canDelegate(a, role, scope) || (!a.owner && req.body.delegable))
+      fail(403, 'You cannot delegate this role in this scope');
+    const r = await db.get<{ permissions: Permission[] }>(
+      'SELECT permissions FROM person_roles WHERE tenant_id=? AND id=?',
+      a.tenantId,
+      role,
+    );
+    if (!r || !(await db.get('SELECT id FROM people WHERE tenant_id=? AND id=?', a.tenantId, person)))
+      fail(404, 'Person or role not found');
+    if (
+      r.permissions.some((p) => adminPermissions.includes(p)) &&
+      (scope.project_id != null || scope.workflow_id != null || req.body.delegable || a.mcp)
+    )
+      fail(400, 'Administrative roles require workspace scope without delegation');
+    const project = scope.workflow_id == null ? scope.project_id : null;
+    const inserted = await db.get<{ id: number }>(
+      `INSERT INTO person_role_assignments(tenant_id,person_id,role_id,project_id,workflow_id,delegable)
+    VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
+      a.tenantId,
+      person,
+      role,
+      project,
+      scope.workflow_id,
+      req.body.delegable === true,
+    );
+    if (!inserted) fail(409, 'This role is already assigned at this scope');
+    return {
+      detail: { person, role, ...scope, delegable: req.body.delegable === true },
+      result: { id: inserted.id },
+    };
+  }),
+);
+peopleRouter.delete(
+  '/assignments/:id',
+  mutate('assignment.remove', async (db, a, req) => {
+    const id = positive(req.params.id);
+    const g = await db.get<Grant>(grantsQuery + ' WHERE g.id=? AND g.tenant_id=?', id, a.tenantId);
+    if (!g) fail(404, 'Assignment not found');
+    if (
+      (a.mcp && g.permissions.some((p) => adminPermissions.includes(p))) ||
+      !canDelegate(a, g.role_id, await resolveScope(db, a.tenantId, g.project_id, g.workflow_id)) ||
+      (!a.owner && g.delegable)
+    )
+      fail(403, 'You cannot remove this assignment');
+    await db.run('DELETE FROM person_role_assignments WHERE id=?', id);
+    return {
+      detail: {
+        id,
+        person_id: g.person_id,
+        role_id: g.role_id,
+        project_id: g.project_id,
+        workflow_id: g.workflow_id,
+      },
+    };
+  }),
+);
+
+peopleRouter.get(
+  '/work',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req);
+    const projects = await db.all<{ id: number; name: string }>(
+      'SELECT id,name FROM projects WHERE tenant_id=? AND archived_at IS NULL ORDER BY name',
+      a.tenantId,
+    );
+    const workflows = await db.all<{ id: number; project_id: number; name: string; status: string }>(
+      `SELECT w.id,w.project_id,w.name,w.status
+    FROM workflows w JOIN projects p ON p.id=w.project_id AND p.tenant_id=w.tenant_id WHERE w.tenant_id=? AND p.archived_at IS NULL ORDER BY w.name`,
+      a.tenantId,
+    );
+    const effective = (scope: Scope) =>
+      (Object.keys(permissions) as Permission[]).filter((p) => can(a.owner, a.grants, p, scope));
+    const visible = workflows
+      .map((w) => ({ ...w, permissions: effective({ project_id: w.project_id, workflow_id: w.id }) }))
+      .filter((w) => w.permissions.includes('work.read'));
+    res.json({
+      workflows: visible,
+      projects: projects
+        .map((p) => ({ ...p, permissions: effective({ project_id: p.id, workflow_id: null }) }))
+        .filter((p) => p.permissions.includes('work.read') || visible.some((w) => w.project_id === p.id)),
+    });
+  }),
+);
+
+peopleRouter.get(
+  '/work/:workflow',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req),
+      s = await resolveScope(db, a.tenantId, null, req.params.workflow);
+    requireAction(a, 'work.read', s);
+    const tasks = await db.all(
+      `SELECT id,title,description,status,assigned_agent_id FROM tasks WHERE tenant_id=? AND project_id=? AND workflow_id=? ORDER BY id DESC`,
+      a.tenantId,
+      s.project_id,
+      s.workflow_id,
+    );
+    const notes = await db.all(
+      `SELECT n.id,n.task_id,n.content,n.author FROM task_notes n JOIN tasks t ON t.id=n.task_id AND t.tenant_id=n.tenant_id
+    WHERE t.tenant_id=? AND t.project_id=? AND t.workflow_id=? ORDER BY n.id`,
+      a.tenantId,
+      s.project_id,
+      s.workflow_id,
+    );
+    const agents = can(a.owner, a.grants, 'tasks.assign', s)
+      ? await db.all(
+          `SELECT a.id,a.name FROM agents a JOIN agent_project_memberships m ON m.agent_id=a.id AND a.tenant_id=m.tenant_id
+    WHERE m.tenant_id=? AND m.project_id=? AND a.enabled=1 AND a.agent_kind='managed' AND a.deleted_at IS NULL ORDER BY a.name`,
+          a.tenantId,
+          s.project_id,
+        )
+      : [];
+    const runs = can(a.owner, a.grants, 'runs.read', s)
+      ? await db.all(
+          `SELECT j.id,j.task_id,j.status FROM job_instances j JOIN tasks t ON t.id=j.task_id AND t.tenant_id=j.tenant_id
+    WHERE t.tenant_id=? AND t.project_id=? AND t.workflow_id=? ORDER BY j.id DESC LIMIT 100`,
+          a.tenantId,
+          s.project_id,
+          s.workflow_id,
+        )
+      : [];
+    res.json({ tasks, notes, agents, runs });
+  }),
+);
+
+peopleRouter.post(
+  '/work/:workflow/action',
+  mutate('work.change', async (db, a, req) => {
+    const workflow = await db.get<{ project_id: number; workflow_id: number; status: string }>(
+      `SELECT w.id AS workflow_id,w.project_id,w.status FROM workflows w
+    JOIN projects p ON p.id=w.project_id AND p.tenant_id=w.tenant_id WHERE w.id=? AND w.tenant_id=? AND p.archived_at IS NULL FOR UPDATE OF w`,
+      positive(req.params.workflow),
+      a.tenantId,
+    );
+    if (!workflow) fail(404, 'Workflow not found');
+    const action = req.body.action as Permission;
+    if (!['tasks.create', 'tasks.edit', 'tasks.note', 'tasks.assign', 'workflow.status'].includes(action))
+      fail(400, 'Unknown work action');
+    requireAction(a, action, workflow);
+    const actor = a.person ? 'user:' + a.person.id : 'operator';
+    let taskId: number | null = null;
+    if (action === 'workflow.status') {
+      const status = req.body.status;
+      if (
+        !(
+          (workflow.status === 'active' && status === 'paused') ||
+          (workflow.status === 'paused' && status === 'active')
+        )
+      )
+        fail(409, 'Only active and paused workflows can switch state');
+      await updateWorkflow(db, workflow.workflow_id, { status }, actor);
+    } else if (action === 'tasks.create') {
+      const task = await createTaskRecord(
+        db,
+        {
+          title: textField(req.body.title, 'title', 500),
+          tenant_id: a.tenantId,
+          project_id: workflow.project_id,
+          workflow_id: workflow.workflow_id,
+        },
+        actor,
+      );
+      taskId = Number(task.id);
+    } else {
+      taskId = positive(req.body.task_id);
+      if (
+        !(await db.get(
+          'SELECT id FROM tasks WHERE id=? AND tenant_id=? AND workflow_id=? AND project_id=? FOR UPDATE',
+          taskId,
+          a.tenantId,
+          workflow.workflow_id,
+          workflow.project_id,
+        ))
+      )
+        fail(404, 'Task not found');
+      if (action === 'tasks.note')
+        await createTaskNoteRecord(db, taskId, actor, textField(req.body.content, 'note', 10000));
+      else {
+        const fields: { agent_id?: number; title?: string; description?: string } = {};
+        if (action === 'tasks.assign') {
+          fields.agent_id = positive(req.body.agent_id);
+          if (
+            !(await db.get(
+              `SELECT a.id FROM agents a JOIN agent_project_memberships m ON m.agent_id=a.id AND m.tenant_id=a.tenant_id
+          WHERE a.id=? AND m.tenant_id=? AND m.project_id=? AND a.enabled=1 AND a.deleted_at IS NULL AND a.agent_kind='managed'`,
+              fields.agent_id,
+              a.tenantId,
+              workflow.project_id,
+            ))
+          )
+            fail(400, 'Select an enabled managed agent on this project');
+        } else {
+          fields.title = textField(req.body.title, 'title', 500);
+          if (typeof req.body.description === 'string')
+            fields.description = req.body.description.slice(0, 20000);
+        }
+        await updateTaskRecord(db, taskId, fields, {
+          changedBy: actor,
+          authorityBy: actor,
+          isManualOverride: false,
+        });
+      }
+    }
+    return {
+      detail: { action, workflow_id: workflow.workflow_id, project_id: workflow.project_id, task_id: taskId },
+    };
+  }),
+);
+
+const fileGate = (req: Request, res: Response, next: NextFunction) => {
+  const action =
+    req.method === 'GET'
+      ? 'files.read'
+      : req.method === 'POST'
+        ? 'files.upload'
+        : req.method === 'DELETE'
+          ? 'files.delete'
+          : null;
+  if (!action) {
+    res.sendStatus(405);
+    return;
+  }
+  const db = getDb();
+  access(db, req)
+    .then(async (a) => {
+      const s = await resolveScope(
+        db,
+        a.tenantId,
+        req.params.projectId ?? req.params.id,
+        req.params.workflowId,
+      );
+      requireAction(a, action, s);
+      if (req.method !== 'GET') await audit(db, a.tenantId, a.person, 'files.authorize', { action, ...s });
+      next();
+    })
+    .catch(next);
+};
+peopleRouter.use('/files/projects/:id', fileGate, projectFiles);
+peopleRouter.use('/files/workflows/:projectId/:workflowId', fileGate, workflowFiles);
+peopleRouter.use(peopleError);

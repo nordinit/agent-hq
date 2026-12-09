@@ -39,3 +39,5 @@ Legacy `/api/v1/companies` routes and request-body aliases such as `company_id` 
 5. Add schema descriptions for sensitive self-hosted fields that are intentionally returned, and document whether secret-like fields are omitted, masked, or placeholders.
 6. Add focused test expectations in `api/src/openapi/openapi.test.ts` when the route introduces a new core schema, sensitive exclusion rule, or promoted deferred category.
 7. Run `npm test -- --runInBand src/openapi/openapi.test.ts` and `npm run build` from `api/`.
+
+The **People** tag publishes the REST operations for named users, role definitions and scoped assignments. [People API and MCP operations](people.md)

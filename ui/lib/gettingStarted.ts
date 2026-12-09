@@ -147,6 +147,14 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         description: 'Filter Workspaces by your project and open the agent’s workspace. If the introduction task produced a file there, select it to preview the result.',
       },
       {
+        id: 'people-access',
+        route: '/settings/people',
+        pageLabel: 'People',
+        selectors: [target('settings-people'), target('settings-tabs')],
+        title: 'Invite a teammate and scope their access',
+        description: 'In Roles, duplicate Viewer or Contributor and choose permissions. Review the affected assignments before saving. In Users, invite a person and assign their role to one project or workflow. Check Effective access, then share their single-use invitation link privately so they can choose a password. Settings → API documents user CRUD under People. Settings → MCP lists the matching user tools and their required capabilities.',
+      },
+      {
         id: 'connect-assistant',
         route: '/settings/mcp',
         pageLabel: 'MCP',

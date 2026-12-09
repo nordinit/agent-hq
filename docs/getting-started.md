@@ -10,6 +10,15 @@ Run `agent-hq open` and sign in with the token printed by `agent-hq token`. Guid
 4. **Follow the task.** Create “Draft a project introduction” in that workflow with the type and status from your rule. Open its full page. A **Can’t start** badge means the task is waiting before a run exists. **Review and approve** shows the reason and proposed change. Once launched, each run records its agent and can show an outcome or failure reason. Choose **View** beside that run to read its conversation.
 5. **Inspect the result.** In Context, select the project, agent, and recorded run. Prompt shows what Agent HQ sent. Instructions & skills and Tools explain additional context. With no run yet, select an agent to inspect its sources. To ask a follow-up, choose **Chat** on the agent’s detail page. It opens the direct chat with Project and Agent selected. In Workspaces, filter by project to find files the agent produced. [Context tabs and recorded runs](context-page.md)
 
+## Give a teammate access
+
+1. Sign in as the operator and open **Settings → People**. To establish the first named administrator, choose **Invite person**, enter their name and login email, and select **Workspace owner**.
+2. Open **Roles** to create a role or duplicate a starter. Select its permissions and review the affected assignments before saving.
+3. In **Users**, invite your teammate. Select their account, choose a role and a project or workflow, then select **Assign**. A project grant includes its workflows. A workflow grant exposes the parent project name for navigation. **Effective access** shows which assignments grant each permission.
+4. Share the invitation link privately with its intended recipient. It expires in 48 hours and can be used once. The recipient sets their own password and opens **My workspace**. Agent HQ generates the link locally. The administrator handles delivery.
+5. Use the **People** tab on a project or workflow to review direct and inherited assignments. Disable an account to end its sessions while preserving assignments, or delete it to remove the account and its grants.
+6. For automation, open **Settings → API** and find **People**, or find `agent_hq_list_users` in **Settings → MCP**. User reads require `people.read`. Creation, rename, disablement and deletion require `people.manage`. [REST and MCP management](people.md)
+
 ## Advanced — answer four operator questions
 
 | Question | Where to look |

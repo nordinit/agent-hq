@@ -1,3 +1,4 @@
+import { personCookieName } from '@/lib/personSession';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getOperatorToken,
@@ -17,6 +18,7 @@ async function signIn(req: NextRequest, presented: string | null, next: string |
   if (outcome.startSession && operatorToken) {
     const session = await newOperatorSession(operatorToken);
     res.cookies.set(session.name, session.value, operatorSessionCookieOptions(isSecureRequest(req.url, req.headers)));
+    res.cookies.set(await personCookieName(operatorToken),'',operatorSessionCookieOptions(isSecureRequest(req.url,req.headers),0));
   }
   return res;
 }

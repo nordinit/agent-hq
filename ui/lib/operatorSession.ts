@@ -125,7 +125,7 @@ export function operatorSessionCookieOptions(secure: boolean, maxAgeSeconds = OP
   return { httpOnly: true, sameSite: 'lax' as const, secure, path: '/', maxAge: maxAgeSeconds };
 }
 
-const PUBLIC_PATHS = new Set(['/login', '/api/auth/login', '/api/auth/logout']);
+const PUBLIC_PATHS = new Set(['/login', '/api/auth/account', '/api/auth/login', '/api/auth/logout']);
 
 export type OperatorAccessDecision =
   | { kind: 'allow'; renewSession: boolean }

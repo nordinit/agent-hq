@@ -1,3 +1,4 @@
+import { authenticatePerson, sessionPrefix } from '../domains/people/accounts';
 import crypto from 'crypto';
 import type { IncomingMessage } from 'http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
@@ -143,7 +144,7 @@ declare global {
   namespace Express {
     interface Request {
       /** How /api/v1 authenticated this request. `unauthenticated` exists only in report mode. */
-      apiCredential?: 'operator' | 'mcp_key' | 'signed_link' | 'unauthenticated';
+      apiCredential?: 'person' | 'operator' | 'mcp_key' | 'signed_link' | 'unauthenticated';
     }
   }
 }
@@ -276,6 +277,17 @@ export function authenticateApiRequest(config: ApiAuthConfig, options: ApiAuthMi
     }
 
     const credential = readApiCredential(req.headers, config.operatorToken);
+    if (credential.kind === 'mcp_key' && credential.key.startsWith(sessionPrefix)) {
+      if (req.get('x-api-key') || !req.get('authorization')) return sendAuthError(res,401,'invalid_session','Use a personal session bearer token');
+      try {
+        const person = await authenticatePerson(getDb(),credential.key);
+        if (!person) return sendAuthError(res,401,'ui_session_required','Your session has ended');
+        req.person = person;
+        req.apiCredential = 'person';
+        if (!/^\/people(?:\/|$)/.test(req.path)) return sendAuthError(res,403,'person_scope_denied','This operation is outside the personal workspace');
+        return next();
+      } catch { return sendAuthError(res,503,'session_unavailable','Unable to verify your session'); }
+    }
     if (credential.kind === 'operator') {
       req.apiCredential = 'operator';
       return next();

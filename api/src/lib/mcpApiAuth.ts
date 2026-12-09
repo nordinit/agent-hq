@@ -1,3 +1,4 @@
+import { peopleAuthority } from '../domains/people/mcpAccess';
 import {AGENT_HOST_EXECUTION_FIELDS,agentTrustBearingFieldInPatch,agentHostExecutionFieldChange} from '../domains/access/agentFields';
 import {AGENT_MCP_CAPABILITY_CATALOG,type AgentMcpDefaultPolicy,type AgentMcpCapabilityDefinition,type AgentMcpCapabilityKey,type AgentMcpCapabilityState,type AgentMcpPermissionPolicySnapshot} from '../domains/access/catalog';
 export {AGENT_MCP_CAPABILITY_CATALOG,type AgentMcpDefaultPolicy,type AgentMcpCapabilityDefinition,type AgentMcpCapabilityKey,type AgentMcpCapabilityState,type AgentMcpPermissionPolicySnapshot} from '../domains/access/catalog';
@@ -1508,6 +1509,14 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     if(!['/execution/agent-tools','/execution/invoke','/execution/authorize'].includes(requestPath)||!run||String(req.get('x-agent-hq-instance-id'))!==String(executionCredential.instance_id)||req.get('x-agent-hq-durable-run-id')!==executionCredential.durable_run_id||new Date(executionCredential.expires_at).getTime()<=Date.now()) {
       res.status(403).json({code:'execution_credential_scope_denied',error:'Execution credential is limited to its current owned run and broker endpoints.'});return;
     }
+  }
+  if(requestPath.startsWith('/people/')) {
+    const required=peopleAuthority(method,requestPath);
+    if(!required || !permissionState.enabledCapabilities.has(required) || resolvedTenantId!==identity.tenantId){
+      res.status(403).json({error:'People administration requires explicit authority in the credential tenant',code:'mcp_capability_denied'});return;
+    }
+    req.peopleAuthority=required;
+    return next();
   }
   const proceed=()=>{
     if(delegatedExecution(method,requestPath,requestBodyRecord(req.body))) {

@@ -1,5 +1,8 @@
 /** Explicit authorities: no key role or broad business-admin grant implies these. */
 export const ACCESS_CAPABILITIES = [
+    ['people.read','Read people and roles','Read human account metadata, role definitions and assignments in the credential tenant.'],
+    ['people.manage','Manage people','Invite, rename, disable or delete ordinary human accounts in this tenant. Owner accounts, delegated administrators and password recovery require a human owner.'],
+    ['people.roles_manage','Manage human work roles','Define and assign non-administrative work roles within this tenant.'],
     ['projects.read_all', 'Read all project boards', 'Read safe project, workflow, task and agent status across this tenant; no writes, callbacks, files, secrets or host probes.'],
     ['tools.read', 'Read capability registry', 'Read sanitized tools, MCP servers, skills, teams and assignments; executable bodies and launch secrets are excluded.'],
     ['tools.register', 'Register executable drafts', 'Create and edit draft tool and MCP definitions. Existing published revisions remain immutable.'],
@@ -12,7 +15,7 @@ export const ACCESS_CAPABILITIES = [
     ['permissions.manage', 'Manage permission grants', 'Manage other identities within the caller’s existing authority. Cannot self-elevate or delegate missing grants.'],
     ['runs.dispatch', 'Delegate work to approved runtimes', 'Trigger dispatch, send runtime chat turns or run scheduled work using published runtime profiles.'],
 ].map(([key, label, description]) => ({ key, label, description, group: 'Access boundaries', endpoints: [] as string[], defaultEnabled: { scoped_runtime: false, trusted_admin: false } })) as Array<{
-    key: 'projects.read_all' | 'tools.read' | 'tools.register' | 'tools.publish' | 'tools.assign' | 'tools.execute' | 'host.configure' | 'host.execute' | 'host.files.read' | 'permissions.manage' | 'runs.dispatch';
+    key: 'people.read' | 'people.manage' | 'people.roles_manage' | 'projects.read_all' | 'tools.read' | 'tools.register' | 'tools.publish' | 'tools.assign' | 'tools.execute' | 'host.configure' | 'host.execute' | 'host.files.read' | 'permissions.manage' | 'runs.dispatch';
     label: string;
     description: string;
     group: string;

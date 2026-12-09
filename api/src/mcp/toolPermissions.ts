@@ -97,6 +97,19 @@ declare(['add_blocker', 'remove_blocker', 'api_request', 'provision_full_agent',
 any('admin.full_access'));
 
 const boundaryTools: Record<string,ToolPermissionRequirement> = {
+  list_users:any('people.read'),
+  get_user:any('people.read'),
+  create_user:any('people.manage'),
+  update_user:any('people.manage'),
+  delete_user:any('people.manage'),
+  list_people_roles:any('people.read'),
+  create_people_role:any('people.roles_manage'),
+  update_people_role:any('people.roles_manage'),
+  delete_people_role:any('people.roles_manage'),
+  list_people_assignments:any('people.read'),
+  assign_people_role:any('people.roles_manage'),
+  remove_people_assignment:any('people.roles_manage'),
+
   get_project_context:any('projects.read_all','projects.read_active_project','admin.full_access'),
   list_operations:any('discovery.read_catalog'),
   get_executable_revision:any('tools.publish'),

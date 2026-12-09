@@ -1,3 +1,4 @@
+import { personCookieName } from '@/lib/personSession';
 import { NextRequest } from 'next/server';
 import { getAgentHqBaseUrl } from '@/lib/agentHqBaseUrl';
 import { buildDownstreamResponseHeaders, buildUpstreamRequestHeaders } from '@/lib/apiProxyHeaders';
@@ -25,9 +26,13 @@ async function proxy(req: NextRequest, path: string[]) {
   const url = new URL(req.url);
   const target = new URL(`/api/v1/${path.join('/')}${url.search}`, API_BASE);
 
+  const namedCookie=req.cookies.get(await personCookieName(operatorToken));
+  if(namedCookie && (path[0]!=='people'||!/^hq_person_[A-Za-z0-9_-]{43}$/.test(namedCookie.value))) {
+    return Response.json({error:'Invalid personal workspace request'},{status:403});
+  }
   const init: RequestInit = {
     method: req.method,
-    headers: buildUpstreamRequestHeaders(req.headers, operatorToken),
+    headers: buildUpstreamRequestHeaders(req.headers, namedCookie ? namedCookie.value : operatorToken),
     cache: 'no-store',
     redirect: 'manual',
   };

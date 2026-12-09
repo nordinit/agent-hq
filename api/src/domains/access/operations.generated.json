@@ -1,6 +1,18 @@
 {
   "operations": [
     {
+      "method": "POST",
+      "path": "/api/v1/account/login",
+      "canonical_path": "/api/v1/account/login",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 52,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
       "method": "GET",
       "path": "/api/v1/agents",
       "canonical_path": "/api/v1/agents",
@@ -630,7 +642,7 @@
       "canonical_path": "/api/v1/assignment-rules",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 482,
+      "line": 487,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -642,7 +654,7 @@
       "canonical_path": "/api/v1/assignment-rules",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 485,
+      "line": 490,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -654,7 +666,7 @@
       "canonical_path": "/api/v1/assignment-rules/:id",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 494,
+      "line": 499,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -666,7 +678,7 @@
       "canonical_path": "/api/v1/assignment-rules/:id",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 488,
+      "line": 493,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -678,7 +690,7 @@
       "canonical_path": "/api/v1/assignment-rules/:id",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 491,
+      "line": 496,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -1232,7 +1244,7 @@
       "canonical_path": "/api/v1/external-task-events/definitions",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 211,
+      "line": 216,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -1244,7 +1256,7 @@
       "canonical_path": "/api/v1/external-task-events/mappings",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 214,
+      "line": 219,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -1592,7 +1604,7 @@
       "canonical_path": "/api/v1/mcp/catalog",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 126,
+      "line": 131,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1604,7 +1616,7 @@
       "canonical_path": "/api/v1/mcp/catalog/health",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 165,
+      "line": 170,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -2320,6 +2332,418 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/people/assignments",
+      "canonical_path": "/api/v1/people/assignments",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 344,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/assignments",
+      "canonical_path": "/api/v1/people/assignments",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 510,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/people/assignments/:id",
+      "canonical_path": "/api/v1/people/assignments/:id",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 548,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/directory",
+      "canonical_path": "/api/v1/people/directory",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 189,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/projects/:id",
+      "canonical_path": "/api/v1/projects/:id/files",
+      "aliases": [
+        "/api/v1/people/files/projects/:id"
+      ],
+      "source": "api/src/routes/project-files.ts",
+      "line": 147,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/files/projects/:id",
+      "canonical_path": "/api/v1/projects/:id/files",
+      "aliases": [
+        "/api/v1/people/files/projects/:id"
+      ],
+      "source": "api/src/routes/project-files.ts",
+      "line": 168,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/people/files/projects/:id/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId"
+      ],
+      "source": "api/src/routes/project-files.ts",
+      "line": 346,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/projects/:id/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId"
+      ],
+      "source": "api/src/routes/project-files.ts",
+      "line": 222,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/people/files/projects/:id/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId"
+      ],
+      "source": "api/src/routes/project-files.ts",
+      "line": 287,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/projects/:id/:fileId/download",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId/download",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId/download"
+      ],
+      "source": "api/src/routes/project-files.ts",
+      "line": 238,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId/download"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/projects/:id/:fileId/versions",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId/versions",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId/versions"
+      ],
+      "source": "api/src/routes/project-files.ts",
+      "line": 263,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId/versions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId",
+      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId"
+      ],
+      "source": "api/src/routes/workflow-files.ts",
+      "line": 169,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId",
+      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId"
+      ],
+      "source": "api/src/routes/workflow-files.ts",
+      "line": 189,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+      ],
+      "source": "api/src/routes/workflow-files.ts",
+      "line": 337,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+      ],
+      "source": "api/src/routes/workflow-files.ts",
+      "line": 234,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+      ],
+      "source": "api/src/routes/workflow-files.ts",
+      "line": 287,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download",
+      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download"
+      ],
+      "source": "api/src/routes/workflow-files.ts",
+      "line": 248,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions",
+      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions"
+      ],
+      "source": "api/src/routes/workflow-files.ts",
+      "line": 265,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/logout",
+      "canonical_path": "/api/v1/people/logout",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 176,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/me",
+      "canonical_path": "/api/v1/people/me",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 161,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/roles",
+      "canonical_path": "/api/v1/people/roles",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 329,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/roles",
+      "canonical_path": "/api/v1/people/roles",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 508,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/people/roles/:id",
+      "canonical_path": "/api/v1/people/roles/:id",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 353,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/people/roles/:id",
+      "canonical_path": "/api/v1/people/roles/:id",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 509,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/users",
+      "canonical_path": "/api/v1/people/users",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 283,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/users",
+      "canonical_path": "/api/v1/people/users",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 371,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/people/users/:id",
+      "canonical_path": "/api/v1/people/users/:id",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 312,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/users/:id",
+      "canonical_path": "/api/v1/people/users/:id",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 297,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/people/users/:id",
+      "canonical_path": "/api/v1/people/users/:id",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 393,
+      "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/work",
+      "canonical_path": "/api/v1/people/work",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 573,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/work/:workflow",
+      "canonical_path": "/api/v1/people/work/:workflow",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 601,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/work/:workflow/action",
+      "canonical_path": "/api/v1/people/work/:workflow/action",
+      "aliases": [],
+      "source": "api/src/routes/people.ts",
+      "line": 642,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/projects",
       "canonical_path": "/api/v1/projects",
       "aliases": [],
@@ -2454,7 +2878,9 @@
       "method": "GET",
       "path": "/api/v1/projects/:id/files",
       "canonical_path": "/api/v1/projects/:id/files",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/projects/:id"
+      ],
       "source": "api/src/routes/project-files.ts",
       "line": 147,
       "public": true,
@@ -2466,7 +2892,9 @@
       "method": "POST",
       "path": "/api/v1/projects/:id/files",
       "canonical_path": "/api/v1/projects/:id/files",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/projects/:id"
+      ],
       "source": "api/src/routes/project-files.ts",
       "line": 168,
       "public": true,
@@ -2478,7 +2906,9 @@
       "method": "DELETE",
       "path": "/api/v1/projects/:id/files/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId"
+      ],
       "source": "api/src/routes/project-files.ts",
       "line": 346,
       "public": true,
@@ -2490,7 +2920,9 @@
       "method": "GET",
       "path": "/api/v1/projects/:id/files/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId"
+      ],
       "source": "api/src/routes/project-files.ts",
       "line": 222,
       "public": true,
@@ -2502,7 +2934,9 @@
       "method": "PUT",
       "path": "/api/v1/projects/:id/files/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId"
+      ],
       "source": "api/src/routes/project-files.ts",
       "line": 287,
       "public": true,
@@ -2514,7 +2948,9 @@
       "method": "GET",
       "path": "/api/v1/projects/:id/files/:fileId/download",
       "canonical_path": "/api/v1/projects/:id/files/:fileId/download",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId/download"
+      ],
       "source": "api/src/routes/project-files.ts",
       "line": 238,
       "public": true,
@@ -2526,7 +2962,9 @@
       "method": "GET",
       "path": "/api/v1/projects/:id/files/:fileId/versions",
       "canonical_path": "/api/v1/projects/:id/files/:fileId/versions",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId/versions"
+      ],
       "source": "api/src/routes/project-files.ts",
       "line": 263,
       "public": true,
@@ -2574,7 +3012,9 @@
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
       "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId"
+      ],
       "source": "api/src/routes/workflow-files.ts",
       "line": 169,
       "public": true,
@@ -2586,7 +3026,9 @@
       "method": "POST",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
       "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId"
+      ],
       "source": "api/src/routes/workflow-files.ts",
       "line": 189,
       "public": true,
@@ -2598,7 +3040,9 @@
       "method": "DELETE",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
       "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+      ],
       "source": "api/src/routes/workflow-files.ts",
       "line": 337,
       "public": true,
@@ -2610,7 +3054,9 @@
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
       "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+      ],
       "source": "api/src/routes/workflow-files.ts",
       "line": 234,
       "public": true,
@@ -2622,7 +3068,9 @@
       "method": "PUT",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
       "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+      ],
       "source": "api/src/routes/workflow-files.ts",
       "line": 287,
       "public": true,
@@ -2634,7 +3082,9 @@
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download",
       "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download"
+      ],
       "source": "api/src/routes/workflow-files.ts",
       "line": 248,
       "public": true,
@@ -2646,7 +3096,9 @@
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions",
       "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions",
-      "aliases": [],
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions"
+      ],
       "source": "api/src/routes/workflow-files.ts",
       "line": 265,
       "public": true,
@@ -3044,7 +3496,7 @@
       "canonical_path": "/api/v1/routing-rules",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 467,
+      "line": 472,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -3056,7 +3508,7 @@
       "canonical_path": "/api/v1/routing-rules",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 470,
+      "line": 475,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -3068,7 +3520,7 @@
       "canonical_path": "/api/v1/routing-rules/:id",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 479,
+      "line": 484,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -3080,7 +3532,7 @@
       "canonical_path": "/api/v1/routing-rules/:id",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 473,
+      "line": 478,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -3092,7 +3544,7 @@
       "canonical_path": "/api/v1/routing-rules/:id",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 476,
+      "line": 481,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4600,7 +5052,7 @@
       "canonical_path": "/api/v1/stats",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 529,
+      "line": 534,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -4707,7 +5159,7 @@
       "canonical_path": "/api/v1/task-definitions",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 254,
+      "line": 259,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4719,7 +5171,7 @@
       "canonical_path": "/api/v1/task-definitions/config",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 260,
+      "line": 265,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4731,7 +5183,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 302,
+      "line": 307,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4743,7 +5195,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 305,
+      "line": 310,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4755,7 +5207,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 314,
+      "line": 319,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4767,7 +5219,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 308,
+      "line": 313,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4779,7 +5231,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 311,
+      "line": 316,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4791,7 +5243,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key/field-schemas",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 323,
+      "line": 328,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4803,7 +5255,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key/field-schemas",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 326,
+      "line": 331,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4815,7 +5267,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 335,
+      "line": 340,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4827,7 +5279,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 329,
+      "line": 334,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4839,7 +5291,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 332,
+      "line": 337,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4851,7 +5303,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key/task-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 317,
+      "line": 322,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4863,7 +5315,7 @@
       "canonical_path": "/api/v1/task-definitions/workflow-types/:key/task-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 320,
+      "line": 325,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4875,7 +5327,7 @@
       "canonical_path": "/api/v1/task-field-definitions",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 424,
+      "line": 429,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4887,7 +5339,7 @@
       "canonical_path": "/api/v1/task-field-definitions",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 437,
+      "line": 442,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -4899,7 +5351,7 @@
       "canonical_path": "/api/v1/task-field-definitions/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 458,
+      "line": 463,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -4911,7 +5363,7 @@
       "canonical_path": "/api/v1/task-field-definitions/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 441,
+      "line": 446,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4923,7 +5375,7 @@
       "canonical_path": "/api/v1/task-field-definitions/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 454,
+      "line": 459,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -4935,7 +5387,7 @@
       "canonical_path": "/api/v1/task-field-schemas",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 338,
+      "line": 343,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4947,7 +5399,7 @@
       "canonical_path": "/api/v1/task-field-schemas",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 353,
+      "line": 358,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -4959,7 +5411,7 @@
       "canonical_path": "/api/v1/task-field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 404,
+      "line": 409,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -4971,7 +5423,7 @@
       "canonical_path": "/api/v1/task-field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 369,
+      "line": 374,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -4983,7 +5435,7 @@
       "canonical_path": "/api/v1/task-field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 384,
+      "line": 389,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -5921,7 +6373,7 @@
       "canonical_path": "/api/v1/workflow-definitions",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 257,
+      "line": 262,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -5933,7 +6385,7 @@
       "canonical_path": "/api/v1/workflow-definitions/config",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 263,
+      "line": 268,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -5945,7 +6397,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 266,
+      "line": 271,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -5957,7 +6409,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 269,
+      "line": 274,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -5969,7 +6421,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 278,
+      "line": 283,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -5981,7 +6433,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 272,
+      "line": 277,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -5993,7 +6445,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 275,
+      "line": 280,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6005,7 +6457,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key/field-schemas",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 287,
+      "line": 292,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6017,7 +6469,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key/field-schemas",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 290,
+      "line": 295,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6029,7 +6481,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 299,
+      "line": 304,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6041,7 +6493,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 293,
+      "line": 298,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6053,7 +6505,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 296,
+      "line": 301,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6065,7 +6517,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key/task-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 281,
+      "line": 286,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6077,7 +6529,7 @@
       "canonical_path": "/api/v1/workflow-definitions/types/:key/task-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 284,
+      "line": 289,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6089,7 +6541,7 @@
       "canonical_path": "/api/v1/workflow-events/definitions",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 204,
+      "line": 209,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6101,7 +6553,7 @@
       "canonical_path": "/api/v1/workflow-events/mappings",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 207,
+      "line": 212,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6113,7 +6565,7 @@
       "canonical_path": "/api/v1/workflow-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 218,
+      "line": 223,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6125,7 +6577,7 @@
       "canonical_path": "/api/v1/workflow-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 221,
+      "line": 226,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6137,7 +6589,7 @@
       "canonical_path": "/api/v1/workflow-types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 230,
+      "line": 235,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6149,7 +6601,7 @@
       "canonical_path": "/api/v1/workflow-types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 224,
+      "line": 229,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6161,7 +6613,7 @@
       "canonical_path": "/api/v1/workflow-types/:key",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 227,
+      "line": 232,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6173,7 +6625,7 @@
       "canonical_path": "/api/v1/workflow-types/:key/field-schemas",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 239,
+      "line": 244,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6185,7 +6637,7 @@
       "canonical_path": "/api/v1/workflow-types/:key/field-schemas",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 242,
+      "line": 247,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6197,7 +6649,7 @@
       "canonical_path": "/api/v1/workflow-types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 251,
+      "line": 256,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6209,7 +6661,7 @@
       "canonical_path": "/api/v1/workflow-types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 245,
+      "line": 250,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6221,7 +6673,7 @@
       "canonical_path": "/api/v1/workflow-types/:key/field-schemas/:schemaId",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 248,
+      "line": 253,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6233,7 +6685,7 @@
       "canonical_path": "/api/v1/workflow-types/:key/task-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 233,
+      "line": 238,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6245,7 +6697,7 @@
       "canonical_path": "/api/v1/workflow-types/:key/task-types",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 236,
+      "line": 241,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -6797,7 +7249,7 @@
       "canonical_path": "/health",
       "aliases": [],
       "source": "api/src/index.ts",
-      "line": 117,
+      "line": 122,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -6998,6 +7450,19 @@
       ],
       "mapping": "source_client_methods"
     },
+    "agent_hq_assign_people_role": {
+      "source_contract_digest": "1d0cc8b53e2e8044f715162bb11ebf41f5a2e87cdee697f642c5dde9421396fc",
+      "methods": [
+        "POST"
+      ],
+      "operations": [
+        {
+          "method": "POST",
+          "path": "/api/v1/people/assignments"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
     "agent_hq_assign_skill_to_agent": {
       "source_contract_digest": "fa20cdc305436d3e80c8fb7db4a72fc1d01a9892e575abea310a4881ed61d667",
       "methods": [
@@ -7170,6 +7635,19 @@
       ],
       "mapping": "source_client_methods"
     },
+    "agent_hq_create_people_role": {
+      "source_contract_digest": "feeb9dd0912e66b4a3c0b3d76f77d03e4a44452fc38665491df2ce5367daa4ab",
+      "methods": [
+        "POST"
+      ],
+      "operations": [
+        {
+          "method": "POST",
+          "path": "/api/v1/people/roles"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
     "agent_hq_create_project": {
       "source_contract_digest": "45b21db1ff624042af098a8777457d049ff72d158933a6d21bb792e199a0e0e4",
       "methods": [
@@ -7296,6 +7774,19 @@
         {
           "method": "POST",
           "path": "/api/v1/routing/transition-requirements"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_create_user": {
+      "source_contract_digest": "cf5cbda795c7d3fe79fa28d9e50b1f0cfc33a392600c235af06400aa8db70e5c",
+      "methods": [
+        "POST"
+      ],
+      "operations": [
+        {
+          "method": "POST",
+          "path": "/api/v1/people/users"
         }
       ],
       "mapping": "source_client_methods"
@@ -7480,6 +7971,19 @@
       ],
       "mapping": "source_client_methods"
     },
+    "agent_hq_delete_people_role": {
+      "source_contract_digest": "f8cbdaca39e178be738ce54a55039c218ae4b6fff3871a59372a032d13e5df36",
+      "methods": [
+        "DELETE"
+      ],
+      "operations": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/people/roles/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
     "agent_hq_delete_project": {
       "source_contract_digest": "25f2b8a169cdcceca17c8f723b1269e7f12cc989119b07542960397fbba301b8",
       "methods": [
@@ -7606,6 +8110,19 @@
         {
           "method": "DELETE",
           "path": "/api/v1/routing/transition-requirements/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_delete_user": {
+      "source_contract_digest": "fb63e02e9d2fbeba3f8bb8928c58e800ef9da78b1b4ff3ff52697576c27212a1",
+      "methods": [
+        "DELETE"
+      ],
+      "operations": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/people/users/:id"
         }
       ],
       "mapping": "source_client_methods"
@@ -8310,6 +8827,19 @@
       ],
       "mapping": "source_client_methods"
     },
+    "agent_hq_get_user": {
+      "source_contract_digest": "abae01b7c503a1c805912f7b306012029733b9b2752fd15725cd30ea2c3acdce",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/people/users/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
     "agent_hq_get_workflow": {
       "source_contract_digest": "ada4befb795276c53e24b1ab4d61b908e1e39cb702fb6566827a2d694eb1a759",
       "methods": [
@@ -8754,6 +9284,32 @@
       ],
       "mapping": "source_client_methods"
     },
+    "agent_hq_list_people_assignments": {
+      "source_contract_digest": "1d7bb2c66a360b18a8c012f287d650b55203f30929d49718087f2ff3c96a9843",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/people/assignments"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_people_roles": {
+      "source_contract_digest": "5fac9e37150df7150e9f16cf257a840d183d4b614075e61d69fcca5a835b7722",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/people/roles"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
     "agent_hq_list_permission_presets": {
       "source_contract_digest": "98a673b5db8da71cc05fa2a626e5e6ca78fd6222d47786c4d6b67b4e31c5bae0",
       "methods": [
@@ -8971,6 +9527,19 @@
         {
           "method": "GET",
           "path": "/api/v1/routing/transition-requirements"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_list_users": {
+      "source_contract_digest": "161b08c725f28b27bdc48090bf3b8608f0797776880df242db57bb72a770752b",
+      "methods": [
+        "GET"
+      ],
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/people/users"
         }
       ],
       "mapping": "source_client_methods"
@@ -9344,6 +9913,19 @@
         {
           "method": "DELETE",
           "path": "/api/v1/teams/:id/mcp-servers/:serverId"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_remove_people_assignment": {
+      "source_contract_digest": "e20928b91acc542a559eed6ea3ae2677eebc1b6a533efb10b0abbbb6df3cb22c",
+      "methods": [
+        "DELETE"
+      ],
+      "operations": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/people/assignments/:id"
         }
       ],
       "mapping": "source_client_methods"
@@ -9802,6 +10384,19 @@
       ],
       "mapping": "source_client_methods"
     },
+    "agent_hq_update_people_role": {
+      "source_contract_digest": "ec93d19ebd1de4e018232ba8c3da624c2cc9018db91082fb58dfa0ba31e26f00",
+      "methods": [
+        "PUT"
+      ],
+      "operations": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/people/roles/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
     "agent_hq_update_project": {
       "source_contract_digest": "1c386a80d3ff795c1c1ed2ac2feebd3d6f33cb16930e88748208db2374be83aa",
       "methods": [
@@ -9915,6 +10510,19 @@
         {
           "method": "PUT",
           "path": "/api/v1/routing/transition-requirements/:id"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_update_user": {
+      "source_contract_digest": "6736ebc93d50626eb17c918cb7c3bfd3633f7aeb49ed6c9042ab78216fc21995",
+      "methods": [
+        "PUT"
+      ],
+      "operations": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/people/users/:id"
         }
       ],
       "mapping": "source_client_methods"

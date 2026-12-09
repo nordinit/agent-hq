@@ -1,4 +1,5 @@
 'use client';
+import People from '@/features/people/People';
 import { formatDateTime, formatDate, formatTime, timeAgo } from '@/lib/date';
 import { formatEstimatedTokens, TOKEN_ESTIMATE_HINT } from '@/lib/tokenCounts';
 
@@ -25,7 +26,7 @@ import ProjectAuditLog from '@/features/observability/ProjectAuditLog';
 import { AgentDeleteNotice, buildAgentDeleteNotice, type AgentDeleteNoticeData } from '@/components/AgentDeleteNotice';
 
 type TabMode = 'preview' | 'edit';
-type PageTab = 'agents' | 'files' | 'workflows' | 'audit';
+type PageTab = 'people' | 'agents' | 'files' | 'workflows' | 'audit';
 
 const WORKFLOW_STATUS_BADGE: Record<string, 'done' | 'running' | 'queued' | 'info'> = {
   planning: 'queued',
@@ -438,6 +439,7 @@ export default function ProjectDetailPage() {
 
       {/* Tab Nav */}
       <div className="-mx-1 flex items-center gap-1 overflow-x-auto border-b border-slate-700 pb-0 scrollbar-none">
+        <button onClick={()=>setPageTab('people')} className={'px-3 py-2 text-sm '+(pageTab==='people'?'text-amber-300 border-b-2 border-amber-400':'text-slate-400')}>People</button>
         <button
           onClick={() => setPageTab('agents')}
           className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-t-lg transition-colors border-b-2 ${
@@ -486,6 +488,7 @@ export default function ProjectDetailPage() {
         </button>
       </div>
 
+      {pageTab === 'people' && <People scope={{project_id:projectId,workflow_id:null}}/>}
       {/* Workflows Tab */}
       {pageTab === 'workflows' && (
         <div className="space-y-3">

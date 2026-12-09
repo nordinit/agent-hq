@@ -1306,6 +1306,19 @@ export class AgentHqApiClient {
     return this.request<unknown>('GET', `/api/v1/agents/${id}/resolution${workflowId ? `?workflow_id=${workflowId}` : ''}`);
   }
 
+  listUsers() { return this.request<unknown>('GET',`/api/v1/people/users`); }
+  getUser(id:number) { return this.request<unknown>('GET',`/api/v1/people/users/${id}`); }
+  createUser(body:Record<string,unknown>) { return this.request<unknown>('POST',`/api/v1/people/users`,body); }
+  updateUser(id:number,body:Record<string,unknown>) { return this.request<unknown>('PUT',`/api/v1/people/users/${id}`,body); }
+  deleteUser(id:number) { return this.request<unknown>('DELETE',`/api/v1/people/users/${id}`); }
+  listPeopleRoles() { return this.request<unknown>('GET',`/api/v1/people/roles`); }
+  createPeopleRole(body:Record<string,unknown>) { return this.request<unknown>('POST',`/api/v1/people/roles`,body); }
+  updatePeopleRole(id:number,body:Record<string,unknown>) { return this.request<unknown>('PUT',`/api/v1/people/roles/${id}`,body); }
+  deletePeopleRole(id:number) { return this.request<unknown>('DELETE',`/api/v1/people/roles/${id}`); }
+  listPeopleAssignments() { return this.request<unknown>('GET',`/api/v1/people/assignments`); }
+  assignPeopleRole(body:Record<string,unknown>) { return this.request<unknown>('POST',`/api/v1/people/assignments`,body); }
+  removePeopleAssignment(id:number) { return this.request<unknown>('DELETE',`/api/v1/people/assignments/${id}`); }
+
   getAgent(id: number) {
     return this.request<unknown>('GET', `/api/v1/agents/${id}`);
   }

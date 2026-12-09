@@ -1,0 +1,248 @@
+import express from 'express';
+import type { Server } from 'node:http';
+import { setupTestDb, teardownTestDb } from '../db/testDb';
+import type { Db } from '../db/adapter/types';
+import { authenticateTestApiRequest, operatorFetch } from '../lib/testApiAuth';
+import {
+  authorizeMcpApiRequestIfPresent,
+  issueMcpApiKeyForAgent,
+  replaceAgentMcpPermissionPolicy,
+} from '../lib/mcpApiAuth';
+import { peopleRouter, publicAccountRouter } from './people';
+import { AgentHqApiClient } from '../mcp/apiClient';
+import { registerPeopleTools } from '../mcp/domains/people';
+import type { McpToolHandler } from '../mcp/registrar';
+
+let server: Server, db: Db, base: string;
+beforeEach(async () => {
+  db = await setupTestDb();
+  await db.exec(`INSERT INTO tenants(id,name,slug,is_default) VALUES(1,'Agency','agency',1),(2,'Elsewhere','elsewhere',0);
+    INSERT INTO app_settings(key,value) VALUES('default_tenant_id','1'),('active_tenant_id','1');
+    INSERT INTO projects(id,tenant_id,name) VALUES(1,1,'Agency'),(2,1,'Market'),(3,2,'Private');
+    INSERT INTO workflows(id,tenant_id,project_id,name) VALUES(11,1,1,'Sales'),(12,1,1,'Intake'),(13,2,3,'Private');
+    INSERT INTO tasks(id,tenant_id,project_id,workflow_id,title) VALUES(21,1,1,11,'Sales task'),(22,1,1,12,'Intake task'),(23,2,3,13,'Private task');
+    INSERT INTO agents(id,tenant_id,project_id,name,session_key) VALUES(31,1,1,'Test client','people-client')`);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/v1/account', publicAccountRouter);
+  app.use('/api/v1', authenticateTestApiRequest());
+  app.use('/api/v1', authorizeMcpApiRequestIfPresent);
+  app.use('/api/v1/people', peopleRouter);
+  server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  base = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+});
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await teardownTestDb();
+});
+async function api(path: string, method = 'GET', body?: object, token?: string) {
+  const res = await operatorFetch(base + '/api/v1/' + path, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  return {
+    status: res.status,
+    body: (await res.json()) as {
+      id: number;
+      invitation: string;
+      token: string;
+      workflows: { id: number }[];
+    },
+  };
+}
+async function account(name: string, owner = false) {
+  const email = name + '@example.org',
+    password = 'test-password-long-enough';
+  const created = await api('people/users', 'POST', { email, name, owner });
+  expect(created.status).toBe(200);
+  const login = await api('account/login', 'POST', { email, password, invitation: created.body.invitation });
+  expect(login.status).toBe(200);
+  expect(
+    (await api('account/login', 'POST', { email, password, invitation: created.body.invitation })).status,
+  ).toBe(401);
+  return { token: login.body.token, id: created.body.id };
+}
+it('isolates workflow-only readers and enforces live role edits, revocation, authorship and ownership', async () => {
+  const jamie = await account('Jamie'),
+    owner = await account('Owner', true);
+  const created = await api(
+    'people/roles',
+    'POST',
+    { name: 'Reviewer', permissions: ['tasks.note'] },
+    owner.token,
+  );
+  const role_id = created.body.id;
+  expect(created.status).toBe(200);
+  expect(
+    (await api('people/assignments', 'POST', { role_id, person_id: jamie.id, workflow_id: 13 }, owner.token))
+      .status,
+  ).toBe(404);
+  expect(
+    (await api('people/assignments', 'POST', { role_id, person_id: jamie.id, workflow_id: 11 }, owner.token))
+      .status,
+  ).toBe(200);
+  const work = await api('people/work', 'GET', undefined, jamie.token);
+  expect(work.body.workflows.map((w: { id: number }) => w.id)).toEqual([11]);
+  expect((await api('people/work/12', 'GET', undefined, jamie.token)).status).toBe(403);
+  expect((await api('people/files/projects/1', 'GET', undefined, jamie.token)).status).toBe(403);
+  expect((await api('agents', 'GET', undefined, jamie.token)).status).toBe(403);
+  expect(
+    (
+      await api(
+        'people/work/11/action',
+        'POST',
+        { action: 'tasks.note', task_id: 22, content: 'wrong task' },
+        jamie.token,
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await api(
+        'people/work/11/action',
+        'POST',
+        { action: 'tasks.note', task_id: 21, author: 'operator', content: 'checked' },
+        jamie.token,
+      )
+    ).status,
+  ).toBe(200);
+  expect(await db.value('SELECT author FROM task_notes WHERE task_id=21')).toBe('user:' + jamie.id);
+  expect(
+    (
+      await api(
+        'people/roles/' + role_id,
+        'PUT',
+        { revision: 1, name: 'Reviewer', permissions: ['work.read'] },
+        owner.token,
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await api(
+        'people/work/11/action',
+        'POST',
+        { action: 'tasks.note', task_id: 21, content: 'removed' },
+        jamie.token,
+      )
+    ).status,
+  ).toBe(403);
+  expect((await api('people/users/' + owner.id, 'PUT', { operation: 'disable' }, owner.token)).status).toBe(
+    409,
+  );
+  expect((await api('people/users/' + jamie.id, 'DELETE', undefined, owner.token)).status).toBe(200);
+  expect((await api('people/me', 'GET', undefined, jamie.token)).status).toBe(401);
+});
+it('runs user CRUD through the registered MCP handlers, checks explicit grants and redacts account secrets', async () => {
+  const key = (await issueMcpApiKeyForAgent(db, 31)).apiKey;
+  const handlers = new Map<string, McpToolHandler>();
+  registerPeopleTools({
+    api: new AgentHqApiClient(base, key, null),
+    registerResource: () => {},
+    registerTool: ([name], _description, _schema, handler) => {
+      handlers.set(name, handler);
+    },
+    wrap: (fn) => async () => ({ content: [{ type: 'text', text: JSON.stringify(await fn()) }] }),
+  });
+  async function tool(name: string, args: object = {}) {
+    return JSON.parse((await handlers.get('agent_hq_' + name)!(args)).content[0].text);
+  }
+  await replaceAgentMcpPermissionPolicy(db, 31, ['admin.full_access']);
+  await expect(tool('list_users')).rejects.toThrow();
+  await replaceAgentMcpPermissionPolicy(db, 31, ['people.read', 'people.manage', 'people.roles_manage']);
+  const user = await tool('create_user', { email: 'mobile@example.org', name: 'Mobile user' });
+  expect(Object.keys(user).sort()).toEqual(['id', 'pending']);
+  expect(await tool('get_user', { id: user.id })).toEqual({
+    id: user.id,
+    name: 'Mobile user',
+    email: 'mobile@example.org',
+    owner: false,
+    disabled: false,
+    pending: true,
+  });
+  await tool('update_user', { id: user.id, operation: 'rename', name: 'Jamie' });
+  expect(await tool('list_users')).toEqual([expect.objectContaining({ id: user.id, name: 'Jamie' })]);
+  const role = await tool('create_people_role', { name: 'Intake', permissions: ['tasks.note'] });
+  await tool('assign_people_role', { role_id: role.id, person_id: user.id, project_id: 1 });
+  const grants = await tool('list_people_assignments');
+  expect(grants).toHaveLength(1);
+  await tool('remove_people_assignment', { id: grants[0].id });
+  await tool('delete_people_role', { id: role.id });
+  await tool('delete_user', { id: user.id });
+  expect(await tool('list_users')).toEqual([]);
+  expect(await db.value("SELECT count(*) FROM people_audit WHERE actor='operator'")).toBe(0);
+});
+
+it('inherits project grants, limits delegation to that project and revokes sessions on recovery', async () => {
+  const lead = await account('Lead'),
+    member = await account('Member');
+  const created = await api('people/roles', 'POST', {
+    name: 'Project reviewer',
+    permissions: ['files.read'],
+  });
+  const grant = { role_id: created.body.id, person_id: lead.id, project_id: 1, delegable: true };
+  expect((await api('people/assignments', 'POST', grant)).status).toBe(200);
+  expect((await api('people/assignments', 'POST', grant)).status).toBe(409);
+  const work = await api('people/work', 'GET', undefined, lead.token);
+  expect(work.body.workflows.map((w) => w.id).sort()).toEqual([11, 12]);
+  expect((await api('people/files/projects/1', 'GET', undefined, lead.token)).status).toBe(200);
+  expect((await api('people/files/projects/2', 'GET', undefined, lead.token)).status).toBe(403);
+  const assignment = { role_id: grant.role_id, person_id: member.id };
+  for (const extra of [{}, { project_id: 2 }, { workflow_id: 11, delegable: true }]) {
+    expect((await api('people/assignments', 'POST', { ...assignment, ...extra }, lead.token)).status).toBe(
+      403,
+    );
+  }
+  expect(
+    (await api('people/assignments', 'POST', { ...assignment, workflow_id: 12 }, lead.token)).status,
+  ).toBe(200);
+  expect((await api('people/files/workflows/1/12', 'GET', undefined, member.token)).status).toBe(200);
+  expect((await api('people/files/projects/1', 'GET', undefined, member.token)).status).toBe(403);
+  expect(
+    (
+      await api(
+        'people/users',
+        'POST',
+        { name: 'Higher', email: 'higher@example.org', owner: true },
+        lead.token,
+      )
+    ).status,
+  ).toBe(403);
+  const path = 'people/users/' + member.id;
+  const reset = await api(path, 'PUT', { operation: 'reset' });
+  expect((await api('people/me', 'GET', undefined, member.token)).status).toBe(401);
+  const email = 'member@example.org',
+    password = 'new-example-password';
+  expect((await api('account/login', 'POST', { email, password: 'test-password-long-enough' })).status).toBe(
+    401,
+  );
+  expect(
+    (await api('account/login', 'POST', { email, password, invitation: reset.body.invitation })).status,
+  ).toBe(200);
+  const session = await api('account/login', 'POST', { email, password });
+  expect(session.status).toBe(200);
+  expect((await api('people/logout', 'POST', {}, session.body.token)).status).toBe(200);
+  expect((await api('people/me', 'GET', undefined, session.body.token)).status).toBe(401);
+});
+
+it('allows a customized account administrator to manage ordinary users and protects owners and other administrators', async () => {
+  const owner = await account('WorkspaceOwner', true),
+    admin = await account('AccountAdmin'),
+    member = await account('Ordinary');
+  const role = await api('people/roles', 'POST', { name: 'Account support', permissions: ['people.manage'] });
+  const grant = { person_id: admin.id, role_id: role.body.id };
+  expect((await api('people/assignments', 'POST', { ...grant, workflow_id: 11 })).status).toBe(400);
+  expect((await api('people/assignments', 'POST', grant)).status).toBe(200);
+  const path = 'people/users/' + member.id;
+  expect((await api(path, 'PUT', { operation: 'rename', name: 'New name' }, admin.token)).status).toBe(200);
+  expect((await api(path, 'PUT', { operation: 'make_owner' }, admin.token)).status).toBe(403);
+  expect((await api(path, 'PUT', { operation: 'reset' }, admin.token)).status).toBe(403);
+  expect((await api('people/users/' + owner.id, 'PUT', { operation: 'disable' }, admin.token)).status).toBe(
+    403,
+  );
+  expect((await api('people/users/' + admin.id, 'DELETE', undefined, admin.token)).status).toBe(409);
+  expect((await api(path, 'DELETE', undefined, admin.token)).status).toBe(200);
+});

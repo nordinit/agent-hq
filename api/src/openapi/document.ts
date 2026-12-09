@@ -85,6 +85,7 @@ const boolQuery = (name: string, description: string): JsonSchema => ({
   schema: { type: 'boolean' },
 });
 
+const peopleSecurity: Array<Record<string, string[]>> = [{ OperatorToken: [] }, { PersonalSession: [] }, { McpApiKey: [] }, { BearerApiKey: [] }];
 const okResponse = response('Operation succeeded.', ref('OkResponse'), { ok: true });
 const errorResponseRef = { $ref: '#/components/responses/Error' };
 const notFoundResponseRef = { $ref: '#/components/responses/NotFound' };
@@ -110,6 +111,7 @@ export const openApiDocument: OpenApiDocument = {
   ],
   security: [{ OperatorToken: [] }, { McpApiKey: [] }, { BearerApiKey: [] }],
   tags: [
+    { name: 'People', description: 'Named users, custom roles, and scoped assignments' },
     { name: 'Health', description: 'Service health and discovery.' },
     { name: 'Setup', description: 'First-run setup state.' },
     { name: 'Providers', description: 'AI provider configuration with masked secret responses.' },
@@ -129,6 +131,275 @@ export const openApiDocument: OpenApiDocument = {
     { name: 'Sessions', description: 'Captured runtime session metadata and messages.' },
   ],
   paths: {
+    '/people/users': {
+      get: {
+        tags: ['People'],
+        operationId: 'listUsers',
+        summary: 'List named human accounts in this tenant.',
+        description: 'MCP credentials require the people.read capability in their home tenant.',
+        security: peopleSecurity,
+        responses: {
+          '200': response('User directory', arrayOf(ref('Person'))),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+      post: {
+        tags: ['People'],
+        operationId: 'createUser',
+        summary: 'Invite a named user or create a pending account through MCP.',
+        description: 'MCP credentials require the people.manage capability in their home tenant.',
+        security: peopleSecurity,
+        requestBody: requestBody({
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1 },
+            email: { type: 'string', format: 'email' },
+            owner: {
+              type: 'boolean',
+              description: 'Only an owner or recovery operator may invite another owner.',
+            },
+          },
+          required: ['name', 'email'],
+        }),
+        responses: {
+          '200': response('Account created', {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['id', 'invitation'],
+                properties: {
+                  id: { type: 'integer' },
+                  invitation: { type: 'string', description: 'One-time secret for the invited person.' },
+                },
+              },
+              {
+                type: 'object',
+                required: ['id', 'pending'],
+                properties: { id: { type: 'integer' }, pending: { type: 'boolean' } },
+              },
+            ],
+          }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+    },
+    '/people/users/{id}': {
+      get: {
+        tags: ['People'],
+        operationId: 'getUser',
+        summary: 'Read one human account and its status.',
+        description: 'MCP credentials require the people.read capability in their home tenant.',
+        security: peopleSecurity,
+        parameters: [idParam('id', 'Record ID')],
+        responses: {
+          '200': response('Account metadata', ref('Person')),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+      put: {
+        tags: ['People'],
+        operationId: 'updateUser',
+        summary: 'Update a named account or issue a new sign-in link.',
+        description:
+          'Owners may reset credentials or change ownership. MCP requires people.manage and permits rename, enable and disable for ordinary accounts.',
+        security: peopleSecurity,
+        parameters: [idParam('id', 'Record ID')],
+        requestBody: requestBody({
+          type: 'object',
+          properties: {
+            operation: {
+              type: 'string',
+              enum: ['rename', 'enable', 'disable', 'reset', 'make_owner', 'remove_owner'],
+            },
+            name: { type: 'string', minLength: 1 },
+          },
+          required: ['operation'],
+        }),
+        responses: {
+          '200': response('Success', { type: 'object' }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+      delete: {
+        tags: ['People'],
+        operationId: 'deleteUser',
+        summary: 'Delete an ordinary user and revoke their assignments and sessions.',
+        description: 'MCP credentials require the people.manage capability in their home tenant.',
+        security: peopleSecurity,
+        parameters: [idParam('id', 'Record ID')],
+        responses: {
+          '200': response('Success', { type: 'object' }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+    },
+    '/people/roles': {
+      get: {
+        tags: ['People'],
+        operationId: 'listPeopleRoles',
+        summary: 'List human role definitions and selectable permissions.',
+        description: 'MCP credentials require the people.read capability in their home tenant.',
+        security: peopleSecurity,
+        responses: {
+          '200': response('Success', { type: 'object' }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+      post: {
+        tags: ['People'],
+        operationId: 'createPeopleRole',
+        summary: 'Create a configurable work role.',
+        description: 'MCP credentials require the people.roles_manage capability in their home tenant.',
+        security: peopleSecurity,
+        requestBody: requestBody({
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1 },
+            description: { type: 'string' },
+            permissions: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['name', 'permissions'],
+        }),
+        responses: {
+          '200': response('Success', { type: 'object' }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+    },
+    '/people/roles/{id}': {
+      put: {
+        tags: ['People'],
+        operationId: 'updatePeopleRole',
+        summary: 'Update a work role at its current revision.',
+        description: 'MCP credentials require the people.roles_manage capability in their home tenant.',
+        security: peopleSecurity,
+        parameters: [idParam('id', 'Record ID')],
+        requestBody: requestBody({
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1 },
+            description: { type: 'string' },
+            permissions: { type: 'array', items: { type: 'string' } },
+            revision: { type: 'integer', minimum: 1 },
+            assignment_ids: arrayOf({ type: 'integer', minimum: 1 }),
+          },
+          required: ['name', 'permissions', 'revision'],
+        }),
+        responses: {
+          '200': response('Success', { type: 'object' }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+      delete: {
+        tags: ['People'],
+        operationId: 'deletePeopleRole',
+        summary: 'Delete an unassigned work role.',
+        description: 'MCP credentials require the people.roles_manage capability in their home tenant.',
+        security: peopleSecurity,
+        parameters: [idParam('id', 'Record ID')],
+        responses: {
+          '200': response('Success', { type: 'object' }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+    },
+    '/people/assignments': {
+      get: {
+        tags: ['People'],
+        operationId: 'listPeopleAssignments',
+        summary: 'List human role assignments and their scopes.',
+        description: 'MCP credentials require the people.read capability in their home tenant.',
+        security: peopleSecurity,
+        responses: {
+          '200': response('Success', { type: 'array', items: { type: 'object' } }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+      post: {
+        tags: ['People'],
+        operationId: 'assignPeopleRole',
+        summary: 'Assign a work role to a person in this tenant.',
+        description: 'MCP credentials require the people.roles_manage capability in their home tenant.',
+        security: peopleSecurity,
+        requestBody: requestBody({
+          type: 'object',
+          properties: {
+            person_id: { type: 'integer', minimum: 1 },
+            role_id: { type: 'integer', minimum: 1 },
+            project_id: { type: 'integer', minimum: 1 },
+            workflow_id: { type: 'integer', minimum: 1 },
+            delegable: { type: 'boolean', description: 'Only owners may grant delegation.' },
+          },
+          required: ['person_id', 'role_id'],
+        }),
+        responses: {
+          '200': response('Success', { type: 'object' }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+    },
+    '/people/assignments/{id}': {
+      delete: {
+        tags: ['People'],
+        operationId: 'removePeopleAssignment',
+        summary: 'Remove one scoped assignment.',
+        description: 'MCP credentials require the people.roles_manage capability in their home tenant.',
+        security: peopleSecurity,
+        parameters: [idParam('id', 'Record ID')],
+        responses: {
+          '200': response('Success', { type: 'object' }),
+          '400': errorResponseRef,
+          '401': errorResponseRef,
+          '403': errorResponseRef,
+          '404': errorResponseRef,
+          '409': errorResponseRef,
+        },
+      },
+    },
     '/health': {
       get: {
         tags: ['Health'],
@@ -1622,6 +1893,12 @@ export const openApiDocument: OpenApiDocument = {
   },
   components: {
     securitySchemes: {
+      PersonalSession: {
+        type: 'http',
+        scheme: 'bearer',
+        description:
+          'A named user session issued by POST /api/v1/account/login. People operations evaluate current role assignments.',
+      },
       OperatorToken: {
         type: 'http',
         scheme: 'bearer',
@@ -1653,6 +1930,18 @@ export const openApiDocument: OpenApiDocument = {
       },
     },
     schemas: {
+      Person: {
+        type: 'object',
+        required: ['id', 'name', 'email', 'owner', 'disabled', 'pending'],
+        properties: {
+          id: { type: 'integer' },
+          name: { type: 'string' },
+          email: { type: 'string', format: 'email' },
+          owner: { type: 'boolean' },
+          disabled: { type: 'boolean' },
+          pending: { type: 'boolean' },
+        },
+      },
       EmptyObject: { type: 'object', additionalProperties: false },
       OkResponse: {
         type: 'object',

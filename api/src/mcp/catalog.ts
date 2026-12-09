@@ -5,13 +5,13 @@ import {
 import { toJSONSchema, type ZodTypeAny, z } from 'zod';
 import { getToolPermissionRequirement, type ToolPermissionRequirement } from './toolPermissions';
 import manifest from '../domains/access/operations.generated.json';
-import {operationId,sensitiveOperation,delegatedExecution,policyExamplePath,navigationGroup} from '../domains/access/operations';
+import {operationId,catalogPolicy,delegatedExecution,policyExamplePath,navigationGroup} from '../domains/access/operations';
 
 export function toolOperationMetadata(name:string) {
   const source=(manifest as any).mcp_operations?.[name] as {operations:Array<{method:string;path:string}>;mapping:string}|undefined;
   const operations=(source?.operations??[]).map(o=>{
     const p=policyExamplePath(o.path.replace(/^\/api\/v1/,''));
-    const policy=sensitiveOperation(o.method,p);
+    const policy=catalogPolicy(o.method,p);
     return {...o,operation_id:operationId(o.method,o.path),effect:policy?.effect??(o.method==='GET'?'data_read':'data_write'),requirements:policy?.requirements??[],delegation_requirements:delegatedExecution(o.method,p,{})?['runs.dispatch','host.execute']:[]};
   });
   const readOnly=operations.length>0&&operations.every(o=>o.effect==='data_read'&&o.method==='GET');
@@ -146,6 +146,7 @@ export function getMcpCatalog() {
       'tasks',
       'lifecycle',
       'recurring_task_series',
+      'people',
       'assignment_rules',
       'routing_transitions',
       'routing_graph',

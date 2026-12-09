@@ -198,7 +198,7 @@ router.post('/', upload, async (req: Request, res: Response) => {
 
     if (!req.file) return res.status(400).json({ error: 'No file uploaded (field name must be "file")' });
 
-    const uploadedBy = (req.body as { uploaded_by?: string }).uploaded_by ?? 'manual';
+    const uploadedBy = req.person ? `user:${req.person.id}` : (req.body as { uploaded_by?: string }).uploaded_by ?? 'manual';
     const now = nowTimestamp();
 
     const result = await db.withTransaction(async (db) => {

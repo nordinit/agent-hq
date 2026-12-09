@@ -29,7 +29,7 @@ import { syncTaskActiveAgentFromInstance } from './ownership';
 import { enrichTask, getTaskById, TASK_SELECT, type TaskRecord } from './readModel';
 import { resolveRuntimeTenantId, tenantInsertColumns } from '../../lib/runtimeTenantScope';
 import { TASK_LIFECYCLE_EVIDENCE_FIELD_KEYS } from './evidence';
-import { type Db } from "../../db/adapter/types";
+import { afterCommit, type Db } from "../../db/adapter/types";
 import { taskActorDisplayNames } from './actorDisplay';
 
 export interface CreateTaskInput {
@@ -349,7 +349,7 @@ export async function createTaskRecord(
 
   const task = await db.get(`${TASK_SELECT} WHERE t.id = ?`, taskId) as TaskRecord;
   if (status === 'ready' || status === 'todo') {
-    maybeTriggerDispatch(project_id ?? task.project_id);
+    afterCommit(db, () => maybeTriggerDispatch(project_id ?? task.project_id));
   }
 
   const enriched = await enrichTask(task);
@@ -519,7 +519,7 @@ export async function updateTaskRecord(
     if (String(oldValue ?? '') !== String(newValue ?? '')) {
       const resolvedOld: string | null = oldValue == null ? null : String(oldValue);
       const resolvedNew: string | null = newValue == null ? null : String(newValue);
-      await logHistory(taskId, actor.changedBy, field, resolvedOld, resolvedNew);
+      await logHistory(taskId, actor.changedBy, field, resolvedOld, resolvedNew, db);
     }
   }
 

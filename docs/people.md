@@ -1,0 +1,30 @@
+# People and roles
+
+Each human account has a display name, a unique login email, personal password, and a home tenant. Manage accounts in **Settings → People → Users** and shared role definitions in the adjacent **Roles** tab. Each grant applies to the workspace, a project and its workflows, or one workflow. Grants add together. A delegable assignment lets its holder assign the same role within that scope. Owners control delegation and ownership.
+
+## API and MCP
+
+All paths below begin with `/api/v1/people`. MCP checks the presented credential's tenant and requires an explicitly enabled capability. New and existing credentials receive these capabilities only when an administrator grants them.
+
+| REST operation | MCP tool | Required MCP capability |
+|---|---|---|
+| GET /users | agent_hq_list_users | people.read |
+| GET /users/{id} | agent_hq_get_user | people.read |
+| POST /users | agent_hq_create_user | people.manage |
+| PUT /users/{id} | agent_hq_update_user | people.manage |
+| DELETE /users/{id} | agent_hq_delete_user | people.manage |
+| GET /roles | agent_hq_list_people_roles | people.read |
+| POST /roles | agent_hq_create_people_role | people.roles_manage |
+| PUT /roles/{id} | agent_hq_update_people_role | people.roles_manage |
+| DELETE /roles/{id} | agent_hq_delete_people_role | people.roles_manage |
+| GET /assignments | agent_hq_list_people_assignments | people.read |
+| POST /assignments | agent_hq_assign_people_role | people.roles_manage |
+| DELETE /assignments/{id} | agent_hq_remove_people_assignment | people.roles_manage |
+
+Create a pending account with `{"name":"Jamie Lee","email":"jamie@example.org"}`. Human invitations return a single-use setup secret. MCP creation returns the pending account ID. A human owner issues its setup link using **New sign-in link**. Account reads expose name, email, status and ownership. MCP updates accept `rename`, `enable` and `disable`. Password recovery and ownership changes require a human owner or recovery operator. Deleting a user removes their sessions and grants and retains their historical audit ID.
+
+List roles to retrieve the supported permission keys. Create one with `{"name":"Lead reviewer","permissions":["work.read","tasks.note"]}`. Update with the current `revision`. The UI also submits the assignment IDs it previewed so a concurrent assignment change requires another review. Delete an unused role after its assignments have been removed.
+
+Assign with `{"person_id":12,"role_id":4,"workflow_id":37}`. Supply `project_id` for a project grant, or omit both selectors for workspace scope. Only workspace-scoped human roles can include people or role administration. Grant `people.invite` to issue invitations and `people.manage` to rename, enable, disable or delete ordinary accounts. Owners retain control of recovery, ownership and administrative accounts. MCP role management is tenant-wide authority over ordinary work roles. It cannot grant ownership, edit administrative roles or delegate role administration.
+
+Named sessions use the personal workspace and its scoped task, run-history and file operations. Interactive agent chat, host configuration, credentials, and the operator console retain their separate authorization. Owners can recover an account through a new link. Sessions expire after 12 hours and are revoked on sign-out, disablement, deletion or owner-initiated recovery. When an owner requests a link for their own account, existing sign-in continues until they use the link. [First sign-in and invitations](getting-started.md#give-a-teammate-access)

@@ -32,7 +32,7 @@ test('the guide is split into an essentials part followed by an advanced part', 
 
 test('part 1 covers the essentials for running a first task', () => {
   const routes = routesOf('essentials');
-  for (const route of ['/', '/projects', '/agents', '/settings/providers', '/workflows', '/routing', '/tasks', '/chat', '/workspaces']) {
+  for (const route of ['/', '/projects', '/agents', '/settings/providers', '/workflows', '/routing', '/tasks', '/chat', '/workspaces', '/settings/people']) {
     assert.ok(routes.includes(route), `expected part 1 route ${route}`);
   }
   assert.deepEqual(routes.slice(routes.indexOf('/routing'), routes.indexOf('/chat') + 1),

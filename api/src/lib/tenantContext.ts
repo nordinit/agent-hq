@@ -783,6 +783,7 @@ export async function setActiveTenantId(db: Db, tenantId: number): Promise<Tenan
 }
 
 export async function resolveTenantIdFromRequest(db: Db, req: Request): Promise<number> {
+  if (req.person) return req.person.tenant_id;
   await verifyTenantSchemaForStartup(db);
   const headerValue = req.header('x-agent-hq-tenant-id') ?? req.header('x-tenant-id');
   const raw = req.query.tenant_id ?? req.query.company_id ?? headerValue;
