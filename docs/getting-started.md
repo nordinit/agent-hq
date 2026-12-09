@@ -12,6 +12,11 @@ Run `agent-hq open` and sign in with the token printed by `agent-hq token`. Guid
 
 ## Give a teammate access
 
+To give someone operator access across their tenant, sign in as the installation operator or an existing tenant operator. Open **Settings → People → Users**, select the person, and choose **Grant tenant operator**. For a new account, select **Tenant operator** when inviting them. They sign in with their own credentials. Use **Remove tenant operator** on the same screen to revoke access. Their workspace owner flag and custom role assignments are independent.
+
+Tenant operators can administer tenant projects, workflows, tasks, routing, teams, people and the tenant capability registry. The installation operator controls tenant switching, host execution approvals, runtime provisioning, gateway chat, host files and installation settings.
+
+
 1. Sign in as the operator and open **Settings → People**. To establish the first named administrator, choose **Invite person**, enter their name and login email, and select **Workspace owner**.
 2. Open **Roles** to create a role or duplicate a starter. Select its permissions and review the affected assignments before saving.
 3. In **Users**, invite your teammate. Select their account, choose a role and a project or workflow, then select **Assign**. A project grant includes its workflows. A workflow grant exposes the parent project name for navigation. **Effective access** shows which assignments grant each permission.

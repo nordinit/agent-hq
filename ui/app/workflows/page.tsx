@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Rocket, Plus, Trash2, Target, Calendar, ChevronDown, ChevronRight, Archive } from 'lucide-react';
 import Link from 'next/link';
-import { useNamedSession } from '@/components/AppShell';
+import { useScopedSession } from '@/components/AppShell';
 import { call } from '@/features/people/model';
 import { useRouter } from 'next/navigation';
 
@@ -27,7 +27,7 @@ const STATUS_BADGE: Record<Workflow['status'], string> = {
 
 export default function WorkflowsPage() {
   const router = useRouter();
-  const person = useNamedSession();
+  const person = useScopedSession();
   const [activeWorkflows, setActiveWorkflows] = useState<WorkflowCardData[]>([]);
   const [closedWorkflows, setClosedWorkflows] = useState<WorkflowCardData[]>([]);
   const [projects, setProjects] = useState<ProjectChoice[]>([]);

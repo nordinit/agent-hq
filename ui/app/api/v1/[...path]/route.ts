@@ -27,7 +27,7 @@ async function proxy(req: NextRequest, path: string[]) {
   const target = new URL(`/api/v1/${path.join('/')}${url.search}`, API_BASE);
 
   const namedCookie=req.cookies.get(await personCookieName(operatorToken));
-  if(namedCookie && (path[0]!=='people'||!/^hq_person_[A-Za-z0-9_-]{43}$/.test(namedCookie.value))) {
+  if(namedCookie && !/^hq_person_[A-Za-z0-9_-]{43}$/.test(namedCookie.value)) {
     return Response.json({error:'Invalid named session request'},{status:403});
   }
   const init: RequestInit = {

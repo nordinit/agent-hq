@@ -1,5 +1,5 @@
 'use client';
-import { useNamedSession } from '@/components/AppShell';
+import { useScopedSession } from '@/components/AppShell';
 import ScopedTaskBoard from '@/features/tasks/ScopedTaskBoard';
 import People from '@/features/people/People';
 import { EnvironmentSetupFields } from '@/components/EnvironmentSetupFields';
@@ -417,7 +417,7 @@ function EditForm({ workflow, onSave, onCancel }: {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function WorkflowDetailPage() {
-  const person=useNamedSession();
+  const person=useScopedSession();
   const id=Number(useParams().id);
   return person ? <ScopedTaskBoard key={id} workflowId={id}/> : <OperatorWorkflowDetailPage/>;
 }

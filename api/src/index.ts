@@ -102,7 +102,7 @@ app.use(handleJsonRequestErrors);
 // Scope checks read the body.
 app.use('/api/v1', authorizeMcpApiRequestIfPresent);
 app.use('/api/v1/people', peopleRouter);
-app.use('/api/v1', (req,res,next)=>{ if(req.person) {res.status(403).json({error:'This operation requires additional authority'});return;} next(); });
+app.use('/api/v1', (req,res,next)=>{ if(req.person && !req.tenantOperatorAuthorized) {res.status(403).json({error:'This operation requires additional authority'});return;} next(); });
 
 app.use('/api/v1', recordInboundAgentActivity);
 

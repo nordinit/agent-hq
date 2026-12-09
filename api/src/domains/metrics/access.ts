@@ -18,6 +18,7 @@ export type MetricsScope = z.infer<typeof scopeSchema>;
 export interface MetricsAccess { tenantId: number; projectId: number | null; actor: string }
 export async function metricsAccess(db: Db, req: Request): Promise<MetricsAccess> {
   const tenantId = await resolveTenantIdFromRequest(db, req);
+  if (req.person) return {tenantId, projectId:null, actor:'user:' + req.person.id};
   if(req.projectObservationAll && req.method==='GET') return {tenantId,projectId:null,actor:req.mcpIdentity!.auditActor};
   if (req.metricsProjectId != null) return {tenantId,projectId:req.metricsProjectId,actor:req.mcpIdentity?.auditActor??'local_operator'};
   if (!req.mcpIdentity) return { tenantId, projectId: null, actor: 'local_operator' };

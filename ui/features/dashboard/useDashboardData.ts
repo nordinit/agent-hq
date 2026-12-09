@@ -1,5 +1,5 @@
 'use client';
-import {useNamedSession} from '@/components/AppShell';
+import {useScopedSession} from '@/components/AppShell';
 import {call} from '@/features/people/model';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type CompletedRecentTask, type DashboardStats, type Task } from '@/lib/api';
@@ -16,7 +16,7 @@ export interface DashboardTaskList { tasks?: Task[]; total?: number; error?: str
 export interface DashboardOperations { stats?: DashboardStats; tasks?: CompletedRecentTask[]; statsError?: string; tasksError?: string; busy: boolean; taskLists?: Record<string, DashboardTaskList> }
 export interface DashboardWindow { from?: string; to?: string; range?: DashboardRange; timezone: string }
 export function useDashboardData(page: DashboardDocument, metrics: Metric[], scope: MetricsScope, window: DashboardWindow, refresh: number) {
-  const named=useNamedSession();
+  const named=useScopedSession();
   const [snapshot, setSnapshot] = useState<DashboardMetricSnapshot>({ requestKey: '', data: {} });
   const [operations, setOperations] = useState<DashboardOperations>({ busy: false });
   const recoverRef = useRef<(bindingId: string, queryId: string, manual?: boolean) => Promise<boolean>>(async () => false);

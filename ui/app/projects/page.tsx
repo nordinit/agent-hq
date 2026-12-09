@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, Archive, FolderOpen, Plus, Upload, X, Check, Briefcase, Star } from 'lucide-react';
 import Link from 'next/link';
-import { useNamedSession } from '@/components/AppShell';
+import { useScopedSession } from '@/components/AppShell';
 import { call } from '@/features/people/model';
 import { useRouter } from 'next/navigation';
 import { archiveConfirmMessage, runningAfterArchiveNotice } from '@/lib/projectArchive';
@@ -24,7 +24,7 @@ const emptyForm: FormState = { name: '', description: '' };
 
 export default function ProjectsPage() {
   const router = useRouter();
-  const person = useNamedSession();
+  const person = useScopedSession();
   const [projects, setProjects] = useState<ProjectCardData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

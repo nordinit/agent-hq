@@ -107,6 +107,7 @@ export function attachAuditActor<T extends Record<string, unknown>>(input: T, ac
  * configuration now, and two copies of an identity policy is one copy too many.
  */
 export function requestAuditActor(req: Request): RoutingAuditActor {
+  if (req.person) return { actor: 'user:' + req.person.id, actorKind: 'user' };
   const mcpActor = (req as Request & { mcpIdentity?: { auditActor?: string } }).mcpIdentity?.auditActor;
   if (typeof mcpActor === 'string' && mcpActor.trim()) {
     return { actor: mcpActor.trim(), actorKind: 'agent' };

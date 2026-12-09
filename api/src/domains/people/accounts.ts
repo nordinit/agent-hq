@@ -7,11 +7,14 @@ export interface Person {
   name: string;
   email: string;
   owner: boolean;
+  tenant_operator: boolean;
 }
 declare global {
   namespace Express {
     interface Request {
       person?: Person;
+      /** Set only after the parsed request passes the tenant console authorization policy. */
+      tenantOperatorAuthorized?: boolean;
     }
   }
 }
@@ -43,7 +46,7 @@ function derive(password: string, salt: string): Promise<Buffer> {
 }
 export async function authenticatePerson(db: Db, token: string) {
   return db.get<Person>(
-    `SELECT p.id,p.tenant_id,p.name,p.email,p.owner FROM people p
+    `SELECT p.id,p.tenant_id,p.name,p.email,p.owner,p.tenant_operator FROM people p
     JOIN person_sessions s ON s.person_id=p.id WHERE s.token_hash=? AND s.expires_at>now() AND NOT p.disabled`,
     digest(token),
   );
@@ -54,7 +57,7 @@ export async function login(db: Db, email: string, password: string, invite?: st
     fail(400, 'Use a valid invitation and a password of at least 12 characters');
   return db.withTransaction(async (tx) => {
     const row = await tx.get<Person & { password_hash: string | null }>(
-      `SELECT id,name,email,tenant_id,owner,password_hash FROM people
+      `SELECT id,name,email,tenant_id,owner,tenant_operator,password_hash FROM people
       WHERE email=? AND NOT disabled ${invite ? 'AND invite_hash=? AND invite_expires_at>now()' : ''} FOR UPDATE`,
       email,
       ...(invite ? [digest(invite)] : []),

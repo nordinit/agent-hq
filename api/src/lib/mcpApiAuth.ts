@@ -1,3 +1,4 @@
+import { tenantOperatorAllowed, tenantDelegableCapabilities } from '../domains/people/tenantOperator';
 import { peopleAuthority } from '../domains/people/mcpAccess';
 import {AGENT_HOST_EXECUTION_FIELDS,agentTrustBearingFieldInPatch,agentHostExecutionFieldChange} from '../domains/access/agentFields';
 import {AGENT_MCP_CAPABILITY_CATALOG,type AgentMcpDefaultPolicy,type AgentMcpCapabilityDefinition,type AgentMcpCapabilityKey,type AgentMcpCapabilityState,type AgentMcpPermissionPolicySnapshot} from '../domains/access/catalog';
@@ -413,6 +414,7 @@ export async function replaceAgentMcpPermissionPolicy(
   enabledCapabilityKeys: readonly string[],
   expectedRevision?: string,
   actor='system',
+  tenantOperator = false,
 ): Promise<AgentMcpPermissionPolicySnapshot> {
   const context = await loadAgentPermissionContext(db, agentId);
   const normalized = new Set<AgentMcpCapabilityKey>();
@@ -430,6 +432,13 @@ export async function replaceAgentMcpPermissionPolicy(
   return await db.withTransaction(async (db) => {
     await db.get(`SELECT id FROM agents WHERE id = ? FOR UPDATE`, agentId);
     const current = await getAgentMcpPermissionPolicy(db, agentId);
+    if (tenantOperator) {
+      const changesProtected = current.capabilities.some(capability =>
+        !tenantDelegableCapabilities.has(capability.key) && enabledCapabilityKeys.includes(capability.key) !== (capability.explicit_enabled === true));
+      const hasTrustedDefaults = current.policy_mode === 'default' && await db.get(
+        "SELECT id FROM mcp_api_keys WHERE agent_id=? AND role IN ('admin','super_admin') LIMIT 1", agentId);
+      if (changesProtected || hasTrustedDefaults) throw Object.assign(new Error('This policy change requires the installation operator.'), {status:403});
+    }
     if (expectedRevision !== undefined && agentMcpPolicyRevision(current) !== expectedRevision) {
       throw Object.assign(new Error('Permission policy changed. Refresh and preview your changes again.'), { status: 409 });
     }
@@ -1431,6 +1440,18 @@ function sendMcpTenantScopeDenied(res: Response, params: {
 }
 
 export async function authorizeMcpApiRequestIfPresent(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (req.person && !/^\/people(?:\/|$)/.test(req.path)) {
+    if (!await tenantOperatorAllowed(req)) {
+      res.status(403).json({ code: 'person_scope_denied', error: 'Outside your tenant operator permissions' });
+      return;
+    }
+    if (!['GET','HEAD'].includes(req.method)) {
+      await getDb().run("INSERT INTO execution_audit(tenant_id,actor,action,decision,details) VALUES(?,?,'tenant_operator_authorization','allowed',?::jsonb)",
+        req.person.tenant_id, 'user:' + req.person.id, JSON.stringify({method:req.method,path:req.path}));
+    }
+    req.tenantOperatorAuthorized = true;
+    return next();
+  }
   const identity = getMcpIdentityFromRequest(req);
   if (!identity) {
     const boundary=sensitiveOperation(req.method.toUpperCase(),req.path,requestBodyRecord(req.body));

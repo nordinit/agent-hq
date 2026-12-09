@@ -111,6 +111,7 @@ export interface Access {
   tenantId: number;
   person?: Person;
   owner: boolean;
+  manageOperators: boolean;
   mcp?: Request['peopleAuthority'];
   grants: Grant[];
 }
@@ -124,7 +125,8 @@ export async function access(db: Db, req: Request, write = false): Promise<Acces
   return {
     person,
     tenantId,
-    owner: req.apiCredential === 'operator' || !!person?.owner,
+    owner: req.apiCredential === 'operator' || !!person?.owner || !!person?.tenant_operator,
+    manageOperators: req.apiCredential === 'operator' || !!person?.tenant_operator,
     mcp: req.peopleAuthority,
     grants: await actorGrants(db, person),
   };
@@ -173,6 +175,7 @@ peopleRouter.get(
     const a = await access(getDb(), req);
     res.json({
       id: a.person?.id ?? null,
+      tenant_operator: !!a.person?.tenant_operator,
       name: a.person?.name ?? 'Operator',
       owner: a.owner,
       tenant_id: a.tenantId,
@@ -232,6 +235,7 @@ peopleRouter.get(
     res.json({
       owner: a.owner,
       invite,
+      manageOperators: a.manageOperators,
       manageRoles,
       managePeople,
       protectedAccounts: [
@@ -245,7 +249,7 @@ peopleRouter.get(
       users: await db.all(
         'SELECT id,name,' +
           (manageRoles || invite || managePeople ? 'email' : 'NULL AS email') +
-          ',owner,disabled,password_hash IS NULL AS pending FROM people WHERE tenant_id=? ORDER BY name,id',
+          ',owner,tenant_operator,disabled,password_hash IS NULL AS pending FROM people WHERE tenant_id=? ORDER BY name,id',
         a.tenantId,
       ),
       roles: roles.filter((r) => manageRoles || a.grants.some((g) => g.role_id === r.id && g.delegable)),
@@ -285,7 +289,7 @@ async function protectedAdmin(db: Db, id: number) {
     adminPermissions,
   );
 }
-const userProjection = 'id,name,email,owner,disabled,password_hash IS NULL AS pending';
+const userProjection = 'id,name,email,owner,tenant_operator,disabled,password_hash IS NULL AS pending';
 function mayReadDirectory(a: Access) {
   if (!a.owner && !a.mcp && !adminPermissions.some((key) => can(false, a.grants, key, workspace)))
     fail(403, 'Workspace people access required');
@@ -324,13 +328,13 @@ peopleRouter.delete(
   mutate('user.delete', async (db, a, req) => {
     if (a.mcp !== 'people.manage') requireAction(a, 'people.manage');
     const id = positive(req.params.id);
-    const target = await db.get<{ owner: boolean }>(
-      'SELECT owner FROM people WHERE tenant_id=? AND id=?',
+    const target = await db.get<{ owner: boolean; tenant_operator: boolean }>(
+      'SELECT owner,tenant_operator FROM people WHERE tenant_id=? AND id=?',
       a.tenantId,
       id,
     );
     if (!target) fail(404, 'Person not found');
-    if (target.owner || (!a.owner && (await protectedAdmin(db, id))))
+    if (target.owner || target.tenant_operator || (!a.owner && (await protectedAdmin(db, id))))
       fail(409, 'Remove protected responsibilities before deleting this account');
     await db.run('DELETE FROM people WHERE id=?', id);
     return { detail: { id } };
@@ -384,18 +388,21 @@ peopleRouter.post(
     requireAction(a, 'people.invite');
     const owner = req.body.owner === true;
     if (owner && !a.owner) fail(403, 'Owner access required');
+    const tenantOperator = req.body.tenant_operator === true;
+    if (tenantOperator && !a.manageOperators) fail(403, 'Operator access required');
     const invitation = secret();
     const row = await db.get<{ id: number }>(
-      `INSERT INTO people(tenant_id,name,email,invite_hash,invite_expires_at,owner)
-    VALUES(?,?,?,?,now()+interval '2 days',?) RETURNING id`,
+      `INSERT INTO people(tenant_id,name,email,invite_hash,invite_expires_at,owner,tenant_operator)
+    VALUES(?,?,?,?,now()+interval '2 days',?,?) RETURNING id`,
       a.tenantId,
       textField(req.body.name, 'name'),
       normalizeEmail(req.body.email),
       digest(invitation),
       owner,
+      tenantOperator,
     );
     return {
-      detail: { id: row!.id, owner },
+      detail: { id: row!.id, owner, tenant_operator: tenantOperator },
       result: a.mcp ? { id: row!.id, pending: true } : { id: row!.id, invitation },
     };
   }),
@@ -405,13 +412,15 @@ peopleRouter.put(
   mutate('user.update', async (db, a, req) => {
     if (a.mcp !== 'people.manage') requireAction(a, 'people.manage');
     const id = positive(req.params.id);
-    const target = await db.get<Person & { disabled: boolean }>(
+    const target = await db.get<Person & { disabled: boolean; password_hash: string | null }>(
       'SELECT * FROM people WHERE tenant_id=? AND id=? FOR UPDATE',
       a.tenantId,
       id,
     );
     if (!target) fail(404, 'Person not found');
     const { operation } = req.body;
+    if (!a.manageOperators && (target.tenant_operator || ['make_operator', 'remove_operator'].includes(operation)))
+      fail(403, 'Operator access required');
     if (
       !a.owner &&
       (!['enable', 'disable', 'rename'].includes(operation) || target.owner || (await protectedAdmin(db, id)))
@@ -440,6 +449,17 @@ peopleRouter.put(
       await db.run('UPDATE people SET disabled=?,invite_hash=NULL WHERE id=?', operation === 'disable', id);
     } else if (operation === 'make_owner' || operation === 'remove_owner') {
       await db.run('UPDATE people SET owner=? WHERE id=?', operation === 'make_owner', id);
+    } else if (operation === 'make_operator' || operation === 'remove_operator') {
+      const promote = operation === 'make_operator';
+      if (promote && !target.tenant_operator) {
+        if (!target.disabled && !target.password_hash) invitation = secret();
+        // A previous inviter or password-reset issuer must not retain a link into an elevated account.
+        await db.run(`UPDATE people SET tenant_operator=true,invite_hash=?,invite_expires_at=
+        CASE WHEN ?::boolean THEN now()+interval '2 days' ELSE NULL END WHERE id=?`,
+          invitation ? digest(invitation) : null, !!invitation, id);
+      } else if (!promote) {
+        await db.run('UPDATE people SET tenant_operator=false WHERE id=?', id);
+      }
     } else if (operation === 'rename') {
       await db.run('UPDATE people SET name=? WHERE id=?', textField(req.body.name, 'name'), id);
     } else fail(400, 'Unknown account operation');

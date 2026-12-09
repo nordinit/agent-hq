@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import {useNamedSession} from '@/components/AppShell';
+import {useScopedSession} from '@/components/AppShell';
 import { api, WorkflowMetadataResponse, WorkflowOutcomeMeta } from '@/lib/api';
 
 const EMPTY_WORKFLOW_METADATA: WorkflowMetadataResponse = {
@@ -29,7 +29,7 @@ export function useWorkflowMetadata(
   workflowId?: number | null,
   options?: { workflowType?: string | null; taskType?: string | null },
 ) {
-  const named=useNamedSession();
+  const named=useScopedSession();
   const [metadata, setMetadata] = useState<WorkflowMetadataResponse>(EMPTY_WORKFLOW_METADATA);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);

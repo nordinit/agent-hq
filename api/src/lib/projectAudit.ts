@@ -52,7 +52,8 @@ export function diffFields(
  * Extract the actor identity from an Express request.
  * Checks X-Actor header, then falls back to 'api'.
  */
-export function extractActor(req: { headers?: Record<string, unknown>; body?: Record<string, unknown> }): string {
+export function extractActor(req: { person?: { id: number }; headers?: Record<string, unknown>; body?: Record<string, unknown> }): string {
+  if (req.person) return 'user:' + req.person.id;
   const mcpIdentity = (req as { mcpIdentity?: { auditActor?: string } }).mcpIdentity;
   if (typeof mcpIdentity?.auditActor === 'string' && mcpIdentity.auditActor.trim()) {
     return mcpIdentity.auditActor.trim();

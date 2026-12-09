@@ -223,6 +223,7 @@ export async function publishContextChanges(
   tenantId: number,
   changes: ContextChange[],
   actor: string,
+  republishRuntimeProfiles = true,
 ): Promise<ContextPublishResult> {
   const seen = new Set<string>();
   for (const change of changes) {
@@ -254,6 +255,7 @@ export async function publishContextChanges(
       .filter((change) => change.kind === 'job_instructions' || change.kind === 'agent_skills')
       .map((change) => (change as { agent_id: number }).agent_id))];
     const republished: ContextPublishResult['republished'] = [];
+    if (!republishRuntimeProfiles) return { applied, republished };
     for (const agentId of agentIds) {
       const draft = await createExecutableDraft(tx, tenantId, 'agent_runtime', agentId, actor);
       if (!draft) throw new ContextPublishError(500, 'revision_failed', `Could not create a runtime revision for agent ${agentId}`);

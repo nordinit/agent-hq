@@ -39,7 +39,8 @@ function taskDashboard():DashboardDraft{
   return draft;
 }
 export default function DashboardWorkspace() {
-  const named=useNamedSession();
+  const viewer=useNamedSession();
+  const named=viewer?.tenant_operator ? null : viewer;
   const [catalog, setCatalog] = useState<MetricsCatalog | null>(null);
   const [metrics, setMetrics] = useState<Metric[]>([]), [reports, setReports] = useState<MetricsReport[]>([]), [saved, setSaved] = useState<SavedDashboard[]>([]);
   const [draft, setDraft] = useState<DashboardDraft>(() => named?taskDashboard():operationsDashboard());
@@ -67,9 +68,9 @@ export default function DashboardWorkspace() {
   }, []);
   const remember = (id: string) => {
     const url = new URL(window.location.href); url.searchParams.set('dashboard', id); window.history.replaceState(null, '', url);
-    try { localStorage.setItem(named?preference+':'+named.id:preference,id); } catch { /* Storage is optional. */ }
+    try { localStorage.setItem(viewer?preference+':'+viewer.id:preference,id); } catch { /* Storage is optional. */ }
   };
-  useEffect(() => { try { setUserName(named?.name??localStorage.getItem(USER_NAME_KEY)?.trim()??null); } catch { /* The greeting is optional. */ } }, []);
+  useEffect(() => { try { setUserName(viewer?.name??localStorage.getItem(USER_NAME_KEY)?.trim()??null); } catch { /* The greeting is optional. */ } }, []);
   useEffect(() => {
     const controller = new AbortController();
     if(named){
@@ -91,7 +92,7 @@ export default function DashboardWorkspace() {
       const reportList = nextReports.status === 'fulfilled' ? nextReports.value.reports : [], savedList = nextSaved.status === 'fulfilled' ? nextSaved.value.dashboards : [];
       setReports(reportList); setSaved(savedList);
       let preferred = new URLSearchParams(window.location.search).get('dashboard');
-      if (!preferred) { try { preferred = localStorage.getItem(preference); } catch { /* Optional preference. */ } }
+      if (!preferred) { try { preferred = localStorage.getItem(viewer?preference+':'+viewer.id:preference); } catch { /* Optional preference. */ } }
       const existing = savedList.find(item => item.id === preferred);
       if (existing) applyDraft({ name: existing.name, definition: existing.definition }, existing.id);
       else if (preferred === 'builder' || preferred === 'new') applyDraft(blankDashboard(), 'new', true);

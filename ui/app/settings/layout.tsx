@@ -20,7 +20,7 @@ const TABS = [
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const person = useNamedSession();
-  const canOpen = (href: string) => !person || href === '/settings/display' || (person.manage && href === '/settings/people');
+  const canOpen = (href: string) => !person || (person.tenant_operator && href === '/settings/logs') || href === '/settings/display' || (person.manage && href === '/settings/people');
   const isApiTab = pathname === '/settings/api' || pathname.startsWith('/settings/api/');
 
   return (

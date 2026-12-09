@@ -1,6 +1,7 @@
 'use client';
 import { RuntimeRecoveryBanner } from '@/components/RuntimeRecoveryBanner';
-import { ExternalIdentityForm } from '@/components/agents/ExternalIdentityForm';
+import { useNamedSession } from '@/components/AppShell';
+import { AgentIdentityForm } from '@/components/agents/AgentIdentityForm';
 import { AgentProjectsCard } from '@/components/agents/AgentProjectsCard';
 import { AgentMcpAccessCard } from '@/components/agents/AgentMcpAccessCard';
 import { formatDateTime, formatTime } from '@/lib/date';
@@ -248,6 +249,7 @@ type ProvisionUIState =
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function AgentDetailPage() {
+  const tenantOperator = useNamedSession()?.tenant_operator;
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -608,11 +610,11 @@ export default function AgentDetailPage() {
         return;
       }
       void loadConnections();
-      loadProvisionStatus();
+      if (!tenantOperator) loadProvisionStatus();
       const [inst, lg, d, atools, amcp, permissionPolicy, toolAllowlistPolicy, tools, mcpServers, providerResponse, skills] = await Promise.all([
         api.getInstances().then(all => all.filter(i => i.agent_id === id).slice(0, 20)),
         api.getLogs({ agent_id: id, limit: 30 }),
-        api.getAgentDocs(id),
+        tenantOperator ? [] : api.getAgentDocs(id),
         api.getAgentTools(id).catch(() => [] as AgentToolAssignment[]),
         api.getAgentMcpServers(id).catch(() => [] as AgentMcpAssignment[]),
         api.getAgentMcpPermissions(id).catch(() => null as AgentMcpPermissionPolicy | null),
@@ -640,7 +642,7 @@ export default function AgentDetailPage() {
       setProviders(providerResponse.providers);
       const firstExisting = d.find((doc: AgentDoc) => doc.exists);
       if (firstExisting) setActiveDoc(firstExisting.filename);
-      if (a.runtime_type === 'claude-code') loadClaudeMd('claude-code');
+      if (!tenantOperator && a.runtime_type === 'claude-code') loadClaudeMd('claude-code');
       // Auto-enter edit mode if ?mode=edit is in the URL
       if (searchParams.get('mode') === 'edit') {
         enterEditMode(a, providerResponse.providers);
@@ -742,7 +744,7 @@ export default function AgentDetailPage() {
     return <div className="space-y-6">
       {identityHeader}
       <Card>
-        {editMode ? <ExternalIdentityForm agent={agent} projects={externalProjects} onCancel={finishEdit}
+        {editMode ? <AgentIdentityForm agent={agent} projects={externalProjects} onCancel={finishEdit}
           onSave={updated => { setAgent(updated); finishEdit(); }} /> : <>
           <div className="flex items-center justify-between"><h2 className="font-semibold">External identity</h2>
             <Button size="sm" onClick={() => setEditMode(true)}>Edit identity</Button></div>
@@ -762,6 +764,10 @@ export default function AgentDetailPage() {
 
   // ── Edit mode render ─────────────────────────────────────────────────────────
 
+  if (editMode && tenantOperator) return <div className="space-y-6">{identityHeader}<Card>
+    <AgentIdentityForm kind="managed" agent={agent} projects={[]} onCancel={cancelEdit}
+      onSave={updated => { setAgent(updated); cancelEdit(); }} />
+  </Card></div>;
   if (editMode && editForm) {
     const setF = (patch: Partial<EditFormState>) => setEditForm(f => f ? { ...f, ...patch } : f);
     const eligibleConnections = providerConnections.filter(connection => connection.runtime_type === editForm.runtime_type && connection.status === 'connected');

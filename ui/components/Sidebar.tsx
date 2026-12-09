@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { openGettingStartedChooser } from '@/lib/gettingStarted';
+import { isTenantOperatorPage } from '@/lib/tenantOperatorPages';
 import { Button } from '@/components/ui/button';
 
 const navItems = [
@@ -85,10 +86,11 @@ function isNavItemActive(pathname: string, href: string) {
       : pathname.startsWith(href);
 }
 
-type NavigationViewer = {name: string; manage: boolean; work: boolean; owner: boolean};
+type NavigationViewer = {name: string; manage: boolean; work: boolean; owner: boolean; tenant_operator: boolean};
 
 function canOpen(href: string, person?: NavigationViewer | null) {
   if (!person || href === '/' || href === '/settings') return true;
+  if (person.tenant_operator) return isTenantOperatorPage(href);
   return person.work && ['/tasks', '/projects', '/workflows'].includes(href);
 }
 

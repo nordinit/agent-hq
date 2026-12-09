@@ -227,6 +227,7 @@ export interface AgentMcpToolAccessPreview {
 }
 
 export interface AgentMcpPermissionPolicy {
+  editable_capabilities?: string[];
   agent_id: number;
   agent_name: string;
   agent_slug: string;

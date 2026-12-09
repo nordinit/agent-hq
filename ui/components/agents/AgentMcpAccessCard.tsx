@@ -113,6 +113,7 @@ function PermissionDrawer({ agentId, agentName, initialSearch, onClose, onSaved 
     setChanges(current => {
       const next = new Map(current);
       for (const c of capabilities) {
+        if (policy?.editable_capabilities && !policy.editable_capabilities.includes(c.key)) continue;
         if (c.enabled === enabled) next.delete(c.key);
         else next.set(c.key, enabled);
       }
@@ -173,7 +174,7 @@ function PermissionDrawer({ agentId, agentName, initialSearch, onClose, onSaved 
                   {capabilities.map(c => <li key={c.key} className="py-3">
                     <label className="flex cursor-pointer items-start gap-3">
                       <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-amber-400" checked={changes.get(c.key) ?? c.enabled}
-                        disabled={saving || resetting} onChange={e => setEnabled([c], e.target.checked)} />
+                        disabled={saving || resetting || (policy.editable_capabilities !== undefined && !policy.editable_capabilities.includes(c.key))} onChange={e => setEnabled([c], e.target.checked)} />
                       <span className="min-w-0">
                         <span className="block text-sm font-medium">{c.label}</span>
                         <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-slate-400">
@@ -192,7 +193,7 @@ function PermissionDrawer({ agentId, agentName, initialSearch, onClose, onSaved 
               </section>;
             })}
             {!groups.size && <p className="p-4 text-sm text-slate-400">No matching permissions. <button className="text-amber-300" onClick={() => setQuery('')}>Clear search</button></p>}
-            {policy.policy_mode === 'explicit' && !search && <div className="border-t border-slate-800 px-4 py-3 sm:px-6">
+            {!policy.editable_capabilities && policy.policy_mode === 'explicit' && !search && <div className="border-t border-slate-800 px-4 py-3 sm:px-6">
               <button type="button" disabled={saving || resetting} className="text-xs text-slate-400 underline hover:text-white" onClick={() => { setResetting(true); setSaveError(''); }}>Reset to default policy</button>
             </div>}
           </>}

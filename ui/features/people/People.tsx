@@ -69,7 +69,7 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
   if (!d) return <div>{notice || 'Loading people…'}</div>;
   const user = d.users.find((u) => u.id === userId);
   const manageSelectedUser =
-    user && (d.owner || (d.managePeople && !user.owner && !d.protectedAccounts.includes(user.id)));
+    user && (!user.tenant_operator || d.manageOperators) && (d.owner || (d.managePeople && !user.owner && !d.protectedAccounts.includes(user.id)));
   const scopes = [
     parseScope('all'),
     ...d.projects.map((p) => parseScope('p' + p.id)),
@@ -88,7 +88,7 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
   }
   function account(u: User, operation: string) {
     if (
-      ['reset', 'disable', 'make_owner', 'remove_owner'].includes(operation) &&
+      ['reset', 'disable', 'make_owner', 'remove_owner', 'make_operator', 'remove_operator'].includes(operation) &&
       !window.confirm(operation.replace('_', ' ') + ' for ' + u.name + '?')
     )
       return;
@@ -330,7 +330,7 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
                 e.preventDefault();
                 const f = new FormData(e.currentTarget);
                 const email = String(f.get('email'));
-                void change('users', 'POST', { name: f.get('name'), email, owner: f.has('owner') }, (r) => {
+                void change('users', 'POST', { name: f.get('name'), email, owner: f.has('owner'), tenant_operator: f.has('tenant_operator') }, (r) => {
                   setUser(r.id!);
                   inviteLink(r.invitation!, email);
                   setInviting(false);
@@ -346,6 +346,11 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
               {d.owner && (
                 <label className="block">
                   <input type="checkbox" name="owner" /> Workspace owner
+                </label>
+              )}
+              {d.manageOperators && (
+                <label className="block">
+                  <input type="checkbox" name="tenant_operator" /> Tenant operator
                 </label>
               )}
               <button className={button} disabled={busy}>
@@ -367,7 +372,7 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
                 >
                   <strong>{u.name}</strong>
                   <span className="block text-xs text-slate-400">
-                    {u.disabled ? 'Disabled' : u.pending ? 'Invited' : u.owner ? 'Workspace owner' : u.email}
+                    {u.disabled ? 'Disabled' : u.pending ? 'Invited' : u.tenant_operator ? 'Tenant operator' : u.owner ? 'Workspace owner' : u.email}
                   </span>
                 </button>
               ))}
@@ -377,7 +382,7 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
                 <h3 className="text-lg font-semibold">{user.name}</h3>
                 <p>
                   {user.email}
-                  {user.owner ? ' · Workspace owner' : ''}
+                  {user.owner ? ' · Workspace owner' : ''}{user.tenant_operator ? ' · Tenant operator' : ''}
                 </p>
                 {manageSelectedUser && (
                   <form
@@ -403,6 +408,7 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
                     {[
                       ...(d.owner && !user.disabled ? ['reset'] : []),
                       user.disabled ? 'enable' : 'disable',
+                      ...(d.manageOperators ? [user.tenant_operator ? 'remove_operator' : 'make_operator'] : []),
                       ...(d.owner ? [user.owner ? 'remove_owner' : 'make_owner'] : []),
                     ].map((op) => (
                       <button key={op} disabled={busy} className={button} onClick={() => account(user, op)}>
@@ -411,13 +417,15 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
                             reset: 'New sign-in link',
                             enable: 'Enable',
                             disable: 'Disable',
+                            make_operator: 'Grant tenant operator',
+                            remove_operator: 'Remove tenant operator',
                             make_owner: 'Make owner',
                             remove_owner: 'Remove ownership',
                           }[op]
                         }
                       </button>
                     ))}
-                    {!user.owner && (
+                    {!user.owner && !user.tenant_operator && (
                       <button
                         className={button}
                         disabled={busy}
@@ -454,6 +462,8 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
                   <div className="text-sm">
                     {user.disabled
                       ? 'Account disabled'
+                      : user.tenant_operator
+                        ? 'Operator access across this tenant.'
                       : user.owner
                         ? 'All task and workflow permissions through workspace ownership.'
                         : Object.entries(d.catalog).map(([key, label]) => {

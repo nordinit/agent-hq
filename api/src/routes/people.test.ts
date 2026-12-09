@@ -8,6 +8,10 @@ import {
   issueMcpApiKeyForAgent,
   replaceAgentMcpPermissionPolicy,
 } from '../lib/mcpApiAuth';
+import agentsRouter from './agents';
+import projectsRouter from './projects';
+import teamsRouter from './teams';
+import tasksRouter from './tasks';
 import { peopleRouter, publicAccountRouter } from './people';
 import { AgentHqApiClient } from '../mcp/apiClient';
 import { registerPeopleTools } from '../mcp/domains/people';
@@ -28,6 +32,10 @@ beforeEach(async () => {
   app.use('/api/v1', authenticateTestApiRequest());
   app.use('/api/v1', authorizeMcpApiRequestIfPresent);
   app.use('/api/v1/people', peopleRouter);
+  app.use('/api/v1/projects', projectsRouter);
+  app.use('/api/v1/agents', agentsRouter);
+  app.use('/api/v1/teams', teamsRouter);
+  app.use('/api/v1/tasks', tasksRouter);
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -167,6 +175,7 @@ it('runs user CRUD through the registered MCP handlers, checks explicit grants a
     name: 'Mobile user',
     email: 'mobile@example.org',
     owner: false,
+    tenant_operator: false,
     disabled: false,
     pending: true,
   });
@@ -333,4 +342,52 @@ it('scopes assignment, viewer-relative filters and shared dashboards to each nam
   });
   expect(await db.value('SELECT status FROM tasks WHERE id=21')).toBe('done');
   expect((await list('me', jamie.token)).body.total).toBe(0);
+});
+
+it('confines named operators to their assigned tenant across role changes and console operations', async () => {
+  const operator = await account('Manager'), owner = await account('WorkspaceOwner', true);
+  const path = 'people/users/' + operator.id;
+  expect((await api(path, 'PUT', { operation:'make_operator' }, owner.token)).status).toBe(403);
+  expect((await api(path, 'PUT', { operation:'make_operator' })).status).toBe(200);
+  expect((await api(path, 'PUT', { operation:'reset' }, owner.token)).status).toBe(403);
+  expect((await api('people/users','POST',{name:'Another',email:'another@example.org',tenant_operator:true},owner.token)).status).toBe(403);
+  expect((await api(path, 'DELETE', undefined, owner.token)).status).toBe(409);
+  await db.run("UPDATE app_settings SET value='2' WHERE key='active_tenant_id'");
+  const mine = (url:string, method='GET', body?:object) => api(url,method,body,operator.token);
+  expect((await mine('people/me')).body).toMatchObject({tenant_operator:true,tenant_id:1});
+  expect((await mine('projects/1')).status).toBe(200);
+  expect((await mine('projects/3')).status).toBe(404);
+  expect((await mine('projects/1','PUT',{description:'Updated by manager'})).status).toBe(200);
+  expect((await mine('projects/3','PUT',{description:'Forbidden'})).status).toBe(404);
+  expect((await mine('teams','POST',{name:'Tenant team',project_id:3})).status).toBe(403);
+  expect((await mine('projects?tenant_id=2')).status).toBe(403);
+  expect((await mine('teams','POST',{name:'Tenant team',project_id:1})).status).toBe(201);
+  expect((await mine('tasks/21/notes','POST',{content:'Confirmed',author:'operator'})).status).toBe(201);
+  expect(await db.value("SELECT author FROM task_notes WHERE content='Confirmed'")).toBe('user:'+operator.id);
+  expect(await db.value('SELECT access.person_can_work_task(?,1,1,11)',operator.id)).toBe(true);
+  const policy = 'agents/31/mcp-permissions';
+  expect((await mine(policy,'PUT',{enabled_capabilities:['projects.read_all']})).status).toBe(200);
+  expect((await mine(policy,'PUT',{enabled_capabilities:['host.execute']})).status).toBe(403);
+  expect((await mine(policy,'PUT',{enabled_capabilities:['admin.cross_tenant']})).status).toBe(403);
+  for (const [url,method] of [['tenants','GET'],['companies/2/select','POST'],['settings/gateway/restart','POST'],
+    ['tasks/backfill-release-integrity','POST'],['execution/approvals','POST']]) {
+    expect((await mine(url,method)).status).toBe(403);
+  }
+  expect((await mine(path,'PUT',{operation:'remove_operator'})).status).toBe(200);
+  expect((await mine('projects/1')).status).toBe(403);
+  expect(await db.value('SELECT access.person_can_work_task(?,1,1,11)',operator.id)).toBe(false);
+});
+
+it('replaces the original activation link when a pending account becomes a tenant operator', async () => {
+  const owner = await account('Inviter', true);
+  const email = 'new-operator@example.org';
+  const pending = await api('people/users', 'POST', {name:'New operator', email}, owner.token);
+  const promoted = await api('people/users/' + pending.body.id, 'PUT', {operation:'make_operator'});
+  expect(promoted.status).toBe(200);
+  expect(promoted.body.invitation).toEqual(expect.any(String));
+  const activate = (invitation:string) => api('account/login', 'POST', {email, password:'test-password-long-enough', invitation});
+  expect((await activate(pending.body.invitation)).status).toBe(401);
+  const session = await activate(promoted.body.invitation);
+  expect(session.status).toBe(200);
+  expect((await api('people/me', 'GET', undefined, session.body.token)).body).toMatchObject({tenant_operator:true, tenant_id:1});
 });

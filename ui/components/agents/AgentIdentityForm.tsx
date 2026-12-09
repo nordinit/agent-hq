@@ -1,18 +1,23 @@
 'use client';
 
+import { useNamedSession } from '@/components/AppShell';
 import { useState, type FormEvent } from 'react';
 import { api, type Agent, type Project } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 
 interface Props {
   agent?: Agent;
+  kind?: 'managed' | 'external';
   projects: Project[];
   initialProjectId?: number | null;
   onSave(agent: Agent): void;
   onCancel(): void;
 }
 
-export function ExternalIdentityForm({ agent, projects, initialProjectId, onSave, onCancel }: Props) {
+export function AgentIdentityForm({ agent, kind = 'external', projects, initialProjectId, onSave, onCancel }: Props) {
+  const tenantOperator = useNamedSession()?.tenant_operator;
+  const [runtime, setRuntime] = useState<NonNullable<Agent['runtime_type']>>('codex');
+  const [instructions, setInstructions] = useState(agent?.job_instructions ?? '');
   const [name, setName] = useState(agent?.name ?? '');
   const [role, setRole] = useState(agent?.role ?? '');
   const [project, setProject] = useState(agent?.project_id ?? initialProjectId ?? '');
@@ -23,9 +28,9 @@ export function ExternalIdentityForm({ agent, projects, initialProjectId, onSave
     event.preventDefault();
     setSaving(true);
     setError('');
-    const fields = { name: name.trim(), role: role.trim(), ...(agent ? {} : { project_id: Number(project) }), oauth_selectable: oauth };
+    const fields = { name: name.trim(), role: role.trim(), ...(agent ? {} : { project_id: Number(project) }), ...(kind === 'managed' ? {job_instructions: instructions, ...(!agent && {runtime_type: runtime})} : (!tenantOperator && {oauth_selectable: oauth})) };
     try {
-      onSave(agent ? await api.updateAgent(agent.id, fields) : await api.createAgent({ ...fields, agent_kind: 'external' }));
+      onSave(agent ? await api.updateAgent(agent.id, fields) : await api.createAgent({ ...fields, agent_kind: kind }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -42,10 +47,16 @@ export function ExternalIdentityForm({ agent, projects, initialProjectId, onSave
         {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select></label>}
     </div>
-    <label className="flex items-center gap-2"><input type="checkbox" checked={oauth} onChange={e => setOauth(e.target.checked)} />Offer this identity on the connector OAuth consent screen</label>
+    {kind === 'managed' && <>
+      {!agent && <label>Runtime<select className={input} value={runtime} onChange={e => setRuntime(e.target.value as typeof runtime)}>
+        <option value="codex">Codex</option><option value="claude-code">Claude Code</option><option value="openclaw">OpenClaw</option>
+      </select></label>}
+      <label>Job instructions<textarea className={input} value={instructions} onChange={e => setInstructions(e.target.value)} /></label>
+    </>}
+    {kind === 'external' && !tenantOperator && <label className="flex items-center gap-2"><input type="checkbox" checked={oauth} onChange={e => setOauth(e.target.checked)} />Offer this identity on the connector OAuth consent screen</label>}
     {error && <p role="alert" className="text-red-300">{error}</p>}
     <div className="flex gap-2">
-      <Button type="submit" variant="primary" loading={saving}>{agent ? 'Save' : 'Create external agent'}</Button>
+      <Button type="submit" variant="primary" loading={saving}>{agent ? 'Save' : 'Create ' + kind + ' agent'}</Button>
       <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
     </div>
   </form>;

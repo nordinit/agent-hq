@@ -18,7 +18,7 @@ import { ContextPublishError, contextPublishRequest, publishContextChanges } fro
 
 const router = Router();
 const positiveId = z.coerce.number().int().positive();
-const actor = (req: Request) => req.mcpIdentity?.auditActor ?? 'operator';
+const actor = (req: Request) => req.person ? 'user:' + req.person.id : req.mcpIdentity?.auditActor ?? 'operator';
 
 function handle(fn: (req: Request, res: Response) => Promise<unknown>) {
   return (req: Request, res: Response) => {
@@ -81,7 +81,7 @@ router.post('/publish', handle(async (req, res) => {
   const body = contextPublishRequest.parse(req.body);
   const db = getDb();
   const tenantId = await resolveTenantIdFromRequest(db, req);
-  res.json(await publishContextChanges(db, tenantId, body.changes, actor(req)));
+  res.json(await publishContextChanges(db, tenantId, body.changes, actor(req), !req.person));
 }));
 
 export default router;

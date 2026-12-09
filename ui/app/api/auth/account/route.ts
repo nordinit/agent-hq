@@ -9,6 +9,12 @@ import {
 } from '@/lib/operatorSession';
 import { personCookieName } from '@/lib/personSession';
 
+export function GET(req: NextRequest) {
+  const task = req.nextUrl.searchParams.get('task');
+  const location = task && /^\d+$/.test(task) ? '/tasks?id=' + task : '/tasks';
+  return new Response(null, {status: 303, headers: {Location: location, 'Cache-Control': 'no-store'}});
+}
+
 export async function POST(req: NextRequest) {
   const operator = getOperatorToken();
   if (!operator || !isSameOriginProxyRequest(req.headers))

@@ -1,3 +1,5 @@
+import { isTenantOperatorPage } from '@/lib/tenantOperatorPages';
+import { getAgentHqBaseUrl } from '@/lib/agentHqBaseUrl';
 import { personCookieName } from '@/lib/personSession';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -25,18 +27,24 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
         '/settings/display',
       ].includes(path) ||
       /^\/(projects|workflows)(\/\d+)?$/.test(path) ||
-      path.startsWith('/api/v1/people/')
+      path.startsWith('/api/v1/')
     )
       return NextResponse.next();
     if (path === '/my-work') return new NextResponse(null, { status: 404 });
+    if (isTenantOperatorPage(path)) {
+      const token = req.cookies.get(await personCookieName(operatorToken))!.value;
+      const me = await fetch(getAgentHqBaseUrl() + '/api/v1/people/me', {
+        headers: { authorization: 'Bearer ' + token }, cache: 'no-store',
+      });
+      if (me.ok && (await me.json()).tenant_operator === true) return NextResponse.next();
+    }
     const task = path.match(/^\/tasks\/(\d+)$/);
-    if (task) return new NextResponse(null, { status: 303, headers: { Location: '/tasks?id=' + task[1] } });
     if (path.startsWith('/api/'))
       return NextResponse.json({ error: 'Outside your permissions' }, { status: 403 });
-    return new NextResponse(null, {
-      status: 303,
-      headers: { Location: '/tasks', 'Cache-Control': 'no-store' },
-    });
+    // The route handler can return a same-origin relative Location behind a reverse proxy.
+    const landing = new URL('/api/auth/account', req.url);
+    if (task) landing.searchParams.set('task', task[1]);
+    return NextResponse.rewrite(landing);
   }
   const decision = await decideOperatorAccess({
     operatorToken,

@@ -494,6 +494,9 @@ router.delete('/:id', async (req: Request, res: Response) => {
         projectId,
         tenantId,
       );
+      if (req.person && agents.some(agent => agent.agent_kind !== 'external')) {
+        return {status: 403, body: {error: 'This project contains managed agents that require host cleanup by the installation operator.'}};
+      }
       const busy = agents.filter((agent) => agent.status !== 'idle');
       if (busy.length > 0) {
         return { status: 409, body: {

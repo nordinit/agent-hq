@@ -1,3 +1,5 @@
+import { tenantDelegableCapabilities } from '../domains/people/tenantOperator';
+import { randomUUID } from 'node:crypto';
 import { getAgentResolution } from '../domains/agents/resolution';
 import { agentProjectsColumn, changeProjectMembership } from '../domains/agents/projectMemberships';
 import { getAgentMcpRecovery, retryMcpRecovery } from '../lib/mcpRecovery';
@@ -1348,7 +1350,8 @@ router.get('/:id/mcp-permissions', async (req: Request, res: Response) => {
     }
     if (!await requireAgentVisibleForTenant(db, agentId, tenantId)) return res.status(404).json({ error: 'Agent not found' });
     const policy=await getAgentMcpPermissionPolicy(db,agentId);
-    return res.json({...policy,revision:agentMcpPolicyRevision(policy)});
+    return res.json({...policy,revision:agentMcpPolicyRevision(policy),
+      ...(req.person && {editable_capabilities:[...tenantDelegableCapabilities]})});
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes('not found')) return res.status(404).json({ error: message });
@@ -1372,8 +1375,12 @@ async function replaceAgentMcpPermissionsHandler(req: Request, res: Response) {
     }
 
     if (body.expected_revision !== undefined && typeof body.expected_revision !== 'string') return res.status(400).json({ error: 'expected_revision must be a string' });
-    return res.json(await replaceAgentMcpPermissionPolicy(db, agentId, body.enabled_capabilities, body.expected_revision, req.mcpIdentity?.auditActor??'operator'));
+    const actor = req.person ? 'user:' + req.person.id : req.mcpIdentity?.auditActor ?? 'operator';
+    const policy = await replaceAgentMcpPermissionPolicy(db, agentId, body.enabled_capabilities, body.expected_revision, actor, !!req.person);
+    return res.json({...policy,revision:agentMcpPolicyRevision(policy),
+      ...(req.person && {editable_capabilities:[...tenantDelegableCapabilities]})});
   } catch (err) {
+    if ((err as {status?:number}).status === 403) return res.status(403).json({error:(err as Error).message});
     if ((err as { status?: number }).status === 409) return res.status(409).json({ error: (err as Error).message });
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes('not found')) return res.status(404).json({ error: message });
@@ -1658,7 +1665,7 @@ router.post('/', async (req: Request, res: Response) => {
     // could not dispatch without a workflow repo. Give each one a stable home under
     // Agent HQ's own data root; a workflow repo or task worktree still outranks it.
     if (RUNTIMES_WITH_DEFAULT_WORKSPACE.has(effectiveRuntimeTypeCreate) && !resolvedWorkspacePath.trim()) {
-      resolvedWorkspacePath = buildAgentHqWorkspacePath(name);
+      resolvedWorkspacePath = buildAgentHqWorkspacePath(req.person ? `tenant-${tenantId}-${randomUUID()}` : name);
       try {
         fs.mkdirSync(resolvedWorkspacePath, { recursive: true });
       } catch (mkdirErr) {
@@ -2942,6 +2949,9 @@ router.delete('/:id', async (req: Request, res: Response) => {
       });
     }
 
+    if (req.person && agent.agent_kind !== 'external') {
+      return res.status(403).json({error: 'Deleting a managed agent also cleans up the host. Disable it here or ask the installation operator to delete it.'});
+    }
     const deletion = await deleteAgentWithCleanup(db, agent);
     if (deletion.archived) {
       return res.json({

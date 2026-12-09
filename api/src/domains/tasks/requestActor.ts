@@ -32,6 +32,7 @@ export function resolveRequestActor(
   fallbackChangedBy: string,
   fallbackAuthorityBy?: string,
 ): ResolvedTaskRequestActor {
+  if (req.person) return { changedBy: 'user:' + req.person.id, authorityBy: 'user', source: 'request', isManualOverride: !!req.person.tenant_operator };
   const mcpIdentity = getMcpIdentityFromRequest(req);
   if (mcpIdentity) {
     return {

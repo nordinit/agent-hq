@@ -15,6 +15,7 @@ export interface User {
   email: string | null;
   disabled: boolean;
   owner: boolean;
+  tenant_operator: boolean;
   pending: boolean;
 }
 export interface Role {
@@ -34,6 +35,7 @@ export interface Grant extends Scope {
 }
 export interface Directory {
   owner: boolean;
+  manageOperators: boolean;
   manageRoles: boolean;
   managePeople: boolean;
   protectedAccounts: number[];

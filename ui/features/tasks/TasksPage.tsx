@@ -1,7 +1,7 @@
 'use client';
 
 import ScopedTaskBoard from './ScopedTaskBoard';
-import { useNamedSession } from '@/components/AppShell';
+import { useScopedSession } from '@/components/AppShell';
 import { AssigneePicker } from './AssigneePicker';
 import { useMemo, Suspense } from 'react';
 import { formatWorkflowLabel } from '@/lib/workflowLabel';
@@ -211,7 +211,7 @@ function TasksPageInner() {
 }
 
 export default function TasksPage() {
-  const person=useNamedSession();
+  const person=useScopedSession();
   return (
     <Suspense fallback={<div className="flex items-center justify-center h-full"><div className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" /></div>}>
       {person?<ScopedTaskBoard/>:<TasksPageInner />}

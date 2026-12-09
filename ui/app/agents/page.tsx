@@ -1,5 +1,6 @@
 'use client';
-import { ExternalIdentityForm } from '@/components/agents/ExternalIdentityForm';
+import { useNamedSession } from '@/components/AppShell';
+import { AgentIdentityForm } from '@/components/agents/AgentIdentityForm';
 import { formatDateTime } from '@/lib/date';
 
 import { useEffect, useMemo, useState } from 'react';
@@ -241,6 +242,7 @@ function runtimeBadge(agent: Agent) {
 }
 
 export default function AgentsPage() {
+  const tenantOperator = useNamedSession()?.tenant_operator;
   const router = useRouter();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -635,7 +637,7 @@ export default function AgentsPage() {
               <option value="managed">Managed</option><option value="external">External</option>
             </select>
           </label>}
-          {agentKind === 'external' && <ExternalIdentityForm projects={projects} initialProjectId={filterProjectId}
+          {(agentKind === 'external' || tenantOperator) && <AgentIdentityForm kind={agentKind} projects={projects} initialProjectId={filterProjectId}
             onCancel={() => setShowForm(false)} onSave={agent => router.push(`/agents/${agent.id}`)} />}
 
           {/* Provision success / pending state — shown after create */}
@@ -689,7 +691,7 @@ export default function AgentsPage() {
             </div>
           )}
 
-          {agentKind === 'managed' && provision.phase === 'idle' && (
+          {agentKind === 'managed' && !tenantOperator && provision.phase === 'idle' && (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <label className="block">

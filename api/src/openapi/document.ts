@@ -211,6 +211,7 @@ export const openApiDocument: OpenApiDocument = {
           properties: {
             name: { type: 'string', minLength: 1 },
             email: { type: 'string', format: 'email' },
+            tenant_operator: { type: 'boolean', description: 'Tenant-wide console access. Only a tenant or installation operator can grant this role.' },
             owner: {
               type: 'boolean',
               description: 'Only an owner or recovery operator may invite another owner.',
@@ -274,7 +275,7 @@ export const openApiDocument: OpenApiDocument = {
           properties: {
             operation: {
               type: 'string',
-              enum: ['rename', 'enable', 'disable', 'reset', 'make_owner', 'remove_owner'],
+              enum: ['rename', 'enable', 'disable', 'reset', 'make_owner', 'remove_owner', 'make_operator', 'remove_operator'],
             },
             name: { type: 'string', minLength: 1 },
           },
@@ -1993,6 +1994,7 @@ export const openApiDocument: OpenApiDocument = {
           name: { type: 'string' },
           email: { type: 'string', format: 'email' },
           owner: { type: 'boolean' },
+          tenant_operator: { type: 'boolean' },
           disabled: { type: 'boolean' },
           pending: { type: 'boolean' },
         },
