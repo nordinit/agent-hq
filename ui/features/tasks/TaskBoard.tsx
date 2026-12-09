@@ -439,9 +439,6 @@ export function TaskBoard({
     })) as Record<string, ColumnDef[]>;
   }, [columnCatalogs, orderedColumnsByScope, visibleColsByScope]);
 
-  const orderedColumns = orderedColumnsByScope[fallbackScopeKey] ?? [];
-  const activeColumns = activeColumnsByScope[fallbackScopeKey] ?? [];
-
   const scopeForSection = useCallback((section?: TaskBoardSection) => {
     const sectionType = section?.workflowType ?? null;
     if (sectionType && catalogByScope.has(sectionType)) return sectionType;
@@ -449,15 +446,8 @@ export function TaskBoard({
   }, [catalogByScope, fallbackScopeKey]);
 
   const activeColumnsForSection = useCallback((section?: TaskBoardSection) => {
-    return activeColumnsByScope[scopeForSection(section)] ?? activeColumns;
-  }, [activeColumns, activeColumnsByScope, scopeForSection]);
-
-  useEffect(() => {
-    if (activeColumns.length === 0) return;
-    if (!activeColumns.some(c => c.key === mobileCol)) {
-      setMobileCol(activeColumns[0].key);
-    }
-  }, [activeColumns, mobileCol]);
+    return activeColumnsByScope[scopeForSection(section)] ?? [];
+  }, [activeColumnsByScope, scopeForSection]);
 
   // ── IntersectionObserver: fire onSectionVisible when workflow section enters viewport ──
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -520,7 +510,7 @@ export function TaskBoard({
     const task = event.active.data.current?.task as BoardTask | undefined;
     if (task) setActiveTask(task);
     setDragError(null);
-  }, []);
+  }, [fallbackScopeKey]);
 
   const handleDragEnd = useCallback(
     async (event: DragEndEvent) => {
@@ -679,45 +669,19 @@ export function TaskBoard({
     });
   }, [isFiltered, effectiveSections, effectiveTasks]);
 
-  const visibleColumns = useMemo(
-    () => filterVisibleColumns(activeColumns),
-    [activeColumns, filterVisibleColumns],
-  );
-
-  /**
-   * Mobile shows one column at a time and no section headers, so its chip row has to span every
-   * workflow type on the board rather than one of them.
-   *
-   * Desktop renders each section against its own catalogue, so a status defined by only one
-   * workflow type still appears under that workflow. Mobile flattens the board and used to read
-   * columns from `activeColumns` — the *first* catalogue alone. Any status the first type did not
-   * define was unreachable: no chip to tap, and the sync effect below actively reset the
-   * selection away from it. A project mixing workflow types would silently lose whichever
-   * statuses the winning type happened not to share, and which type won was arbitrary.
-   *
-   * Ordering is first-seen across catalogues: the shared pipeline keeps the order the leading
-   * type defines, and statuses unique to later types follow. There is no cross-type ordering
-   * authority to appeal to, so stable and predictable beats clever.
-   */
-  const mobileColumns = useMemo(() => {
-    const union = unionBoardColumns(
-      columnCatalogs.map(catalog => activeColumnsByScope[catalog.scopeKey] ?? []),
-    );
-    return union.length > 0 ? union : activeColumns;
-  }, [activeColumns, activeColumnsByScope, columnCatalogs]);
-
-  const visibleMobileColumns = useMemo(
-    () => filterVisibleColumns(mobileColumns),
-    [filterVisibleColumns, mobileColumns],
-  );
+  // Flat desktop columns and mobile chips span every workflow type represented on the board.
+  const visibleColumns = useMemo(() => filterVisibleColumns(unionBoardColumns(
+    columnCatalogs.map(catalog => activeColumnsByScope[catalog.scopeKey] ?? []),
+  )), [activeColumnsByScope, columnCatalogs, filterVisibleColumns]);
+  const selectedMobileColumn = visibleColumns.find(column => column.key === mobileCol);
 
   // Keep mobile selected column in sync when it becomes empty during filtering.
   useEffect(() => {
-    if (visibleMobileColumns.length === 0) return;
-    if (!visibleMobileColumns.some(c => c.key === mobileCol)) {
-      setMobileCol(visibleMobileColumns[0].key);
+    if (visibleColumns.length === 0) return;
+    if (!visibleColumns.some(c => c.key === mobileCol)) {
+      setMobileCol(visibleColumns[0].key);
     }
-  }, [visibleMobileColumns, mobileCol]);
+  }, [visibleColumns, mobileCol]);
 
   const desktopSections = effectiveSections;
   const sectionTasksByStatus = useMemo(
@@ -814,7 +778,7 @@ export function TaskBoard({
 
       <div className="md:hidden mb-4 flex flex-col">
         <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none flex-shrink-0 min-h-[44px] items-center">
-          {visibleMobileColumns.map(col => (
+          {visibleColumns.map(col => (
             <button
               key={col.key}
               onClick={() => setMobileCol(col.key)}
@@ -838,12 +802,12 @@ export function TaskBoard({
 
         <div className="mt-3 mb-2">
           <h2 className="text-base font-semibold text-white">
-            {visibleMobileColumns.find(c => c.key === mobileCol)?.label ?? mobileCol}
+            {selectedMobileColumn?.label ?? mobileCol}
           </h2>
         </div>
 
-        {visibleMobileColumns.find(c => c.key === mobileCol) && renderColumn(
-          visibleMobileColumns.find(c => c.key === mobileCol)!,
+        {selectedMobileColumn && renderColumn(
+          selectedMobileColumn,
           tasksByStatus.get(mobileCol) ?? EMPTY_TASKS,
           false,
         )}

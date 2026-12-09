@@ -4,6 +4,7 @@ import {
   boardBucketKey,
   boardColumnTotal,
   boardWorkflowTotal,
+  boardWorkflowTypes,
   expandBoardColumn,
   reuseUnchangedTasks,
 } from './boardTasks.ts';
@@ -14,6 +15,21 @@ const buckets = [
   { workflow_id: 114, status: 'ready', total: 3, loaded: 3 },
   { workflow_id: null, status: 'ready', total: 4, loaded: 4 },
 ];
+
+test('All projects loads the workflow types of matching cards, including invoice Intake', () => {
+  const invoice = { id: 100, status: 'intake', workflow_type: 'invoice_review' };
+  const tasks = [{ workflow_type: 'dev' }, invoice, { ...invoice, id: 101 }];
+  assert.deepEqual(boardWorkflowTypes([invoice], 'dev'), ['invoice_review']);
+  assert.deepEqual(boardWorkflowTypes(tasks, 'dev'), ['dev', 'invoice_review']);
+  assert.deepEqual(boardWorkflowTypes(tasks.toReversed(), 'dev'), boardWorkflowTypes(tasks, 'dev'));
+  assert.deepEqual(boardWorkflowTypes([], 'dev'), []);
+});
+
+test('board rows without workflow metadata retain the default catalog alongside custom types', () => {
+  const rows = [{ workflow_type: null }, { resolved_workflow_type: 'invoice_review' }];
+  assert.deepEqual(boardWorkflowTypes(rows, 'dev'), ['dev', 'invoice_review']);
+  assert.deepEqual(boardWorkflowTypes(rows, 'generic'), ['generic', 'invoice_review']);
+});
 
 test('column keys match the board API expand syntax, with "none" for no workflow', () => {
   assert.equal(boardBucketKey(114, 'closed'), '114:closed');

@@ -39,6 +39,7 @@ function TasksPageInner() {
     setSelectedWorkflowIds,
     selectedSingleWorkflowId,
     taskStatusCatalog,
+    visibleWorkflowTypes,
     taskTypeOptions,
     defaultNewTaskStatus,
     openNew,
@@ -56,20 +57,6 @@ function TasksPageInner() {
     visibleTaskCount,
     isFiltered,
   } = useTasksPageState();
-
-  const visibleWorkflowTypes = useMemo(() => {
-    const visibleWorkflows = selectedWorkflowIds.length > 0
-      ? workflows.filter(workflow => selectedWorkflowIds.includes(workflow.id))
-      : workflows;
-    const seen = new Set<string>();
-    const types: string[] = [];
-    for (const workflow of visibleWorkflows) {
-      if (!workflow.workflow_type || seen.has(workflow.workflow_type)) continue;
-      seen.add(workflow.workflow_type);
-      types.push(workflow.workflow_type);
-    }
-    return types;
-  }, [selectedWorkflowIds, workflows]);
 
   const desktopSections = useMemo<TaskBoardSection[] | undefined>(() => {
     if (workflows.length <= 1) return undefined;

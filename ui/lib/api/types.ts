@@ -992,6 +992,7 @@ export interface Task {
   project_id: number | null;
   workflow_id: number | null;
   workflow_name?: string | null;
+  workflow_type?: string | null;
   agent_name?: string;
   recurring?: number | boolean;
   recurring_series_id?: number | null;

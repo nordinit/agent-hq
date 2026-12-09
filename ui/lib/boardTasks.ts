@@ -15,6 +15,15 @@ export const BOARD_PER_STATUS_LIMIT = 30;
 /** How many more tasks each "Show more" loads into a column. */
 export const BOARD_LOAD_MORE_STEP = 30;
 
+/** Use the type on each board row and keep the board's default catalog for rows without a workflow. */
+export function boardWorkflowTypes(
+  tasks: readonly { workflow_type?: string | null; resolved_workflow_type?: string | null }[],
+  defaultWorkflowType: string,
+): string[] {
+  // A refresh can change the order of the cards without changing the board's catalogs.
+  return [...new Set(tasks.map(task => task.workflow_type ?? task.resolved_workflow_type ?? defaultWorkflowType))].sort();
+}
+
 /** A column's key, as the board API's `expand` parameter spells it. */
 export function boardBucketKey(workflowId: number | null | undefined, status: string): string {
   return `${workflowId ?? 'none'}:${status}`;

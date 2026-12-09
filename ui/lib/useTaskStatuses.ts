@@ -6,6 +6,7 @@ import { normalizeTaskStatuses, TaskStatusDefinition, getTaskBoardColumns, getDe
 import { useWorkflowMetadata } from '@/lib/useWorkflowMetadata';
 
 export interface TaskStatusesState {
+  workflowType: string;
   statuses: TaskStatusMeta[];
   definitions: TaskStatusDefinition[];
   allColumns: { key: string; label: string; color: string }[];
@@ -23,5 +24,5 @@ export function useTaskStatuses(
   const allColumns = useMemo(() => getTaskBoardColumns(statuses), [statuses]);
   const defaultVisible = useMemo(() => getDefaultVisibleTaskColumns(statuses), [statuses]);
 
-  return { statuses, definitions, allColumns, defaultVisible, loading };
+  return { workflowType: metadata.workflow_type, statuses, definitions, allColumns, defaultVisible, loading };
 }

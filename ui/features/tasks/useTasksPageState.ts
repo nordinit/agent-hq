@@ -12,6 +12,7 @@ import { useProjectFilterPreference } from '@/lib/projectFilterPreference';
 import { booleanFilter, idListFilter, stringFilter, usePersistentFilter } from '@/lib/persistentFilter';
 import {
   BOARD_PER_STATUS_LIMIT,
+  boardWorkflowTypes,
   expandBoardColumn,
   reuseUnchangedTasks,
 } from '@/lib/boardTasks';
@@ -98,14 +99,14 @@ export function useTasksPageState() {
     loadControllerRef.current?.abort();
   }, []);
 
-  const selectedWorkflowType = useMemo(() => {
+  const selectedWorkflowTypes = useMemo(() => {
     const visibleWorkflows = selectedWorkflowIds.length > 0
       ? workflows.filter(workflow => selectedWorkflowIds.includes(workflow.id))
       : workflows;
-    const types = [...new Set(visibleWorkflows.map(workflow => workflow.workflow_type).filter(Boolean))];
-    return types.length === 1 ? types[0] : null;
+    return [...new Set(visibleWorkflows.map(workflow => workflow.workflow_type).filter(Boolean))];
   }, [selectedWorkflowIds, workflows]);
-  const { statuses: taskStatusCatalog, definitions: taskStatusDefs } = useTaskStatuses(selectedSingleWorkflowId);
+  const selectedWorkflowType = selectedWorkflowTypes.length === 1 ? selectedWorkflowTypes[0] : null;
+  const { statuses: taskStatusCatalog, definitions: taskStatusDefs, workflowType: statusWorkflowType } = useTaskStatuses(selectedSingleWorkflowId);
   const { options: workflowTaskTypeOptions, loading: taskTypesLoading } = useTaskTypes(
     selectedSingleWorkflowId,
     { workflowType: selectedSingleWorkflowId ? null : selectedWorkflowType },
@@ -184,6 +185,8 @@ export function useTasksPageState() {
 
     if (!silent) setLoading(true);
 
+    // Project views list workflows for their picker and swimlanes. The flat All projects
+    // board gets the workflow types it needs for columns directly from its task rows.
     const workflowsFetch: Promise<Workflow[] | null> = selectedProject
       ? fetch(`${base}/api/v1/workflows?project_id=${selectedProject}`, { signal: controller.signal })
         .then(r => { if (!r.ok) throw new Error('Workflow refresh failed'); return r.json(); })
@@ -439,6 +442,10 @@ export function useTasksPageState() {
     return result;
   }, [tasks, searchQuery, activeInstanceOnly, selectedWorkflowIds, selectedTaskType]);
 
+  const visibleWorkflowTypes = useMemo(
+    () => selectedProject === null ? boardWorkflowTypes(filteredTasks, statusWorkflowType) : selectedWorkflowTypes,
+    [filteredTasks, selectedProject, selectedWorkflowTypes, statusWorkflowType],
+  );
   const visibleTaskCount = filteredTasks.length;
   const isFiltered = !!assignee || searchQuery.trim().length > 0 || activeInstanceOnly || selectedWorkflowIds.length > 0 || Boolean(selectedTaskType);
 
@@ -468,6 +475,7 @@ export function useTasksPageState() {
     setSelectedWorkflowIds,
     selectedSingleWorkflowId,
     taskStatusCatalog,
+    visibleWorkflowTypes,
     taskTypeOptions,
     statusOptions,
     defaultNewTaskStatus,

@@ -68,19 +68,7 @@ export function getDefaultVisibleTaskColumns(statuses?: TaskStatusMeta[] | null)
   return getTaskBoardColumns(statuses).map(status => status.key);
 }
 
-/**
- * Every status column on the board, across all workflow types in view.
- *
- * The mobile board shows one column at a time with no section headers, so its column list has to
- * span every workflow type present. Desktop renders each section against its own catalogue, which
- * is why a status defined by a single workflow type still appears there — mobile has no such
- * per-section escape hatch and previously read one catalogue only, making any status the leading
- * type did not define completely unreachable.
- *
- * Ordering is first-seen: the shared pipeline keeps the order the leading type defines, and
- * statuses unique to later types follow in their own order. There is no cross-type ordering
- * authority, so the rule is stable and predictable rather than clever.
- */
+/** Merge workflow columns for flat boards, keeping the first definition and order of each status. */
 export function unionBoardColumns<T extends { key: string }>(columnsByScope: T[][]): T[] {
   const seen = new Set<string>();
   const union: T[] = [];
