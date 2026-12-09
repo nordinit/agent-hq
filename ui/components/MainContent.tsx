@@ -14,7 +14,7 @@ const FULL_HEIGHT_ROUTES = ['/chat', '/tasks', '/context', API_DOCS_ROUTE];
 const FULL_HEIGHT_PREFIXES = ['/workflows/'];
 const WIDE_CONTENT_ROUTES = ['/', '/routing'];
 
-export default function MainContent({ children }: { children: React.ReactNode }) {
+export default function MainContent({ children, named = false }: { children: React.ReactNode; named?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const pathname = usePathname();
@@ -68,6 +68,7 @@ export default function MainContent({ children }: { children: React.ReactNode })
   // First-run detection: show onboarding if not yet onboarded
   // Server-side onboarding state is authoritative; localStorage is only a UI hint.
   useEffect(() => {
+    if (named) return;
     api.getSetupStatus()
       .then(status => {
         if (status.onboarding_completed) {
@@ -91,14 +92,14 @@ export default function MainContent({ children }: { children: React.ReactNode })
           setShowOnboarding(true);
         }
       });
-  }, []);
+  }, [named]);
 
   // On desktop (md+): offset by sidebar width (collapsed = 56px / expanded = 240px)
   const desktopMargin = collapsed ? 'md:ml-14' : 'md:ml-60';
 
   return (
     <>
-      {showOnboarding && (
+      {!named && showOnboarding && (
         <OnboardingWizard onClose={() => setShowOnboarding(false)} />
       )}
     <main className={`order-1 md:order-none flex-1 min-h-0 overflow-hidden flex flex-col transition-all duration-200 ${desktopMargin}`}>
@@ -114,8 +115,8 @@ export default function MainContent({ children }: { children: React.ReactNode })
         </div>
       )}
     </main>
-      {!showOnboarding && <GettingStartedGuide />}
-      {!showOnboarding && <NotificationToasts />}
+      {!named && !showOnboarding && <GettingStartedGuide />}
+      {!named && !showOnboarding && <NotificationToasts />}
     </>
   );
 }

@@ -85,7 +85,13 @@ function isNavItemActive(pathname: string, href: string) {
       : pathname.startsWith(href);
 }
 
-export default function Sidebar() {
+export default function Sidebar({ person }: { person?: { name: string; manage: boolean } | null }) {
+  const personSettings = { href: '/settings/people', label: 'Settings', shortLabel: 'Settings', icon: Settings };
+  const links = person ? navItems.filter(item => item.href === '/' || item.href === '/tasks') : navItems;
+  const primary = person ? mobilePrimaryNavItems.filter(item => item.href === '/' || item.href === '/tasks') : mobilePrimaryNavItems;
+  const desktopLinks = person?.manage ? [...links, personSettings] : links;
+  const mobileLinks = person?.manage ? [...primary, personSettings] : primary;
+  const overflowLinks = person ? [] : mobileOverflowNavItems;
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
@@ -122,7 +128,7 @@ export default function Sidebar() {
     };
   }, [showMobileMenu]);
 
-  const mobileOverflowActive = mobileOverflowNavItems.some(item => isNavItemActive(pathname, item.href));
+  const mobileOverflowActive = overflowLinks.some(item => isNavItemActive(pathname, item.href));
 
   return (
     <>
@@ -161,7 +167,7 @@ export default function Sidebar() {
 
         {/* Nav */}
         <nav className={`flex-1 py-3 space-y-0.5 ${collapsed ? 'px-1' : 'px-3'}`}>
-          {navItems.map(({ href, label, icon: Icon }) => {
+          {desktopLinks.map(({ href, label, icon: Icon }) => {
             const isActive = isNavItemActive(pathname, href);
             return (
               <Link
@@ -182,16 +188,16 @@ export default function Sidebar() {
         {/* Footer */}
         {!collapsed && (
           <div className="px-5 py-4 border-t border-slate-800">
-            <button
+            {!person && <button
               type="button"
               onClick={() => openGettingStartedChooser()}
               className="mb-3 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
             >
               <HelpCircle className="w-3.5 h-3.5 text-amber-400" />
               Getting Started
-            </button>
+            </button>}
             <div className="flex items-center justify-between gap-2">
-              <p className="text-slate-600 text-xs">v1.0 · Phase 1+2</p>
+              <p className="truncate text-slate-600 text-xs">{person?.name ?? 'v1.0 · Phase 1+2'}</p>
               <form method="post" action="/api/auth/logout">
                 <button
                   type="submit"
@@ -206,14 +212,14 @@ export default function Sidebar() {
         )}
         {collapsed && (
           <div className="px-1 py-3 border-t border-slate-800 flex flex-col items-center gap-1">
-            <button
+            {!person && <button
               type="button"
               onClick={() => openGettingStartedChooser()}
               className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
               title="Getting started guide"
             >
               <HelpCircle className="w-4 h-4 text-amber-400" />
-            </button>
+            </button>}
             <form method="post" action="/api/auth/logout">
               <button
                 type="submit"
@@ -239,7 +245,7 @@ export default function Sidebar() {
               <div className="flex items-center justify-between px-4 pt-4 pb-3">
                 <div>
                   <p className="text-sm font-semibold text-white">More destinations</p>
-                  <p className="text-xs text-slate-400">Desktop-equivalent areas, optimized for mobile.</p>
+                  <p className="text-xs text-slate-400">{person?.name ?? 'Desktop-equivalent areas, optimized for mobile.'}</p>
                 </div>
                 <button
                   type="button"
@@ -253,7 +259,7 @@ export default function Sidebar() {
 
               <div className="max-h-[70vh] overflow-y-auto px-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
                 <div className="space-y-1">
-                  {mobileOverflowNavItems.map(({ href, label, description, icon: Icon }) => {
+                  {overflowLinks.map(({ href, label, description, icon: Icon }) => {
                     const isActive = isNavItemActive(pathname, href);
                     return (
                       <Link
@@ -276,7 +282,7 @@ export default function Sidebar() {
                 </div>
 
                 <div className="mt-4 border-t border-slate-800 pt-4">
-                  <Button
+                  {!person && <Button
                     type="button"
                     variant="ghost"
                     size="md"
@@ -288,7 +294,7 @@ export default function Sidebar() {
                   >
                     <HelpCircle className="w-4 h-4 text-amber-400" />
                     Getting Started Guide
-                  </Button>
+                  </Button>}
                   <form method="post" action="/api/auth/logout" className="mt-2">
                     <Button
                       type="submit"
@@ -307,8 +313,8 @@ export default function Sidebar() {
         )}
 
         <nav className="order-2 z-[45] w-full shrink-0 bg-slate-950 border-t border-slate-800 pb-[env(safe-area-inset-bottom,0px)] md:hidden">
-          <div className="grid grid-cols-6 gap-1 px-1 py-1">
-            {mobilePrimaryNavItems.map(({ href, label, shortLabel, icon: Icon }) => {
+          <div className="grid gap-1 px-1 py-1" style={{ gridTemplateColumns: `repeat(${mobileLinks.length + 1}, minmax(0, 1fr))` }}>
+            {mobileLinks.map(({ href, label, shortLabel, icon: Icon }) => {
               const isActive = isNavItemActive(pathname, href);
               return (
                 <Link
