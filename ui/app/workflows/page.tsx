@@ -10,7 +10,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Rocket, Plus, Trash2, Target, Calendar, ChevronDown, ChevronRight, Archive } from 'lucide-react';
 import Link from 'next/link';
+import { useNamedSession } from '@/components/AppShell';
+import { call } from '@/features/people/model';
 import { useRouter } from 'next/navigation';
+
+type WorkflowCardData = Pick<Workflow, 'id' | 'project_id' | 'project_name' | 'name' | 'status' | 'goal' | 'started_at' | 'ended_at' | 'length_kind' | 'length_value' | 'task_count' | 'tasks_done' | 'total_story_points' | 'done_story_points' | 'remaining_story_points'>;
+type ProjectChoice = Pick<Project, 'id' | 'name'>;
 
 const STATUS_BADGE: Record<Workflow['status'], string> = {
   planning: 'bg-slate-700 text-slate-300',
@@ -22,9 +27,10 @@ const STATUS_BADGE: Record<Workflow['status'], string> = {
 
 export default function WorkflowsPage() {
   const router = useRouter();
-  const [activeWorkflows, setActiveWorkflows] = useState<Workflow[]>([]);
-  const [closedWorkflows, setClosedWorkflows] = useState<Workflow[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const person = useNamedSession();
+  const [activeWorkflows, setActiveWorkflows] = useState<WorkflowCardData[]>([]);
+  const [closedWorkflows, setClosedWorkflows] = useState<WorkflowCardData[]>([]);
+  const [projects, setProjects] = useState<ProjectChoice[]>([]);
   const validProjectIds = useMemo(() => projects.map(project => project.id), [projects]);
   const [filterProject, setFilterProject] = useProjectFilterPreference({ validProjectIds });
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -34,11 +40,15 @@ export default function WorkflowsPage() {
 
   const load = () => {
     setLoading(true);
-    Promise.all([
+    const request = person ? call<{projects: ProjectChoice[]; workflows: WorkflowCardData[]}>('work?overview=true').then(data => {
+      const all = data.workflows.filter(w => !filterProject || w.project_id === filterProject);
+      return [all.filter(w => w.status !== 'closed'), all, data.projects] as const;
+    }) : Promise.all([
       api.getWorkflows(filterProject ?? undefined, false),
       api.getWorkflows(filterProject ?? undefined, true),
       api.getProjects(),
-    ])
+    ]);
+    request
       .then(([active, all, p]) => {
         setActiveWorkflows(active);
         setClosedWorkflows(all.filter(s => s.status === 'closed'));
@@ -48,7 +58,7 @@ export default function WorkflowsPage() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, [filterProject]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [filterProject,person]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleDelete = async (id: number, name: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -79,7 +89,7 @@ export default function WorkflowsPage() {
   }, [closedWorkflows, filterStatus]);
 
   // Group by project (visible active/planning/paused/etc workflows)
-  const grouped = visibleActiveWorkflows.reduce<Record<string, Workflow[]>>((acc, s) => {
+  const grouped = visibleActiveWorkflows.reduce<Record<string, WorkflowCardData[]>>((acc, s) => {
     const key = s.project_name ?? 'No Project';
     if (!acc[key]) acc[key] = [];
     acc[key].push(s);
@@ -87,7 +97,7 @@ export default function WorkflowsPage() {
   }, {});
 
   // Group visible closed/completed/etc workflows by project
-  const groupedClosed = visibleClosedWorkflows.reduce<Record<string, Workflow[]>>((acc, s) => {
+  const groupedClosed = visibleClosedWorkflows.reduce<Record<string, WorkflowCardData[]>>((acc, s) => {
     const key = s.project_name ?? 'No Project';
     if (!acc[key]) acc[key] = [];
     acc[key].push(s);
@@ -104,7 +114,7 @@ export default function WorkflowsPage() {
     <div className="bg-red-900/30 border border-red-700 rounded-xl p-6 text-red-300">{error}</div>
   );
 
-  const WorkflowCard = ({ workflow, dimmed = false }: { workflow: Workflow; dimmed?: boolean }) => {
+  const WorkflowCard = ({ workflow, dimmed = false }: { workflow: WorkflowCardData; dimmed?: boolean }) => {
     const total = workflow.task_count ?? 0;
     const done = workflow.tasks_done ?? 0;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -123,13 +133,13 @@ export default function WorkflowsPage() {
               <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_BADGE[workflow.status]}`}>
                 {workflow.status}
               </span>
-              <button
+              {!person && <button
                 onClick={(e) => handleDelete(workflow.id, workflow.name, e)}
                 className="p-1 rounded text-slate-600 hover:text-red-400 hover:bg-slate-700 transition-colors opacity-0 group-hover:opacity-100"
                 title="Delete workflow"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </button>}
             </div>
           </div>
 
@@ -215,9 +225,9 @@ export default function WorkflowsPage() {
             </select>
             <ChevronDown className="absolute right-2 top-2.5 w-4 h-4 text-slate-400 pointer-events-none" />
           </div>
-          <Button variant="primary" onClick={() => router.push('/workflows/new')}>
+          {!person && <Button variant="primary" onClick={() => router.push('/workflows/new')}>
             <Plus className="w-4 h-4" /> New Workflow
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -227,10 +237,10 @@ export default function WorkflowsPage() {
           <div className="text-center py-16 space-y-3">
             <Rocket className="w-12 h-12 text-slate-600 mx-auto" />
             <p className="text-slate-400 font-medium">No workflows yet</p>
-            <p className="text-slate-500 text-sm">Create a workflow to group agents and tasks with a shared goal.</p>
-            <Button variant="primary" onClick={() => router.push('/workflows/new')} className="mt-2">
+            {!person && <p className="text-slate-500 text-sm">Create a workflow to group agents and tasks with a shared goal.</p>}
+            {!person && <Button variant="primary" onClick={() => router.push('/workflows/new')} className="mt-2">
               <Plus className="w-4 h-4" /> New Workflow
-            </Button>
+            </Button>}
           </div>
         </Card>
       ) : (
@@ -241,9 +251,9 @@ export default function WorkflowsPage() {
               <div className="text-center py-10 space-y-2">
                 <Rocket className="w-8 h-8 text-slate-600 mx-auto" />
                 <p className="text-slate-400 font-medium">No active workflows</p>
-                <Button variant="primary" onClick={() => router.push('/workflows/new')} className="mt-2">
+                {!person && <Button variant="primary" onClick={() => router.push('/workflows/new')} className="mt-2">
                   <Plus className="w-4 h-4" /> New Workflow
-                </Button>
+                </Button>}
               </div>
             </Card>
           ) : (

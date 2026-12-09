@@ -176,6 +176,7 @@ peopleRouter.get(
       name: a.person?.name ?? 'Operator',
       owner: a.owner,
       tenant_id: a.tenantId,
+      work: a.owner || a.grants.some(g => g.permissions.includes('work.read')),
       manage:
         a.owner ||
         a.grants.some((g) => g.delegable || g.permissions.some((p) => adminPermissions.includes(p))),
@@ -842,6 +843,18 @@ peopleRouter.get(
     const visible = workflows
       .map((w) => ({ ...w, permissions: effective({ project_id: w.project_id, workflow_id: w.id }) }))
       .filter((w) => w.permissions.includes('work.read'));
+    if (req.query.overview === 'true' && visible.length) {
+      const summaries = await db.all<{id:number}>(`SELECT w.id,w.goal,w.length_kind,w.length_value,w.started_at,w.ended_at,p.name AS project_name,
+        COUNT(t.id) AS task_count,COUNT(t.id) FILTER (WHERE t.status='done') AS tasks_done,
+        COALESCE(SUM(t.story_points),0) AS total_story_points,
+        COALESCE(SUM(t.story_points) FILTER (WHERE t.status='done'),0) AS done_story_points,
+        COALESCE(SUM(t.story_points) FILTER (WHERE t.status<>'done'),0) AS remaining_story_points
+        FROM workflows w JOIN projects p ON p.id=w.project_id AND p.tenant_id=w.tenant_id
+        LEFT JOIN tasks t ON t.workflow_id=w.id AND t.tenant_id=w.tenant_id AND t.project_id=w.project_id
+        WHERE w.tenant_id=? AND w.id=ANY(?::bigint[]) GROUP BY w.id,p.name`, a.tenantId,visible.map(w=>w.id));
+      const byId = new Map(summaries.map(w => [w.id,w]));
+      for (const workflow of visible) Object.assign(workflow, byId.get(workflow.id));
+    }
     res.json({
       workflows: visible,
       projects: projects

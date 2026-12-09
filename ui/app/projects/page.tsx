@@ -8,8 +8,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, Archive, FolderOpen, Plus, Upload, X, Check, Briefcase, Star } from 'lucide-react';
 import Link from 'next/link';
+import { useNamedSession } from '@/components/AppShell';
+import { call } from '@/features/people/model';
 import { useRouter } from 'next/navigation';
 import { archiveConfirmMessage, runningAfterArchiveNotice } from '@/lib/projectArchive';
+
+type ProjectCardData = Pick<Project, 'id' | 'name'> & Partial<Project>;
 
 interface FormState {
   name: string;
@@ -20,7 +24,8 @@ const emptyForm: FormState = { name: '', description: '' };
 
 export default function ProjectsPage() {
   const router = useRouter();
-  const [projects, setProjects] = useState<Project[]>([]);
+  const person = useNamedSession();
+  const [projects, setProjects] = useState<ProjectCardData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -52,13 +57,14 @@ export default function ProjectsPage() {
   ] : [];
 
   const load = () => {
-    api.getProjects()
+    const request = person ? call<{projects: Pick<Project, 'id' | 'name'>[]}>('work').then(data => data.projects) : api.getProjects();
+    request
       .then(setProjects)
       .catch(e => setError(String(e)))
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, []);
+  useEffect(load, [person]);
 
   const handleCreate = async () => {
     if (!form.name.trim()) {
@@ -178,7 +184,7 @@ export default function ProjectsPage() {
           <h1 className="text-2xl font-bold text-white">Projects</h1>
           <p className="text-slate-400 text-sm mt-1">{projects.length} project{projects.length !== 1 ? 's' : ''}</p>
         </div>
-        <div className="flex items-center gap-2">
+        {!person && <div className="flex items-center gap-2">
           <Link href="/projects/archived" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors">
             <Archive className="w-4 h-4" /> Archived
           </Link>
@@ -188,7 +194,7 @@ export default function ProjectsPage() {
           <Button variant="primary" onClick={() => { setShowForm(true); setForm(emptyForm); setFormError(null); }}>
             <Plus className="w-4 h-4" /> New Project
           </Button>
-        </div>
+        </div>}
       </div>
 
       {showImport && (
@@ -321,10 +327,12 @@ export default function ProjectsPage() {
           <div className="text-center py-16 space-y-3">
             <FolderOpen className="w-12 h-12 text-slate-600 mx-auto" />
             <p className="text-slate-400 font-medium">No projects yet</p>
+            {!person && <>
             <p className="text-slate-500 text-sm">Create a project to group agents and share context across runs.</p>
             <Button variant="primary" onClick={() => setShowForm(true)} className="mt-2">
               <Plus className="w-4 h-4" /> New Project
             </Button>
+            </>}
           </div>
         </Card>
       ) : (
@@ -340,7 +348,7 @@ export default function ProjectsPage() {
                     </h3>
                   </div>
                   <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                    {!project.is_default && (
+                    {!person && !project.is_default && (
                       <button
                         onClick={(e) => handleSetDefault(project.id, e)}
                         disabled={settingDefaultId === project.id}
@@ -350,7 +358,7 @@ export default function ProjectsPage() {
                         <Star className="w-3.5 h-3.5" />
                       </button>
                     )}
-                    {!project.is_default && (
+                    {!person && !project.is_default && (
                       <button
                         onClick={(e) => handleArchiveClick(project.id, project.name, e)}
                         disabled={archivingId === project.id}
@@ -367,15 +375,15 @@ export default function ProjectsPage() {
                   <p className="text-slate-400 text-sm mt-2 line-clamp-2">{project.description}</p>
                 )}
 
-                <div className="flex items-center gap-3 mt-3">
+                {!person && <div className="flex items-center gap-3 mt-3">
                   <span className="flex items-center gap-1 text-xs text-slate-500">
                     <Briefcase className="w-3 h-3" />
                     {(project as Project & { job_count?: number }).job_count ?? 0} agents
                   </span>
                   <span className="text-xs text-slate-600">
-                    {formatDate(project.created_at)}
+                    {project.created_at && formatDate(project.created_at)}
                   </span>
-                </div>
+                </div>}
 
                 {project.context_md && (
                   <div className="mt-2">

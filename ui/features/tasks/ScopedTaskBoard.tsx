@@ -9,11 +9,14 @@ import { call, input, button } from '@/features/people/model';
 import { stringFilter, usePersistentFilter } from '@/lib/persistentFilter';
 import { useNamedSession } from '@/components/AppShell';
 
-export default function ScopedTaskBoard() {
+export default function ScopedTaskBoard({
+  projectId,
+  workflowId,
+}: { projectId?: number; workflowId?: number } = {}) {
   const viewer = useNamedSession()!;
   const [scopes, setScopes] = useState<TaskScopes>(),
-    [project, setProject] = useState(''),
-    [workflow, setWorkflow] = useState('');
+    [project, setProject] = useState(projectId ? String(projectId) : ''),
+    [workflow, setWorkflow] = useState(workflowId ? String(workflowId) : '');
   const [assignee, setAssignee] = usePersistentFilter(
     'assignee',
     '',
@@ -44,7 +47,10 @@ export default function ScopedTaskBoard() {
   useEffect(() => {
     if (!deepLink) return;
     let live = true;
-    call<{ tasks: BoardTask[] }>('tasks?id=' + encodeURIComponent(deepLink))
+    const params = new URLSearchParams({ id: deepLink });
+    if (projectId) params.set('project_id', String(projectId));
+    if (workflowId) params.set('workflow_id', String(workflowId));
+    call<{ tasks: BoardTask[] }>('tasks?' + params)
       .then(({ tasks }) => {
         if (live) {
           select(tasks[0]);
@@ -57,7 +63,7 @@ export default function ScopedTaskBoard() {
     return () => {
       live = false;
     };
-  }, [deepLink]);
+  }, [deepLink, projectId, workflowId]);
   useEffect(() => {
     let live = true;
     const params = new URLSearchParams({
@@ -101,9 +107,14 @@ export default function ScopedTaskBoard() {
     url.searchParams.delete('id');
     history.replaceState(null, '', url);
   }
+  const fixedWorkflow = scopes?.workflows.find((w) => w.id === workflowId);
+  const fixedProject = scopes?.projects.find((p) => p.id === projectId);
+  if ((projectId || workflowId) && !scopes) return <p>{error || 'Loading…'}</p>;
+  if ((projectId && !fixedProject) || (workflowId && !fixedWorkflow))
+    return <p>This item is unavailable in your workspace.</p>;
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-3 md:p-6">
-      <h1 className="text-xl font-semibold">Task board</h1>
+      <h1 className="text-xl font-semibold">{fixedWorkflow?.name ?? fixedProject?.name ?? 'Task board'}</h1>
       <div className="flex flex-wrap items-center gap-2">
         <AssigneePicker
           filter
@@ -114,41 +125,45 @@ export default function ScopedTaskBoard() {
             setPage(0);
           }}
         />
-        <select
-          aria-label="Project"
-          value={project}
-          className={input}
-          onChange={(e) => {
-            setProject(e.target.value);
-            setWorkflow('');
-            setPage(0);
-          }}
-        >
-          <option value="">All projects</option>
-          {scopes?.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Workflow"
-          value={workflow}
-          className={input}
-          onChange={(e) => {
-            setWorkflow(e.target.value);
-            setPage(0);
-          }}
-        >
-          <option value="">All workflows</option>
-          {scopes?.workflows
-            .filter((w) => !project || w.project_id === Number(project))
-            .map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
+        {!projectId && !workflowId && (
+          <select
+            aria-label="Project"
+            value={project}
+            className={input}
+            onChange={(e) => {
+              setProject(e.target.value);
+              setWorkflow('');
+              setPage(0);
+            }}
+          >
+            <option value="">All projects</option>
+            {scopes?.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
               </option>
             ))}
-        </select>
+          </select>
+        )}
+        {!workflowId && (
+          <select
+            aria-label="Workflow"
+            value={workflow}
+            className={input}
+            onChange={(e) => {
+              setWorkflow(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">All workflows</option>
+            {scopes?.workflows
+              .filter((w) => !project || w.project_id === Number(project))
+              .map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+          </select>
+        )}
         <input
           aria-label="Search tasks"
           placeholder="Search tasks"

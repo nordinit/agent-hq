@@ -27,7 +27,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <div className="flex min-h-full items-center justify-center p-6">
       <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-800 p-6">
         <h1 className="mb-5 text-xl font-semibold">Sign in to Agent HQ</h1>
-        <AccountLogin />
+        <AccountLogin next={next} />
         <details className="mt-6 border-t border-slate-700 pt-3 text-sm" open={!!error}>
           <summary className="cursor-pointer text-slate-400">Operator sign-in</summary>
           <form method="post" action="/api/auth/login" className="mt-3 space-y-3">

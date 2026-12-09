@@ -2,7 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { usePeopleOnlySettings } from '@/components/AppShell';
+import { useNamedSession } from '@/components/AppShell';
 import { Settings } from 'lucide-react';
 
 const TABS = [
@@ -19,7 +19,8 @@ const TABS = [
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const peopleOnly = usePeopleOnlySettings();
+  const person = useNamedSession();
+  const canOpen = (href: string) => !person || href === '/settings/display' || (person.manage && href === '/settings/people');
   const isApiTab = pathname === '/settings/api' || pathname.startsWith('/settings/api/');
 
   return (
@@ -33,7 +34,9 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
 
         {/* Tabs */}
         <div className="flex gap-0 overflow-x-auto border-b border-zinc-700/60 scrollbar-none" data-tour-target="settings-tabs">
-          {TABS.filter(tab => !peopleOnly || tab.href === '/settings/people').map(tab => {
+          {TABS.filter(tab => person?.owner || canOpen(tab.href)).map(tab => {
+            if (!canOpen(tab.href)) return <span key={tab.href} role="link" aria-disabled="true"
+              title="Requires operator access" className="px-4 py-2.5 text-sm font-medium text-zinc-500 cursor-not-allowed">{tab.label}</span>;
             const active = pathname === tab.href || pathname.startsWith(tab.href + '/');
             return (
               <Link

@@ -1,7 +1,7 @@
 'use client';
 import { FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-export default function AccountLogin() {
+export default function AccountLogin({next}: {next: string}) {
   const [invitation, setInvitation] = useState(''),
     [email, setEmail] = useState(''),
     [error, setError] = useState(''),
@@ -22,7 +22,7 @@ export default function AccountLogin() {
       const data = new FormData(e.currentTarget);
       const res = await fetch('/api/auth/account', { method: 'POST', body: data });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Sign-in failed');
-      location.assign('/tasks');
+      location.assign(next);
     } catch (err) {
       setError(String(err instanceof Error ? err.message : err));
       setBusy(false);

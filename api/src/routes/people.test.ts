@@ -89,6 +89,10 @@ it('isolates workflow-only readers and enforces live role edits, revocation, aut
   ).toBe(200);
   const work = await api('people/work', 'GET', undefined, jamie.token);
   expect(work.body.workflows.map((w: { id: number }) => w.id)).toEqual([11]);
+  const overview = await api('people/work?overview=true', 'GET', undefined, jamie.token);
+  expect(overview.body.workflows).toEqual([
+    expect.objectContaining({id:11,project_name:'Agency',task_count:1}),
+  ]);
   expect((await api('people/work/12', 'GET', undefined, jamie.token)).status).toBe(403);
   expect((await api('people/files/projects/1', 'GET', undefined, jamie.token)).status).toBe(403);
   expect((await api('agents', 'GET', undefined, jamie.token)).status).toBe(403);

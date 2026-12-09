@@ -22,7 +22,9 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
         '/',
         '/tasks',
         '/settings/people',
+        '/settings/display',
       ].includes(path) ||
+      /^\/(projects|workflows)(\/\d+)?$/.test(path) ||
       path.startsWith('/api/v1/people/')
     )
       return NextResponse.next();

@@ -1,4 +1,6 @@
 'use client';
+import { useNamedSession } from '@/components/AppShell';
+import ScopedTaskBoard from '@/features/tasks/ScopedTaskBoard';
 import People from '@/features/people/People';
 import { formatDateTime, formatDate, formatTime, timeAgo } from '@/lib/date';
 import { formatEstimatedTokens, TOKEN_ESTIMATE_HINT } from '@/lib/tokenCounts';
@@ -36,6 +38,11 @@ const WORKFLOW_STATUS_BADGE: Record<string, 'done' | 'running' | 'queued' | 'inf
 };
 
 export default function ProjectDetailPage() {
+  const person=useNamedSession();
+  const id=Number(useParams().id);
+  return person ? <ScopedTaskBoard key={id} projectId={id}/> : <OperatorProjectDetailPage/>;
+}
+function OperatorProjectDetailPage() {
   const params = useParams();
   const router = useRouter();
   const projectId = Number(params.id);

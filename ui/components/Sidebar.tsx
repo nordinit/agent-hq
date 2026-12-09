@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ComponentProps } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -85,13 +85,27 @@ function isNavItemActive(pathname: string, href: string) {
       : pathname.startsWith(href);
 }
 
-export default function Sidebar({ person }: { person?: { name: string; manage: boolean } | null }) {
-  const personSettings = { href: '/settings/people', label: 'Settings', shortLabel: 'Settings', icon: Settings };
-  const links = person ? navItems.filter(item => item.href === '/' || item.href === '/tasks') : navItems;
-  const primary = person ? mobilePrimaryNavItems.filter(item => item.href === '/' || item.href === '/tasks') : mobilePrimaryNavItems;
-  const desktopLinks = person?.manage ? [...links, personSettings] : links;
-  const mobileLinks = person?.manage ? [...primary, personSettings] : primary;
-  const overflowLinks = person ? [] : mobileOverflowNavItems;
+type NavigationViewer = {name: string; manage: boolean; work: boolean; owner: boolean};
+
+function canOpen(href: string, person?: NavigationViewer | null) {
+  if (!person || href === '/' || href === '/settings') return true;
+  return person.work && ['/tasks', '/projects', '/workflows'].includes(href);
+}
+
+function NavigationLink({ person, href, children, title, ...props }: Omit<ComponentProps<'a'>,'href'> & {person?: NavigationViewer | null; href: string}) {
+  if (!canOpen(href, person)) {
+    return <span role="link" aria-disabled="true" aria-label={props['aria-label'] ?? title}
+      title={[title, 'Requires operator access'].filter(Boolean).join(' · ')}
+      className={props.className + ' cursor-not-allowed opacity-50'}>{children}</span>;
+  }
+  return <Link {...props} title={title} href={href === '/settings' && person ? (person.manage ? '/settings/people' : '/settings/display') : href}>{children}</Link>;
+}
+
+export default function Sidebar({ person }: { person?: NavigationViewer | null }) {
+  const visible = (item: { href: string }) => person?.owner || canOpen(item.href, person);
+  const desktopLinks = navItems.filter(visible);
+  const mobileLinks = mobilePrimaryNavItems.filter(visible);
+  const overflowLinks = mobileOverflowNavItems.filter(visible);
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
@@ -166,11 +180,11 @@ export default function Sidebar({ person }: { person?: { name: string; manage: b
         )}
 
         {/* Nav */}
-        <nav className={`flex-1 py-3 space-y-0.5 ${collapsed ? 'px-1' : 'px-3'}`}>
+        <nav className={`min-h-0 flex-1 overflow-y-auto py-3 space-y-0.5 ${collapsed ? 'px-1' : 'px-3'}`}>
           {desktopLinks.map(({ href, label, icon: Icon }) => {
             const isActive = isNavItemActive(pathname, href);
             return (
-              <Link
+              <NavigationLink person={person}
                 key={href}
                 href={href}
                 title={collapsed ? label : undefined}
@@ -180,7 +194,7 @@ export default function Sidebar({ person }: { person?: { name: string; manage: b
               >
                 <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-amber-400' : ''}`} />
                 {!collapsed && label}
-              </Link>
+              </NavigationLink>
             );
           })}
         </nav>
@@ -262,7 +276,7 @@ export default function Sidebar({ person }: { person?: { name: string; manage: b
                   {overflowLinks.map(({ href, label, description, icon: Icon }) => {
                     const isActive = isNavItemActive(pathname, href);
                     return (
-                      <Link
+                      <NavigationLink person={person}
                         key={href}
                         href={href}
                         className={`flex items-center gap-3 rounded-2xl px-3 py-3 transition-colors ${
@@ -276,7 +290,7 @@ export default function Sidebar({ person }: { person?: { name: string; manage: b
                           <p className={`text-sm font-medium ${isActive ? 'text-white' : 'text-slate-200'}`}>{label}</p>
                           <p className="text-xs text-slate-500">{description}</p>
                         </div>
-                      </Link>
+                      </NavigationLink>
                     );
                   })}
                 </div>
@@ -317,7 +331,7 @@ export default function Sidebar({ person }: { person?: { name: string; manage: b
             {mobileLinks.map(({ href, label, shortLabel, icon: Icon }) => {
               const isActive = isNavItemActive(pathname, href);
               return (
-                <Link
+                <NavigationLink person={person}
                   key={href}
                   href={href}
                   className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-2 transition-colors ${
@@ -327,7 +341,7 @@ export default function Sidebar({ person }: { person?: { name: string; manage: b
                 >
                   <Icon className="w-5 h-5" />
                   <span className="text-[10px] font-medium leading-none text-center">{shortLabel}</span>
-                </Link>
+                </NavigationLink>
               );
             })}
 

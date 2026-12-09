@@ -5,14 +5,13 @@ import Sidebar from './Sidebar';
 import MainContent from './MainContent';
 import { call } from '@/features/people/model';
 
-type Session = { id: number | null; name: string; manage: boolean };
+type Session = { id: number | null; name: string; manage: boolean; work: boolean; owner: boolean };
 const PersonalSession = createContext<Session | null>(null);
 export const useNamedSession = () => useContext(PersonalSession);
-export const usePeopleOnlySettings = () => !!useNamedSession();
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname(),
-    shared = ['/settings/people', '/tasks', '/'].includes(path);
+    shared = ['/settings/display', '/settings/people', '/tasks', '/'].includes(path) || /^\/(projects|workflows)(\/\d+)?$/.test(path);
   const [session, setSession] = useState<Session>(),
     [error, setError] = useState('');
   useEffect(() => {
