@@ -11,6 +11,7 @@ export function taskBoardQuery(params: TaskBoardQuery): string {
   const query = new URLSearchParams();
   if (params.projectId != null) query.set('project_id', String(params.projectId));
   if (params.workflowIds?.length) query.set('workflow_id', params.workflowIds.join(','));
+  if (params.assignee) query.set('assignee',params.assignee);
   if (params.q?.trim()) query.set('q', params.q.trim());
   if (params.taskType) query.set('task_type', params.taskType);
   if (params.liveInstancesOnly) query.set('live_instances_only', 'true');
@@ -36,8 +37,9 @@ getTasks: (projectId?: number, workflowId?: number, filters?: { origin_task_id?:
   return apiFetch<Task[]>(`/api/v1/tasks${q ? `?${q}` : ''}`);
 },
 /** Newest tasks matching statuses and task types; the API caps limit at 500. */
-getTaskList: (params: { projectId?: number; workflowId?: number; statuses: string[]; taskTypes?: string[]; limit: number }) => {
+getTaskList: (params: { assignee?:string; projectId?: number; workflowId?: number; statuses: string[]; taskTypes?: string[]; limit: number }) => {
   const qs = new URLSearchParams({ status: params.statuses.join(','), limit: String(params.limit) });
+  if(params.assignee) qs.set('assignee',params.assignee);
   if (params.projectId) qs.set('project_id', String(params.projectId));
   if (params.workflowId) qs.set('workflow_id', String(params.workflowId));
   if (params.taskTypes?.length) qs.set('task_type', params.taskTypes.join(','));

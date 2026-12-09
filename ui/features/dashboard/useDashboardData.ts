@@ -1,4 +1,6 @@
 'use client';
+import {useNamedSession} from '@/components/AppShell';
+import {call} from '@/features/people/model';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type CompletedRecentTask, type DashboardStats, type Task } from '@/lib/api';
 import { metricsClient } from '@/lib/api/metrics';
@@ -14,6 +16,7 @@ export interface DashboardTaskList { tasks?: Task[]; total?: number; error?: str
 export interface DashboardOperations { stats?: DashboardStats; tasks?: CompletedRecentTask[]; statsError?: string; tasksError?: string; busy: boolean; taskLists?: Record<string, DashboardTaskList> }
 export interface DashboardWindow { from?: string; to?: string; range?: DashboardRange; timezone: string }
 export function useDashboardData(page: DashboardDocument, metrics: Metric[], scope: MetricsScope, window: DashboardWindow, refresh: number) {
+  const named=useNamedSession();
   const [snapshot, setSnapshot] = useState<DashboardMetricSnapshot>({ requestKey: '', data: {} });
   const [operations, setOperations] = useState<DashboardOperations>({ busy: false });
   const recoverRef = useRef<(bindingId: string, queryId: string, manual?: boolean) => Promise<boolean>>(async () => false);
@@ -133,16 +136,18 @@ export function useDashboardData(page: DashboardDocument, metrics: Metric[], sco
     const requests = JSON.parse(taskListKey) as [string, ReturnType<typeof taskListRequest>][];
     if (!requests.length) { setTaskLists({}); return; }
     let active = true;
-    setTaskLists(current => Object.fromEntries(requests.map(([id]) => [id, { ...current[id], busy: true }])));
+    setTaskLists(Object.fromEntries(requests.map(([id]) => [id, { busy: true }])));
     for (const [id, request] of requests) {
-      void api.getTaskList(request).then(page => {
+      const params=new URLSearchParams({limit:String(request.limit),assignee:request.assignee??'',status:request.statuses.join(','),task_type:request.taskTypes?.join(',')??'',workflow_id:String(request.workflowId??''),project_id:String(request.projectId??'')});
+      const list=named?call<{tasks:Task[];total:number}>('tasks?'+params):api.getTaskList(request);
+      void list.then(page => {
         if (active) setTaskLists(current => ({ ...current, [id]: { tasks: page.tasks, total: page.total, busy: false } }));
       }, (cause: unknown) => {
         if (active) setTaskLists(current => ({ ...current, [id]: { ...current[id], busy: false, error: cause instanceof Error ? cause.message : 'Could not load these tasks.' } }));
       });
     }
     return () => { active = false; };
-  }, [taskListKey, refresh]);
+  }, [taskListKey, refresh,named]);
   const needsOperations = dashboardBlocks(page).some(block => block.type === 'operation');
   const project = scope.project_id;
   const invalidOperationalScope = Boolean(scope.workflow_id || scope.workflow_type || scope.task_type);

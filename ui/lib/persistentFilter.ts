@@ -115,9 +115,9 @@ function readStorage(key: string): string | null {
  * passed as null on purpose: Next.js only syncs useSearchParams for a replaceState call that
  * carries none of its own internal state.
  */
-export function persistFilter(name: string, serialized: string | null): void {
+export function persistFilter(name: string, serialized: string | null, storageName = name): void {
   if (typeof window === 'undefined') return;
-  const key = filterStorageKey(window.location.pathname, name);
+  const key = filterStorageKey(window.location.pathname, storageName);
   try {
     if (serialized === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, serialized);
@@ -137,6 +137,7 @@ export function usePersistentFilter<T>(
   name: string,
   defaultValue: T,
   codec: FilterCodec<T>,
+  storageName = name,
 ): [T, Dispatch<SetStateAction<T>>] {
   // Callers pass literals such as [] or ['enabled'], so pin the first ones rather than react to
   // a new array on every render.
@@ -145,7 +146,7 @@ export function usePersistentFilter<T>(
     if (typeof window === 'undefined') return defaultValue;
     return resolveFilterValue(
       new URLSearchParams(window.location.search).get(name),
-      readStorage(filterStorageKey(window.location.pathname, name)),
+      readStorage(filterStorageKey(window.location.pathname, storageName)),
       defaultValue,
       codec,
     );
@@ -161,8 +162,8 @@ export function usePersistentFilter<T>(
     setValue(next);
     const serialized = io.serialize(next);
     if (serialized === io.serialize(previous)) return;
-    persistFilter(name, serialized === io.serialize(fallback) ? null : serialized);
-  }, [name]);
+    persistFilter(name, serialized === io.serialize(fallback) ? null : serialized, storageName);
+  }, [name, storageName]);
 
   return [value, set];
 }

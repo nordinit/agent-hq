@@ -1,3 +1,4 @@
+import { filterAssignee } from './assignee';
 import { getDb } from '../../db/client';
 import { activeProjectPredicate, hideArchivedProjectsCondition } from '../../lib/projectArchive';
 import { listTaskStatusOwners } from './statusOwners';
@@ -234,6 +235,7 @@ export const TASK_SELECT = `
   SELECT
     t.*,
     a.name as agent_name,
+    assignee.name AS assigned_person_name,
     s.name as workflow_name,
     ji.id as active_instance_id,
     ji.status as active_instance_status,
@@ -277,6 +279,7 @@ export const TASK_SELECT = `
     origin_t.title as origin_task_title,
     COALESCE(tom.spawned_defects, 0) as spawned_defects
   FROM tasks t
+  LEFT JOIN people assignee ON assignee.id=t.assigned_person_id AND assignee.tenant_id=t.tenant_id
   LEFT JOIN agents a ON a.id = t.agent_id
   LEFT JOIN workflows s ON s.id = t.workflow_id
   LEFT JOIN job_instances ji ON ji.id = t.active_instance_id
@@ -645,6 +648,7 @@ export async function listTasks(
     project_id?: unknown;
     workflow_id?: unknown;
     job_id?: unknown;
+    assignee?: unknown;
     limit?: unknown;
     offset?: unknown;
     exclude_done?: unknown;
@@ -681,6 +685,7 @@ export async function listTasks(
   let sql = TASK_SELECT;
   const params: unknown[] = [];
   const conditions: string[] = [];
+  filterAssignee(query.assignee,conditions,params);
   const hasAssignedAgentColumn = await sharedColumnExists(db, 'tasks', 'assigned_agent_id');
 
   if (project_id) {

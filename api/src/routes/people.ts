@@ -1,3 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { dashboardSchema } from '../domains/metrics/dashboards';
+import { createDefinition, reviseDefinition } from '../domains/metrics/definitions';
+import { assignTask, eligiblePeople, filterAssignee } from '../domains/tasks/assignee';
+import { postTaskOutcome } from '../domains/tasks/release';
+import {
+  listWorkflowTaskTransitions,
+  resolveWorkflowTaskTransition,
+} from '../domains/routing/policy/statuses';
 import { updateWorkflow } from '../domains/workflows/admin';
 import { createTaskRecord, createTaskNoteRecord, updateTaskRecord } from '../domains/tasks/writeModel';
 import workflowFiles from './workflow-files';
@@ -570,6 +579,250 @@ peopleRouter.delete(
   }),
 );
 
+function taskDashboard(raw: unknown) {
+  const parsed = dashboardSchema.safeParse(raw);
+  if (!parsed.success) fail(400, 'Invalid task dashboard layout');
+  const page = parsed.data;
+  if (
+    page.metrics.length ||
+    page.sections.some((s) =>
+      s.columns.some((c) =>
+        c.blocks.some(
+          (b) => !['task_list', 'heading', 'note', 'callout', 'divider', 'link'].includes(b.type),
+        ),
+      ),
+    )
+  )
+    fail(400, 'Use task lists and layout blocks on a shared task dashboard');
+  return page;
+}
+async function dashboardScope(db: Db, a: Access, page: ReturnType<typeof taskDashboard>) {
+  const scope = await resolveScope(db, a.tenantId, page.scope?.project_id, page.scope?.workflow_id);
+  if (scope.project_id || scope.workflow_id) requireAction(a, 'work.read', scope);
+  else if (!a.owner && !a.grants.some((g) => g.permissions.includes('work.read')))
+    fail(403, 'Task access required');
+  for (const section of page.sections)
+    for (const col of section.columns)
+      for (const b of col.blocks) {
+        if (b.type === 'task_list' && b.workflow_id)
+          requireAction(a, 'work.read', await resolveScope(db, a.tenantId, scope.project_id, b.workflow_id));
+      }
+}
+peopleRouter.get(
+  '/dashboards',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req),
+      actor = 'user:' + a.person?.id;
+    const rows = await db.all<{
+      id: string;
+      name: string;
+      latest_revision_id: string;
+      definition: unknown;
+      actor: string;
+    }>(
+      `SELECT d.id,d.name,d.latest_revision_id,r.definition,first.actor
+    FROM telemetry_definitions d JOIN telemetry_definition_revisions r ON r.id=d.latest_revision_id AND r.tenant_id=d.tenant_id
+    JOIN telemetry_definition_revisions first ON first.definition_id=d.id AND first.tenant_id=d.tenant_id AND first.revision=1
+    WHERE d.tenant_id=? AND d.kind='dashboard' AND d.archived_at IS NULL AND (first.actor=? OR r.definition->>'share_with_people'='true') ORDER BY d.name`,
+      a.tenantId,
+      actor,
+    );
+    const dashboards = [];
+    for (const row of rows) {
+      try {
+        const definition = taskDashboard(row.definition);
+        await dashboardScope(db, a, definition);
+        dashboards.push({
+          id: row.id,
+          name: row.name,
+          definition,
+          latest_revision_id: row.latest_revision_id,
+          editable: row.actor === actor,
+          scope: definition.scope ?? {},
+        });
+      } catch (err) {
+        if (![400, 403, 404].includes((err as { status: number }).status)) throw err;
+      }
+    }
+    res.json({ dashboards });
+  }),
+);
+const saveDashboard = safe(async (req, res) => {
+  const db = getDb();
+  const saved = await db.withTransaction(async (tx) => {
+    const a = await access(tx, req, true);
+    if (!a.person || (!a.owner && !a.grants.some((g) => g.permissions.includes('work.read'))))
+      fail(403, 'Task access required');
+    const actor = 'user:' + a.person.id;
+    const page = taskDashboard(req.body.definition);
+    await dashboardScope(tx, a, page);
+    if (page.share_with_people && !a.owner && !page.scope?.project_id && !page.scope?.workflow_id)
+      fail(403, 'Select a project or workflow to share this dashboard');
+    const auth = { actor, tenantId: a.tenantId, projectId: null };
+    const name = textField(req.body.name, 'dashboard name', 200);
+    if (!req.params.id)
+      return createDefinition(tx, auth, 'dashboard', {
+        name,
+        key: 'tasks_' + randomUUID(),
+        scope: page.scope ?? {},
+        definition: page,
+      });
+    const owned = await tx.get(
+      'SELECT 1 FROM telemetry_definition_revisions WHERE definition_id=? AND tenant_id=? AND revision=1 AND actor=?',
+      req.params.id,
+      a.tenantId,
+      actor,
+    );
+    if (!owned) fail(403, 'Only the dashboard creator can edit it');
+    return reviseDefinition(tx, auth, 'dashboard', req.params.id, {
+      name,
+      definition: page,
+      expected_revision_id: req.body.expected_revision_id,
+    });
+  });
+  res.json({
+    id: saved.id,
+    name: saved.name,
+    definition: saved.definition,
+    latest_revision_id: saved.latest_revision_id,
+    scope: saved.scope,
+    editable: true,
+  });
+});
+peopleRouter.post('/dashboards', saveDashboard);
+peopleRouter.put('/dashboards/:id', saveDashboard);
+
+peopleRouter.get(
+  '/assignees',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req);
+    const scope = await resolveScope(db, a.tenantId, req.query.project_id, req.query.workflow_id);
+    if (req.query.for_rule === 'true' && !a.owner) fail(403, 'Routing administration requires owner access');
+    const scoped = scope.project_id != null || scope.workflow_id != null;
+    if (scoped) requireAction(a, 'work.read', scope);
+    const filterScope = (g: Grant) => g.permissions.includes('work.read');
+    const projects = a.grants
+      .filter(filterScope)
+      .map((g) => g.project_id)
+      .filter(Boolean);
+    const workflows = a.grants
+      .filter(filterScope)
+      .map((g) => g.workflow_id)
+      .filter(Boolean);
+    const all = a.owner || can(false, a.grants, 'work.read', workspace);
+    const visibleProjects = await db.all<{ id: number }>(
+      `SELECT p.id FROM projects p WHERE p.tenant_id=? AND p.archived_at IS NULL
+    AND (? OR p.id=ANY(?::bigint[]) OR EXISTS(SELECT 1 FROM workflows w WHERE w.project_id=p.id AND w.id=ANY(?::bigint[])))
+    AND (?::bigint IS NULL OR p.id=?)`,
+      a.tenantId,
+      all,
+      projects,
+      workflows,
+      scope.project_id,
+      scope.project_id,
+    );
+    const ids = visibleProjects.map((p) => p.id);
+    const agents = await db.all(
+      `SELECT DISTINCT a.id,a.name FROM agents a JOIN agent_project_memberships m ON m.agent_id=a.id AND m.tenant_id=a.tenant_id
+    WHERE a.tenant_id=? AND m.project_id=ANY(?::bigint[]) AND a.enabled=1 AND a.agent_kind='managed' AND a.deleted_at IS NULL ORDER BY a.name,a.id`,
+      a.tenantId,
+      ids,
+    );
+    // For an assignment, require edit access in that exact scope. A board filter can also find current owners.
+    const people =
+      scoped || req.query.for_rule === 'true'
+        ? await eligiblePeople(db, a.tenantId, scope.project_id, scope.workflow_id)
+        : await db.all(
+            `SELECT DISTINCT p.id,p.name FROM people p WHERE p.tenant_id=? AND (? OR p.id=? OR EXISTS
+      (SELECT 1 FROM tasks t WHERE t.assigned_person_id=p.id AND (t.project_id=ANY(?::bigint[]) OR t.workflow_id=ANY(?::bigint[]))))
+      ORDER BY p.name,p.id`,
+            a.tenantId,
+            all,
+            a.person?.id ?? null,
+            projects,
+            workflows,
+          );
+    res.json({ agents, people });
+  }),
+);
+
+peopleRouter.get(
+  '/tasks',
+  safe(async (req, res) => {
+    const db = getDb(),
+      a = await access(db, req);
+    const conditions = ['t.tenant_id=?', 'p.archived_at IS NULL'];
+    const params: unknown[] = [a.tenantId];
+    if (!a.owner) {
+      conditions.push(`EXISTS(SELECT 1 FROM person_role_assignments g JOIN person_roles r ON r.id=g.role_id
+      WHERE g.person_id=? AND g.tenant_id=t.tenant_id AND 'work.read'=ANY(r.permissions)
+      AND (g.project_id IS NULL OR g.project_id=t.project_id) AND (g.workflow_id IS NULL OR g.workflow_id=t.workflow_id))`);
+      params.push(a.person!.id);
+    }
+    filterAssignee(req.query.assignee, conditions, params, a.person?.id);
+    for (const key of ['project_id', 'workflow_id', 'id'])
+      if (req.query[key]) {
+        conditions.push('t.' + key + '=?');
+        params.push(positive(req.query[key]));
+      }
+    for (const key of ['status', 'task_type'])
+      if (req.query[key]) {
+        conditions.push('t.' + key + '=ANY(?::text[])');
+        params.push(String(req.query[key]).split(','));
+      }
+    if (req.query.q) {
+      conditions.push('strpos(lower(t.title),lower(?))>0');
+      params.push(String(req.query.q));
+    }
+    const limit = Math.min(500, positive(req.query.limit ?? 100)),
+      offset = Math.max(0, Number(req.query.offset) || 0);
+    if (!Number.isSafeInteger(offset)) fail(400, 'Invalid offset');
+    const from = ' FROM tasks t JOIN projects p ON p.id=t.project_id AND p.tenant_id=t.tenant_id ';
+    const where = ' WHERE ' + conditions.join(' AND ');
+    const total = await db.value<number>('SELECT count(*)' + from + where, ...params);
+    const tasks = await db.all(
+      `SELECT t.id,t.title,t.priority,t.status,t.description,t.task_type,t.project_id,t.workflow_id,w.name AS workflow_name,
+    t.created_at,t.updated_at,t.custom_fields_json::jsonb AS custom_fields,
+    (SELECT j.task_outcome FROM job_instances j WHERE j.task_id=t.id AND j.tenant_id=t.tenant_id AND j.task_outcome IS NOT NULL AND j.task_outcome<>'' ORDER BY j.id DESC LIMIT 1) AS latest_task_outcome,
+    t.assigned_person_id,person.name AS assigned_person_name,t.assigned_agent_id,agent.name AS assigned_agent_name` +
+        from +
+        ' LEFT JOIN workflows w ON w.id=t.workflow_id LEFT JOIN people person ON person.id=t.assigned_person_id LEFT JOIN agents agent ON agent.id=t.assigned_agent_id ' +
+        where +
+        ' ORDER BY t.created_at DESC,t.id DESC LIMIT ? OFFSET ?',
+      ...params,
+      limit,
+      offset,
+    );
+    res.json({ tasks, total });
+  }),
+);
+
+peopleRouter.put(
+  '/tasks/:id/assignee',
+  mutate('task.assign', async (db, a, req) => {
+    const id = positive(req.params.id),
+      task = await db.get<Scope>(
+        'SELECT project_id,workflow_id FROM tasks WHERE tenant_id=? AND id=? FOR UPDATE',
+        a.tenantId,
+        id,
+      );
+    if (!task) fail(404, 'Task not found');
+    requireAction(a, 'tasks.assign', task);
+    await assignTask(
+      db,
+      id,
+      a.tenantId,
+      task.project_id,
+      task.workflow_id,
+      req.body.assignee,
+      a.person ? 'user:' + a.person.id : 'operator',
+    );
+    return { detail: { id, assignee: req.body.assignee } };
+  }),
+);
+
 peopleRouter.get(
   '/work',
   safe(async (req, res) => {
@@ -605,18 +858,23 @@ peopleRouter.get(
       a = await access(db, req),
       s = await resolveScope(db, a.tenantId, null, req.params.workflow);
     requireAction(a, 'work.read', s);
+    const taskFilter = req.query.task_id !== undefined;
+    const taskId = String(req.query.task_id) === '0' ? 0 : taskFilter ? positive(req.query.task_id) : 0;
+    const ids = taskFilter ? [taskId] : [];
     const tasks = await db.all(
-      `SELECT id,title,description,status,assigned_agent_id FROM tasks WHERE tenant_id=? AND project_id=? AND workflow_id=? ORDER BY id DESC`,
+      `SELECT id,title,description,status,task_type,assigned_person_id,assigned_agent_id FROM tasks WHERE tenant_id=? AND project_id=? AND workflow_id=? ${taskFilter ? 'AND id=?' : ''} ORDER BY id DESC`,
       a.tenantId,
       s.project_id,
       s.workflow_id,
+      ...ids,
     );
     const notes = await db.all(
       `SELECT n.id,n.task_id,n.content,n.author FROM task_notes n JOIN tasks t ON t.id=n.task_id AND t.tenant_id=n.tenant_id
-    WHERE t.tenant_id=? AND t.project_id=? AND t.workflow_id=? ORDER BY n.id`,
+    WHERE t.tenant_id=? AND t.project_id=? AND t.workflow_id=? ${taskFilter ? 'AND t.id=?' : ''} ORDER BY n.id`,
       a.tenantId,
       s.project_id,
       s.workflow_id,
+      ...ids,
     );
     const agents = can(a.owner, a.grants, 'tasks.assign', s)
       ? await db.all(
@@ -635,7 +893,16 @@ peopleRouter.get(
           s.workflow_id,
         )
       : [];
-    res.json({ tasks, notes, agents, runs });
+    res.json({
+      tasks,
+      notes,
+      agents,
+      runs,
+      transitions: await listWorkflowTaskTransitions(db, s.workflow_id),
+      people: can(a.owner, a.grants, 'tasks.assign', s)
+        ? await eligiblePeople(db, a.tenantId, s.project_id, s.workflow_id)
+        : [],
+    });
   }),
 );
 
@@ -649,7 +916,8 @@ peopleRouter.post(
       a.tenantId,
     );
     if (!workflow) fail(404, 'Workflow not found');
-    const action = req.body.action as Permission;
+    const decision = req.body.action === 'tasks.outcome';
+    const action = decision ? 'tasks.edit' : (req.body.action as Permission);
     if (!['tasks.create', 'tasks.edit', 'tasks.note', 'tasks.assign', 'workflow.status'].includes(action))
       fail(400, 'Unknown work action');
     requireAction(a, action, workflow);
@@ -689,22 +957,47 @@ peopleRouter.post(
         ))
       )
         fail(404, 'Task not found');
-      if (action === 'tasks.note')
+      if (decision) {
+        const task = await db.get<{
+          status: string;
+          assigned_person_id: number | null;
+          task_type: string | null;
+        }>('SELECT status,assigned_person_id,task_type FROM tasks WHERE id=?', taskId);
+        if (!task?.assigned_person_id || task.assigned_person_id !== a.person?.id)
+          fail(403, 'Only the assigned person can submit this decision');
+        const outcome = textField(req.body.outcome, 'outcome');
+        if (
+          !(await resolveWorkflowTaskTransition(
+            db,
+            workflow.workflow_id,
+            task.status,
+            outcome,
+            task.task_type,
+          ))
+        )
+          fail(409, 'This outcome is unavailable for the current stage');
+        const result = await postTaskOutcome(
+          db,
+          taskId,
+          { outcome, summary: textField(req.body.summary, 'summary', 2000) },
+          actor,
+        );
+        if (!result.applied) fail(409, 'The outcome was not applied');
+      } else if (action === 'tasks.note')
         await createTaskNoteRecord(db, taskId, actor, textField(req.body.content, 'note', 10000));
       else {
         const fields: { agent_id?: number; title?: string; description?: string } = {};
         if (action === 'tasks.assign') {
-          fields.agent_id = positive(req.body.agent_id);
-          if (
-            !(await db.get(
-              `SELECT a.id FROM agents a JOIN agent_project_memberships m ON m.agent_id=a.id AND m.tenant_id=a.tenant_id
-          WHERE a.id=? AND m.tenant_id=? AND m.project_id=? AND a.enabled=1 AND a.deleted_at IS NULL AND a.agent_kind='managed'`,
-              fields.agent_id,
-              a.tenantId,
-              workflow.project_id,
-            ))
-          )
-            fail(400, 'Select an enabled managed agent on this project');
+          await assignTask(
+            db,
+            taskId,
+            a.tenantId,
+            workflow.project_id,
+            workflow.workflow_id,
+            req.body.assignee ?? 'agent:' + positive(req.body.agent_id),
+            actor,
+          );
+          return { detail: { action, task_id: taskId } };
         } else {
           fields.title = textField(req.body.title, 'title', 500);
           if (typeof req.body.description === 'string')

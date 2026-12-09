@@ -91,7 +91,7 @@ function TaskListBlock({ block, operations }: Props & { block: Extract<Dashboard
       {tasks.map(task => {
         // A chosen field (a research verdict, say) is the point of the row, so it gets more room.
         const detail = taskListDetail(task, block.detail), room = block.detail?.kind === 'field' ? 600 : 160;
-        return <div key={task.id} className={styles.row}><div className={styles.rowTitle}>#{task.id} {task.title}<p className={styles.muted}>{[task.status, task.task_type, task.assigned_agent_name || task.agent_name || 'Unassigned', `updated ${timeAgo(task.updated_at)}`].filter(Boolean).join(' · ')}</p>{detail && <p className={block.detail?.kind === 'field' ? undefined : styles.muted} title={detail.length > room ? detail : undefined}>{block.detail?.kind === 'outcome' ? 'Outcome: ' : ''}{detail.length > room ? `${detail.slice(0, room)}…` : detail}</p>}</div><Link href={`/tasks?id=${task.id}`}>View task</Link></div>;
+        return <div key={task.id} className={styles.row}><div className={styles.rowTitle}>#{task.id} {task.title}<p className={styles.muted}>{[task.status, task.task_type, task.assigned_person_name || task.assigned_agent_name || 'Unassigned', `updated ${timeAgo(task.updated_at)}`].filter(Boolean).join(' · ')}</p>{detail && <p className={block.detail?.kind === 'field' ? undefined : styles.muted} title={detail.length > room ? detail : undefined}>{block.detail?.kind === 'outcome' ? 'Outcome: ' : ''}{detail.length > room ? `${detail.slice(0, room)}…` : detail}</p>}</div><Link href={`/tasks?id=${task.id}`}>View task</Link></div>;
       })}
       {(list.total ?? 0) > tasks.length && <p className={styles.muted}>Showing the newest {tasks.length} of {list.total}.</p>}
     </>}

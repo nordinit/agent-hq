@@ -66,6 +66,8 @@ export type HypotheticalTrace = {
   assignment: {
     status: string;
     agent_id: number | null;
+    person_name?: string | null;
+    person_id?: number;
     agent_name: string | null;
     rule_id: number | null;
     candidates: Array<{ rule_id: number; agent_id: number | null; agent_name: string | null; task_type: string | null; priority: number; wins: boolean }>;
@@ -180,11 +182,13 @@ export async function traceHypothetical(
       const top = rules[0] ?? null;
       assignment = {
         status: winner.to,
+        ...(top?.person_id ? {person_id:top.person_id,person_name:top.person_name} : {}),
         agent_id: top?.agent_id ?? null,
         agent_name: top?.agent_name ?? null,
         rule_id: top?.rule_id ?? null,
         candidates: rules.map((rule, index) => ({
           rule_id: rule.rule_id,
+          ...(rule.person_id ? {person_id:rule.person_id,person_name:rule.person_name} : {}),
           agent_id: rule.agent_id,
           agent_name: rule.agent_name,
           task_type: rule.task_type,
@@ -195,7 +199,7 @@ export async function traceHypothetical(
       if (!top && !target.terminal) {
         notes.push(`Nothing is assigned to "${target.label}", so the task would sit there unpicked.`);
       }
-      if (top && !rules[0].agent_enabled) {
+      if (top && !top.person_id && !rules[0].agent_enabled) {
         notes.push(`The winning rule targets "${top.agent_name}", which is disabled.`);
       }
     }

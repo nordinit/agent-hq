@@ -308,3 +308,27 @@ it('holds review tasks during recovery like any other status', async () => {
   expect(await db.value('SELECT count(*) FROM job_instances')).toBe(0);
   expect(await db.value('SELECT count(*) FROM agent_mcp_recovery_tasks WHERE task_id=7')).toBe(1);
 });
+
+it('holds a routed stage for its eligible person and falls back to an agent after access is revoked', async () => {
+  await db.run(
+    "INSERT INTO people(id,tenant_id,name,email,owner,password_hash) VALUES(8,1,'Jamie','reviewer@example.org',true,'fixture')",
+  );
+  await db.run(`INSERT INTO workflow_task_routing_rules(tenant_id,workflow_id,project_id,workflow_type,task_type,status,person_id,priority)
+    VALUES(1,10,86,'generic','backend','ready',8,100)`);
+  await runDispatcher(db, 86);
+  expect(await db.get('SELECT assigned_person_id,assigned_agent_id FROM tasks WHERE id=7')).toEqual({
+    assigned_person_id: 8,
+    assigned_agent_id: null,
+  });
+  await reconcileAssignedAgents(db);
+  await runDispatcher(db, 86);
+  expect(await db.value('SELECT count(*) FROM job_instances WHERE task_id=7')).toBe(0);
+  await db.run('UPDATE people SET disabled=true WHERE id=8');
+  await runDispatcher(db, 86);
+  expect(await db.value('SELECT assigned_person_id FROM tasks WHERE id=7')).toBeNull();
+  expect(await db.value('SELECT count(*) FROM job_instances WHERE task_id=7')).toBe(1);
+  await waitForInstanceDispatchPersistence(
+    db,
+    Number(await db.value('SELECT id FROM job_instances WHERE task_id=7')),
+  );
+});

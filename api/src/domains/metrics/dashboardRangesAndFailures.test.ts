@@ -37,10 +37,10 @@ test('a page keeps either a relative range or explicit dates', () => {
   expect(dashboardSchema.safeParse(page({ range: '7d', from: '2026-11-01T00:00:00Z' })).success).toBe(false);
 });
 
-test('task list blocks need at least one status and stay within bounds', async () => {
+test('task list blocks support all statuses and stay within bounds', async () => {
   const list = { id: 'list', type: 'task_list', statuses: ['blocked', 'stalled'], task_types: ['proposal'], workflow_id: 111, limit: 10 };
   expect(dashboardSchema.safeParse(page({}, [list])).success).toBe(true);
-  expect(dashboardSchema.safeParse(page({}, [{ ...list, statuses: [] }])).success).toBe(false);
+  expect(dashboardSchema.safeParse(page({}, [{ ...list, statuses: [], assignee: 'me' }])).success).toBe(true);
   expect(dashboardSchema.safeParse(page({}, [{ ...list, limit: 51 }])).success).toBe(false);
   expect(dashboardSchema.safeParse(page({}, [{ ...list, detail: { kind: 'outcome' } }])).success).toBe(true);
   expect(dashboardSchema.safeParse(page({}, [{ ...list, detail: { kind: 'field', key: 'verdict_summary' } }])).success).toBe(true);

@@ -21,7 +21,7 @@ async function tableHasColumn(db: Db, tableName: string, columnName: string): Pr
  * The one definition of "which agents can work this task in this status". The
  * dispatcher, the reconciler and Keep same agent all use it, so they agree.
  */
-export async function getMatchingAssignmentRules(db: Db, task: AssignmentRuleScope): Promise<AssignmentRuleRow[]> {
+export async function getMatchingAssignmentRules(db: Db, task: AssignmentRuleScope, includePeople=false): Promise<AssignmentRuleRow[]> {
   const hasProjectsTable = await tableHasColumn(db, 'projects', 'id');
   // Array.prototype.every is SYNCHRONOUS. An async callback returns a Promise, which is
   // always truthy, so `.every(async ...)` unconditionally returns true and the column check
@@ -50,7 +50,7 @@ export async function getMatchingAssignmentRules(db: Db, task: AssignmentRuleSco
 
   const tenantCondition = [
     hasRoutingTenantColumn && task.tenant_id != null ? 'rr.tenant_id = ?' : null,
-    hasAgentTenantColumn && task.tenant_id != null ? 'a.tenant_id = ?' : null,
+    hasAgentTenantColumn && task.tenant_id != null ? '(rr.person_id IS NOT NULL OR a.tenant_id = ?)' : null,
   ].filter(Boolean).join(' AND ');
   const tenantParams = [
     ...(hasRoutingTenantColumn && task.tenant_id != null ? [task.tenant_id] : []),
@@ -71,11 +71,12 @@ export async function getMatchingAssignmentRules(db: Db, task: AssignmentRuleSco
              ${workflowRepoSelect}
              a.os_user
       FROM workflow_task_routing_rules rr
-      JOIN agents a ON a.id = rr.agent_id AND a.enabled = 1 AND a.agent_kind = 'managed'
+      LEFT JOIN agents a ON a.id = rr.agent_id AND a.enabled = 1 AND a.agent_kind = 'managed'
       ${projectJoin}
       ${workflowJoin}
       WHERE ${scopeCondition}
-        ${task.project_id != null ? 'AND EXISTS (SELECT 1 FROM agent_project_memberships m WHERE m.agent_id = a.id AND m.project_id = ?)' : ''}
+        AND (a.id IS NOT NULL ${includePeople ? 'OR rr.person_id IS NOT NULL' : ''})
+        ${task.project_id != null ? 'AND (rr.person_id IS NOT NULL OR EXISTS (SELECT 1 FROM agent_project_memberships m WHERE m.agent_id = a.id AND m.project_id = ?))' : ''}
         ${tenantCondition ? `AND ${tenantCondition}` : ''}
         ${routingRuleEnabledCondition}
         AND rr.status = ?

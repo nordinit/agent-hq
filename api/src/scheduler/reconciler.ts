@@ -219,12 +219,13 @@ function shouldReconcileTaskOwnership(task: TaskRow): boolean {
 async function reassignTaskIfNeeded(db: Db, task: TaskRow, nextAgentId: number): Promise<void> {
   if (task.assigned_agent_id === nextAgentId) return;
 
-  await db.run(`
+  const updated = await db.run(`
     UPDATE tasks
     SET assigned_agent_id = ?,
         updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
-    WHERE id = ?
+    WHERE id = ? AND assigned_person_id IS NULL AND active_instance_id IS NULL
   `, nextAgentId, task.id);
+  if (!updated.changes) return;
   await syncTaskActiveAgentFromInstance(db, task.id);
 
   const oldName = task.assigned_agent_id ? await resolveAgentName(db, task.assigned_agent_id) : null;

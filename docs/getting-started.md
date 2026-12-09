@@ -15,9 +15,10 @@ Run `agent-hq open` and sign in with the token printed by `agent-hq token`. Guid
 1. Sign in as the operator and open **Settings → People**. To establish the first named administrator, choose **Invite person**, enter their name and login email, and select **Workspace owner**.
 2. Open **Roles** to create a role or duplicate a starter. Select its permissions and review the affected assignments before saving.
 3. In **Users**, invite your teammate. Select their account, choose a role and a project or workflow, then select **Assign**. A project grant includes its workflows. A workflow grant exposes the parent project name for navigation. **Effective access** shows which assignments grant each permission.
-4. Share the invitation link privately with its intended recipient. It expires in 48 hours and can be used once. The recipient sets their own password and opens **My workspace**. Agent HQ generates the link locally. The administrator handles delivery.
-5. Use the **People** tab on a project or workflow to review direct and inherited assignments. Disable an account to end its sessions while preserving assignments, or delete it to remove the account and its grants.
-6. For automation, open **Settings → API** and find **People**, or find `agent_hq_list_users` in **Settings → MCP**. User reads require `people.read`. Creation, rename, disablement and deletion require `people.manage`. [REST and MCP management](people.md)
+4. Share the invitation link privately with its intended recipient. It expires in 48 hours and can be used once. The recipient sets their own password and opens **Tasks**. Agent HQ generates the link locally. The administrator handles delivery.
+5. Open a task on **Tasks** and choose **Assignee**. A person must have activated their account and have **Edit task details** in that scope. On their board, **Assignee → Me** shows their tasks. To reuse that view in a dashboard, add a **Task list** block and set **Assignee → Me**. Each viewer sees their own assignments.
+6. Use the **People** tab on a project or workflow to review direct and inherited assignments. Disable an account to end its sessions while preserving assignments, or delete it to remove the account and its grants.
+7. For automation, open **Settings → API** and find **People**, or find `agent_hq_list_users` in **Settings → MCP**. User reads require `people.read`. Creation, rename, disablement and deletion require `people.manage`. [REST and MCP management](people.md)
 
 ## Advanced — answer four operator questions
 

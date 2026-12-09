@@ -1,5 +1,6 @@
 'use client';
 
+import { AssigneePicker } from '@/features/tasks/AssigneePicker';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type TaskRoutingRule, type TaskStatusMeta } from '@/lib/api';
 import { useTaskTypes } from '@/lib/taskTypes';
@@ -39,14 +40,14 @@ export default function RoutingRulesSection({
   const [newForm, setNewForm] = useState({
     task_type: '__all__',
     status: '',
-    agent_id: '' as number | '',
+    target: '',
     priority: '0',
   });
   const [editingRuleId, setEditingRuleId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState({
     task_type: '__all__',
     status: '',
-    agent_id: '' as number | '',
+    target: '',
     priority: '0',
   });
   const [saving, setSaving] = useState(false);
@@ -117,7 +118,7 @@ export default function RoutingRulesSection({
   const filteredRules = useMemo(() => rules.filter(rule => (
     matchesColumnFilter(filterTaskTypes, rule.task_type ?? '__all__')
     && matchesColumnFilter(filterStatuses, rule.status)
-    && matchesColumnFilter(filterAgentIds, String(rule.agent_id))
+    && matchesColumnFilter(filterAgentIds, rule.person_id?'person:'+rule.person_id:String(rule.agent_id))
     && matchesColumnFilter(filterPriorities, String(rule.priority ?? 0))
     && matchesColumnFilter(filterStates, rule.enabled ? 'enabled' : 'disabled')
   )), [rules, filterTaskTypes, filterStatuses, filterAgentIds, filterPriorities, filterStates]);
@@ -155,20 +156,15 @@ export default function RoutingRulesSection({
       const nextStatus = addStatusOptions.some(option => option.value === current.status)
         ? current.status
         : addStatusOptions[0]?.value ?? current.status;
-      const nextAgentId = agentsList.some(agent => agent.id === current.agent_id) ? current.agent_id : '';
-      if (nextTaskType === current.task_type && nextStatus === current.status && nextAgentId === current.agent_id) return current;
-      return {
-        ...current,
-        task_type: nextTaskType,
-        status: nextStatus,
-        agent_id: nextAgentId,
+      if (nextTaskType === current.task_type && nextStatus === current.status) return current;
+      return { ...current,task_type:nextTaskType,status:nextStatus
       };
     });
   }, [addStatusOptions, agentsList, taskTypeOptions]);
 
   const handleAdd = async () => {
-    if (!newForm.agent_id) {
-      setError('Agent is required');
+    if (!newForm.target) {
+      setError('Choose an assignee');
       return;
     }
     if (taskTypeOptions.length > 0 && !taskTypeOptions.some(option => option.value === newForm.task_type)) {
@@ -193,14 +189,14 @@ export default function RoutingRulesSection({
         workflow_type: workflowType ?? undefined,
         task_type: newForm.task_type === '__all__' ? null : newForm.task_type,
         status: newForm.status,
-        agent_id: Number(newForm.agent_id),
+        ...(newForm.target.startsWith('person:')?{person_id:Number(newForm.target.slice(7))}:{agent_id:Number(newForm.target.slice(6))}),
         priority,
       });
       setShowAdd(false);
       setNewForm({
         task_type: taskTypeOptions[0]?.value ?? '__all__',
         status: addStatusOptions[0]?.value ?? '',
-        agent_id: '',
+        target: '',
         priority: '0',
       });
       load();
@@ -217,7 +213,7 @@ export default function RoutingRulesSection({
     setEditForm({
       task_type: rule.task_type ?? '__all__',
       status: rule.status,
-      agent_id: rule.agent_id,
+      target: rule.person_id?'person:'+rule.person_id:'agent:'+rule.agent_id,
       priority: String(rule.priority ?? 0),
     });
   };
@@ -228,8 +224,8 @@ export default function RoutingRulesSection({
   };
 
   const handleSaveEdit = async (id: number) => {
-    if (!editForm.agent_id) {
-      setError('Agent is required');
+    if (!editForm.target) {
+      setError('Choose an assignee');
       return;
     }
     if (!taskTypeOptions.some(option => option.value === editForm.task_type)) {
@@ -254,7 +250,7 @@ export default function RoutingRulesSection({
         workflow_type: workflowType ?? undefined,
         task_type: editForm.task_type === '__all__' ? null : editForm.task_type,
         status: editForm.status,
-        agent_id: Number(editForm.agent_id),
+        ...(editForm.target.startsWith('person:')?{person_id:Number(editForm.target.slice(7))}:{agent_id:Number(editForm.target.slice(6))}),
         priority,
       });
       setEditingRuleId(null);
@@ -344,11 +340,11 @@ export default function RoutingRulesSection({
                 </th>
                 <th className="px-3 py-2.5">
                   <TableColumnFilter
-                    label="Assigned Agent"
+                    label="Assignee"
                     description={ROUTING_RULE_COLUMN_HELP.agent}
                     selected={filterAgentIds}
                     onChange={setFilterAgentIds}
-                    options={agentsList.map(agent => ({ value: String(agent.id), label: agent.name }))}
+                    options={[...agentsList.map(agent => ({ value: String(agent.id), label: agent.name })), ...Array.from(new Map(rules.filter(r=>r.person_id).map(r=>[r.person_id,{value:'person:'+r.person_id,label:r.person_name??'Person #'+r.person_id}])).values())]}
                   />
                 </th>
                 <th className="px-3 py-2.5 text-center">
@@ -401,15 +397,7 @@ export default function RoutingRulesSection({
                     />
                   </td>
                   <td className="px-3 py-2.5">
-                    <select
-                      value={newForm.agent_id}
-                      onChange={e => setNewForm({ ...newForm, agent_id: e.target.value === '' ? '' : Number(e.target.value) })}
-                      className="w-full min-w-[180px] rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-white"
-                      disabled={agentsList.length === 0}
-                    >
-                      <option value="">{agentsList.length === 0 ? 'No project agents' : 'Select agent…'}</option>
-                      {agentsList.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                    </select>
+                    <AssigneePicker value={newForm.target} onChange={target=>setNewForm(current=>({...current,target}))} project={projectId} workflow={workflowId} rule />
                   </td>
                   <td className="px-3 py-2.5 text-center">
                     <TableEnabledSwitch checked label="New routing rules are enabled by default" onChange={() => undefined} disabled />
@@ -492,16 +480,9 @@ export default function RoutingRulesSection({
                     </td>
                     <td className="px-3 py-2.5 text-slate-200 text-xs">
                       {editing ? (
-                        <select
-                          value={editForm.agent_id}
-                          onChange={e => setEditForm(form => ({ ...form, agent_id: e.target.value === '' ? '' : Number(e.target.value) }))}
-                          className="w-full min-w-[180px] rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-white"
-                        >
-                          <option value="">Select agent…</option>
-                          {agentsList.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                        </select>
+                        <AssigneePicker value={editForm.target} onChange={target=>setEditForm(current=>({...current,target}))} project={projectId} workflow={workflowId} rule />
                       ) : (
-                        rule.agent_name ?? `Agent #${rule.agent_id}`
+                        rule.person_name ?? rule.agent_name ?? `Agent #${rule.agent_id}`
                       )}
                     </td>
                     <td className="px-3 py-2.5 text-center">

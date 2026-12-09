@@ -1,18 +1,21 @@
 'use client';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { AssigneePicker } from './AssigneePicker';
 import { button, call, input, panel } from '@/features/people/model';
-interface Workflow {
+export interface Workflow {
   id: number;
   project_id: number;
   name: string;
   status: string;
   permissions: string[];
 }
-interface Workspace {
+export interface TaskScopes {
   projects: { id: number; name: string; permissions: string[] }[];
   workflows: Workflow[];
 }
 interface Task {
+  task_type: string | null;
+  assigned_person_id: number | null;
   id: number;
   title: string;
   description: string;
@@ -20,6 +23,14 @@ interface Task {
   assigned_agent_id: number | null;
 }
 interface Work {
+  transitions: {
+    id: number;
+    enabled: number;
+    from_status: string;
+    to_status: string;
+    outcome: string;
+    task_type: string | null;
+  }[];
   tasks: Task[];
   notes: { id: number; task_id: number; content: string; author: string }[];
   agents: { id: number; name: string }[];
@@ -89,53 +100,31 @@ function Files({ base, permissions, label }: { base: string; permissions: string
     </section>
   );
 }
-export default function MyWork() {
-  const [index, setIndex] = useState<Workspace>(),
-    [me, setMe] = useState<{ name: string; manage: boolean }>(),
-    [wid, setWid] = useState(0),
-    [pid, setPid] = useState(0);
+
+export function ScopedTaskActions({
+  workflow,
+  project,
+  taskId,
+  viewerId,
+  refresh,
+}: {
+  workflow?: Workflow;
+  project?: TaskScopes['projects'][number];
+  taskId?: number;
+  viewerId: number;
+  refresh: () => void;
+}) {
   const [data, setData] = useState<Work>(),
     [err, setError] = useState(''),
-    [query, setQuery] = useState(''),
     [busy, setBusy] = useState(false),
     [version, setVersion] = useState(0);
-  useEffect(() => {
-    let live = true;
-    async function load() {
-      try {
-        const [index, person] = await Promise.all([
-          call<Workspace>('work'),
-          call<{ name: string; manage: boolean }>('me'),
-        ]);
-        if (live) {
-          setIndex(index);
-          setMe(person);
-        }
-      } catch (e) {
-        if (live) {
-          setIndex(undefined);
-          setData(undefined);
-          setError(String(e));
-        }
-      }
-    }
-    void load();
-    const timer = setInterval(load, 20000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [version]);
-  const project = index?.projects.find((p) => p.id === pid) ?? index?.projects[0];
-  const workflows = index?.workflows.filter((w) => w.project_id === project?.id) ?? [];
-  const workflow = workflows.find((w) => w.id === wid) ?? workflows[0];
-  const workflowId=workflow?.id;
+  const workflowId = workflow?.id;
   useEffect(() => {
     let live = true;
     setData(undefined);
     if (!workflowId) return;
     const load = () =>
-      call<Work>('work/' + workflowId)
+      call<Work>('work/' + workflowId + '?task_id=' + (taskId ?? 0))
         .then((result) => {
           if (live) setData(result);
         })
@@ -151,7 +140,7 @@ export default function MyWork() {
       live = false;
       clearInterval(timer);
     };
-  }, [workflowId, version]);
+  }, [workflowId, taskId, version]);
   async function action(body: Record<string, unknown>) {
     if (!workflow) return;
     setBusy(true);
@@ -159,6 +148,7 @@ export default function MyWork() {
     try {
       await call('work/' + workflow.id + '/action', 'POST', body);
       setVersion((x) => x + 1);
+      refresh();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -167,70 +157,8 @@ export default function MyWork() {
   }
   const allowed = (key: string) => workflow?.permissions.includes(key);
   return (
-    <main className="mx-auto max-w-5xl space-y-5 p-5 md:p-8">
-      <header className="flex flex-wrap justify-between border-b border-slate-700 pb-4">
-        <div>
-          <h1 className="text-2xl font-semibold">My workspace</h1>
-          <p>{me?.name}</p>
-        </div>
-        <div className="flex gap-4 items-center">
-          {me?.manage && (
-            <a className="text-amber-300" href="/settings/people">
-              Settings → People
-            </a>
-          )}
-          <form method="post" action="/api/auth/logout">
-            <button className={button}>Sign out</button>
-          </form>
-        </div>
-      </header>
-      {err && (
-        <p role="alert" className="text-red-300">
-          {err}
-        </p>
-      )}
-      {index && !index.projects.length && <p>No project or workflow access has been assigned yet.</p>}
-      {project && (
-        <div className="flex flex-wrap gap-4">
-          <label>
-            Project{' '}
-            <select
-              className={input}
-              value={project.id}
-              onChange={(e) => {
-                setPid(+e.target.value);
-                setWid(0);
-                setData(undefined);
-              }}
-            >
-              {index!.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {workflow && (
-            <label>
-              Workflow{' '}
-              <select
-                className={input}
-                value={workflow.id}
-                onChange={(e) => {
-                  setWid(+e.target.value);
-                  setData(undefined);
-                }}
-              >
-                {workflows.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
+    <section className="space-y-3">
+      {err && <p role="alert">{err}</p>}
       {workflow && (
         <section className={panel}>
           <div className="flex items-center justify-between">
@@ -252,9 +180,6 @@ export default function MyWork() {
               </button>
             )}
           </div>
-          <label>
-            Find tasks <input className={input} value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
           {allowed('tasks.create') && (
             <form
               onSubmit={(e) => {
@@ -276,9 +201,9 @@ export default function MyWork() {
             </form>
           )}
           {data?.tasks
-            .filter((t) => (t.title + ' ' + t.description).toLowerCase().includes(query.toLowerCase()))
+            .filter((t) => t.id === taskId)
             .map((t) => (
-              <details key={t.id} className="border-t border-slate-700 py-2">
+              <details open key={t.id} className="border-t border-slate-700 py-2">
                 <summary className="cursor-pointer">
                   {t.title} <span className="text-sm text-slate-400">· {t.status}</span>
                 </summary>
@@ -316,32 +241,62 @@ export default function MyWork() {
                     </form>
                   )}
                   {allowed('tasks.assign') && (
+                    <AssigneePicker
+                      project={workflow.project_id}
+                      workflow={workflow.id}
+                      value={
+                        t.assigned_person_id
+                          ? 'person:' + t.assigned_person_id
+                          : t.assigned_agent_id
+                            ? 'agent:' + t.assigned_agent_id
+                            : 'unassigned'
+                      }
+                      onChange={(assignee) => action({ action: 'tasks.assign', task_id: t.id, assignee })}
+                    />
+                  )}
+                  {allowed('tasks.edit') && t.assigned_person_id === viewerId && (
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
+                        const form = new FormData(e.currentTarget);
                         void action({
-                          action: 'tasks.assign',
+                          action: 'tasks.outcome',
                           task_id: t.id,
-                          agent_id: new FormData(e.currentTarget).get('agent'),
+                          outcome: form.get('outcome'),
+                          summary: form.get('summary'),
                         });
                       }}
                     >
                       <select
-                        aria-label="Eligible agent"
-                        className={input}
-                        name="agent"
-                        defaultValue={t.assigned_agent_id ?? ''}
+                        aria-label="Workflow decision"
                         required
+                        name="outcome"
+                        defaultValue=""
+                        className={input}
                       >
-                        <option value="">Select agent</option>
-                        {data.agents.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name}
-                          </option>
-                        ))}
-                      </select>{' '}
-                      <button className={button} disabled={busy}>
-                        Assign
+                        <option value="">Choose outcome</option>
+                        {data.transitions
+                          .filter(
+                            (r) =>
+                              r.enabled !== 0 &&
+                              r.from_status === t.status &&
+                              (!r.task_type || r.task_type === t.task_type),
+                          )
+                          .map((r) => (
+                            <option key={r.id} value={r.outcome}>
+                              {r.outcome} → {r.to_status}
+                            </option>
+                          ))}
+                      </select>
+                      <input
+                        name="summary"
+                        aria-label="Decision summary"
+                        className={input}
+                        placeholder="Decision summary"
+                        required
+                      />
+                      <button disabled={busy} className={button}>
+                        Submit decision
                       </button>
                     </form>
                   )}
@@ -408,6 +363,6 @@ export default function MyWork() {
           label="Project files"
         />
       )}
-    </main>
+    </section>
   );
 }

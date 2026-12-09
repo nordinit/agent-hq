@@ -5,6 +5,7 @@ export type GraphAssignment = WorkflowGraphNode['assignments'][number];
 export interface AssignmentDraft {
   rule_id: number | null;
   status: string;
+  person_id?:number;
   agent_id: number;
   agent_name: string;
   task_type: string | null;
@@ -42,6 +43,7 @@ export function assignmentDraft(gesture: AssignmentGesture, graph: WorkflowGraph
   return {
     rule_id: existing?.rule_id ?? null,
     status: gesture.status,
+    ...(existing?.person_id ? {person_id:existing.person_id} : {}),
     agent_id: gesture.agentId,
     agent_name: gesture.agentName,
     task_type: existing?.task_type ?? null,

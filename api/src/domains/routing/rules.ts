@@ -1,3 +1,4 @@
+import { requireEligiblePerson } from '../tasks/assignee';
 import { isValidTaskType } from '../../lib/taskTypes';
 import {
   annotateRoutingRuleScope,
@@ -134,8 +135,8 @@ export async function createRoutingRule(db: Db, input: Record<string, unknown>) 
   }
   const isWorkflowTypeDefault = scopeKind === 'workflow_type_default' || workflowId == null;
 
-  if (!status || (jobId == null && agentId == null)) {
-    throw withStatus('status, project_id, workflow_type, and either job_id or agent_id are required', 400);
+  if (!status || (jobId == null && agentId == null && input.person_id == null)) {
+    throw withStatus('status, project_id, workflow_type, and a target (agent_id, job_id or person_id) are required', 400);
   }
   if ((normalizedTaskType !== null && normalizedTaskType !== undefined && typeof normalizedTaskType !== 'string') || typeof status !== 'string') {
     throw withStatus('task_type must be a string or null, and status must be a string', 400);
@@ -150,7 +151,9 @@ export async function createRoutingRule(db: Db, input: Record<string, unknown>) 
 
   const taskType: string | null = normalizedTaskType ?? null;
 
-  const target = await resolveRoutingRuleTarget(db, { job_id: jobId, agent_id: agentId, tenant_id: input.tenant_id });
+  const personId = input.person_id == null ? null : await requireEligiblePerson(db,input.person_id,scope.tenantId,scope.projectId,isWorkflowTypeDefault?null:scope.workflowId);
+  if(personId && (agentId!=null || jobId!=null)) throw withStatus('Select one assignee',400);
+  const target = personId ? {agent_id:null} : await resolveRoutingRuleTarget(db, { job_id: jobId, agent_id: agentId, tenant_id: input.tenant_id });
   if (isWorkflowTypeDefault) {
     if (typeof taskType === 'string') await requireRoutingRuleTaskTypeForWorkflowType(db, scope.workflowType, taskType);
     await requireRoutingRuleStatusForWorkflowType(db, scope.workflowType, status);
@@ -162,7 +165,7 @@ export async function createRoutingRule(db: Db, input: Record<string, unknown>) 
     if (typeof taskType === 'string') await requireRoutingRuleTaskTypeForWorkflow(db, validationWorkflowId, taskType);
     await requireRoutingRuleStatusForWorkflow(db, validationWorkflowId, status);
   }
-  if (scope.projectId != null) {
+  if (scope.projectId != null && target.agent_id != null) {
     await requireAgentInWorkflowProject(db, { project_id: scope.projectId }, target.agent_id, scope.tenantId);
   }
 
@@ -179,7 +182,7 @@ export async function createRoutingRule(db: Db, input: Record<string, unknown>) 
       workflowId: persistedWorkflowId ?? null,
       taskType,
       status,
-      agentId: target.agent_id,
+      agentId: target.agent_id, personId,
       priority: normalizedPriority,
       tenantId: scope.tenantId,
     });
@@ -189,13 +192,13 @@ export async function createRoutingRule(db: Db, input: Record<string, unknown>) 
   const tenant = await tenantInsertFragment(db, 'workflow_task_routing_rules', scope.tenantId);
   const result = hasScopedColumns
     ? await db.run(`
-        INSERT INTO workflow_task_routing_rules (${tenant.columns}project_id, workflow_type, workflow_id, task_type, status, agent_id, priority, enabled, is_system)
-        VALUES (${tenant.placeholders}?, ?, ?, ?, ?, ?, ?, ?, 0)
-      `, ...tenant.params, scope.projectId, scope.workflowType, persistedWorkflowId, taskType, status, target.agent_id, normalizedPriority, enabled)
+        INSERT INTO workflow_task_routing_rules (${tenant.columns}project_id, workflow_type, workflow_id, task_type, status, agent_id, person_id, priority, enabled, is_system)
+        VALUES (${tenant.placeholders}?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+      `, ...tenant.params, scope.projectId, scope.workflowType, persistedWorkflowId, taskType, status, target.agent_id, personId, normalizedPriority, enabled)
     : await db.run(`
-        INSERT INTO workflow_task_routing_rules (${tenant.columns}workflow_id, task_type, status, agent_id, priority, enabled, is_system)
-        VALUES (${tenant.placeholders}?, ?, ?, ?, ?, ?, 0)
-      `, ...tenant.params, scope.workflowId, taskType, status, target.agent_id, normalizedPriority, enabled);
+        INSERT INTO workflow_task_routing_rules (${tenant.columns}workflow_id, task_type, status, agent_id, person_id, priority, enabled, is_system)
+        VALUES (${tenant.placeholders}?, ?, ?, ?, ?, ?, ?, 0)
+      `, ...tenant.params, scope.workflowId, taskType, status, target.agent_id, personId, normalizedPriority, enabled);
 
   const readTenant = await tenantPredicateFor(db, 'workflow_task_routing_rules', 'trr', scope.tenantId);
   const created = await db.get(`${await selectScopedRoutingRuleRowSql(db)} WHERE trr.id = ?${readTenant.sql}`, result.lastInsertId, ...readTenant.params) as RoutingRuleRow;
@@ -232,7 +235,10 @@ export async function updateRoutingRule(db: Db, input: Record<string, unknown> &
   }
   const existingTaskType = typeof existing.task_type === 'string' ? existing.task_type.trim() : null;
   const nextTaskType: string | null = normalizedTaskType === undefined ? existingTaskType : (normalizedTaskType ?? null);
-  const target = (job_id !== undefined || agent_id !== undefined)
+  const requestedPerson = input.person_id ?? (agent_id==null && job_id==null ? existing.person_id : null);
+  const personId = requestedPerson==null ? null : await requireEligiblePerson(db,requestedPerson,scope.tenantId,scope.projectId,isWorkflowTypeDefault?null:scope.workflowId);
+  if(personId && (agent_id!=null || job_id!=null)) throw withStatus('Select one assignee',400);
+  const target = personId ? {agent_id:null} : (job_id !== undefined || agent_id !== undefined)
     ? await resolveRoutingRuleTarget(db, { job_id: job_id ?? null, agent_id: agent_id ?? existing.agent_id, tenant_id: tenantId })
     : { agent_id: Number(existing.agent_id) };
   const nextPriority = priority === undefined ? Number(existing.priority ?? 0) : Number(priority);
@@ -254,7 +260,7 @@ export async function updateRoutingRule(db: Db, input: Record<string, unknown> &
     if (typeof nextTaskType === 'string') await requireRoutingRuleTaskTypeForWorkflow(db, validationWorkflowId, nextTaskType);
     await requireRoutingRuleStatusForWorkflow(db, validationWorkflowId, nextStatus);
   }
-  if (scope.projectId != null) {
+  if (scope.projectId != null && target.agent_id != null) {
     await requireAgentInWorkflowProject(db, { project_id: scope.projectId }, target.agent_id, scope.tenantId);
   }
 
@@ -266,7 +272,7 @@ export async function updateRoutingRule(db: Db, input: Record<string, unknown> &
           workflowId: nextWorkflowId,
           taskType: nextTaskType,
           status: nextStatus,
-          agentId: target.agent_id,
+          agentId: target.agent_id, personId,
           priority: nextPriority,
           tenantId: scope.tenantId,
           excludeId: id,
@@ -276,9 +282,9 @@ export async function updateRoutingRule(db: Db, input: Record<string, unknown> &
     }
     await db.run(`
       UPDATE workflow_task_routing_rules
-      SET project_id = ?, workflow_type = ?, workflow_id = ?, task_type = ?, status = ?, agent_id = ?, priority = ?, enabled = ?, is_system = 0, updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
+      SET project_id = ?, workflow_type = ?, workflow_id = ?, task_type = ?, status = ?, agent_id = ?, person_id = ?, priority = ?, enabled = ?, is_system = 0, updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
       WHERE id = ?${initialTenant.sql}
-    `, scope.projectId, scope.workflowType, nextWorkflowId, nextTaskType, nextStatus, target.agent_id, nextPriority, nextEnabled, id, ...initialTenant.params);
+    `, scope.projectId, scope.workflowType, nextWorkflowId, nextTaskType, nextStatus, target.agent_id, personId, nextPriority, nextEnabled, id, ...initialTenant.params);
   } else {
     if (!scope.workflowId) throw withStatus('workflow_id is required', 400);
     const duplicate = await detectDuplicateRoutingRule(db, {
@@ -287,7 +293,7 @@ export async function updateRoutingRule(db: Db, input: Record<string, unknown> &
           workflowId: scope.workflowId,
           taskType: nextTaskType,
           status: nextStatus,
-          agentId: target.agent_id,
+          agentId: target.agent_id, personId,
           priority: nextPriority,
           tenantId: scope.tenantId,
           excludeId: id,
@@ -297,9 +303,9 @@ export async function updateRoutingRule(db: Db, input: Record<string, unknown> &
     }
     await db.run(`
       UPDATE workflow_task_routing_rules
-      SET workflow_id = ?, task_type = ?, status = ?, agent_id = ?, priority = ?, enabled = ?, is_system = 0, updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
+      SET workflow_id = ?, task_type = ?, status = ?, agent_id = ?, person_id = ?, priority = ?, enabled = ?, is_system = 0, updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
       WHERE id = ?${initialTenant.sql}
-    `, scope.workflowId, nextTaskType, nextStatus, target.agent_id, nextPriority, nextEnabled, id, ...initialTenant.params);
+    `, scope.workflowId, nextTaskType, nextStatus, target.agent_id, personId, nextPriority, nextEnabled, id, ...initialTenant.params);
   }
 
   const readTenant = await tenantPredicateFor(db, 'workflow_task_routing_rules', 'trr', scope.tenantId);

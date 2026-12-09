@@ -58,6 +58,8 @@ export type GraphRuleInput = GraphScopeAnnotation & {
   id: number;
   status: string;
   task_type: string | null;
+  person_id?: number;
+  person_name?: string | null;
   agent_id: number | null;
   priority: number;
   enabled: boolean;
@@ -140,6 +142,8 @@ export type LintFinding = {
 export type GraphAssignment = {
   rule_id: number;
   task_type: string | null;
+  person_id?: number;
+  person_name?: string | null;
   agent_id: number | null;
   agent_name: string | null;
   agent_enabled: boolean;
@@ -592,7 +596,7 @@ export function buildWorkflowGraph(input: {
     const statusRules = rulesByStatus.get(status.name) ?? [];
     const assignments: GraphAssignment[] = statusRules.map((rule) => {
       const agent = rule.agent_id == null ? null : agentsById.get(rule.agent_id) ?? null;
-      if (isLive(rule) && (agent == null || !agent.enabled)) {
+      if (rule.person_id == null && isLive(rule) && (agent == null || !agent.enabled)) {
         addNodeFinding(status.name, 'rule_targets_disabled_agent', 'error',
           agent == null
             ? `Assignment rule #${rule.id} points at agent ${rule.agent_id ?? 'null'}, which no longer exists.`
@@ -600,6 +604,7 @@ export function buildWorkflowGraph(input: {
       }
       return {
         rule_id: rule.id,
+        ...(rule.person_id == null ? {} : { person_id: rule.person_id, person_name: rule.person_name }),
         task_type: rule.task_type,
         agent_id: rule.agent_id,
         agent_name: agent?.name ?? null,
@@ -629,7 +634,7 @@ export function buildWorkflowGraph(input: {
     // have no owner, so they are exempt.
     if (!scopeIsEmpty && !status.terminal && statusRules.filter(isLive).length === 0) {
       addNodeFinding(status.name, 'unassigned_status', 'warn',
-        `No agent is assigned to "${status.label}", so tasks that land here are never picked up.`);
+        `No one is assigned to "${status.label}", so tasks that land here are never picked up.`);
     }
     // When a run dies, Agent HQ posts the built-in runtime_failed outcome. Like any outcome with no
     // route, it then leaves the task where it is to be dispatched again. That is a valid choice, so
@@ -836,6 +841,7 @@ export async function getWorkflowGraph(
       id: asNumber(row.id),
       status: String(row.status ?? ''),
       task_type: asNullableString(row.task_type),
+      ...(row.person_id == null ? {} : {person_id: asNumber(row.person_id), person_name: asNullableString(row.person_name)}),
       agent_id: row.agent_id == null ? null : asNumber(row.agent_id),
       priority: asNumber(row.priority),
       enabled: asBool(row.enabled),

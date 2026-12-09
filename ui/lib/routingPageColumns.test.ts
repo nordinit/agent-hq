@@ -48,7 +48,7 @@ test('task routing table does not render a Lane column', () => {
 
 test('task routing table omits workflow override shadowing indicators', () => {
   assert.ok(taskRoutingSection.includes('label="Scope"'));
-  assert.ok(taskRoutingSection.includes('label="Assigned Agent"'));
+  assert.ok(taskRoutingSection.includes('label="Assignee"'));
   assert.ok(taskRoutingSection.includes('label="Priority"'));
   assert.ok(taskRoutingSection.includes("ScopeBadge kind={rule.scope_kind === 'workflow_type_default' ? 'default_scope' : rule.scope_kind}"));
   assert.ok(taskRoutingSection.includes("ScopeBadge"));

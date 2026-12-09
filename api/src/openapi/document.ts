@@ -131,6 +131,59 @@ export const openApiDocument: OpenApiDocument = {
     { name: 'Sessions', description: 'Captured runtime session metadata and messages.' },
   ],
   paths: {
+    '/people/tasks': {
+      get: {
+        tags: ['People', 'Tasks'],
+        operationId: 'listVisibleTasks',
+        summary: 'List tasks within the signed-in viewer’s grants.',
+        security: [{ PersonalSession: [] }, { OperatorToken: [] }],
+        parameters: [
+          stringQuery('assignee', 'me, unassigned, person:<id>, or agent:<id>.'),
+          intQuery('project_id', 'Project ID.'),
+          intQuery('workflow_id', 'Workflow ID.'),
+          intQuery('limit', 'Page size.'),
+          intQuery('offset', 'Rows to skip.'),
+        ],
+        responses: {
+          '200': response('Matching tasks and total.', ref('TaskListResponse')),
+          default: errorResponseRef,
+        },
+      },
+    },
+    '/people/tasks/{id}/assignee': {
+      put: {
+        tags: ['People', 'Tasks'],
+        operationId: 'assignTaskRecipient',
+        summary: 'Set the current task assignee with scoped tasks.assign permission.',
+        security: [{ PersonalSession: [] }, { OperatorToken: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: requestBody(
+          {
+            type: 'object',
+            required: ['assignee'],
+            properties: {
+              assignee: { type: 'string', pattern: '^(unassigned|(person|agent):[1-9][0-9]*)$' },
+            },
+          },
+          { assignee: 'person:12' },
+        ),
+        responses: {
+          '200': response('Task assigned.', { type: 'object' }),
+          '409': errorResponseRef,
+          default: errorResponseRef,
+        },
+      },
+    },
+    '/people/assignees': {
+      get: {
+        tags: ['People', 'Tasks'],
+        operationId: 'listTaskAssignees',
+        summary: 'List available people and agents for the requested scope.',
+        security: [{ PersonalSession: [] }, { OperatorToken: [] }],
+        parameters: [intQuery('project_id', 'Project ID.'), intQuery('workflow_id', 'Workflow ID.')],
+        responses: { '200': response('People and agents.', { type: 'object' }), default: errorResponseRef },
+      },
+    },
     '/people/users': {
       get: {
         tags: ['People'],
@@ -1240,6 +1293,7 @@ export const openApiDocument: OpenApiDocument = {
         summary: 'List the task board: the newest tasks of each workflow and status column, with column totals.',
         operationId: 'listTaskBoard',
         parameters: [
+          stringQuery('assignee', 'Filter by unassigned, person:<id>, or agent:<id>.'),
           intQuery('project_id', 'Project ID.'),
           stringQuery('workflow_id', 'Workflow ID, or a comma-separated list.'),
           stringQuery('q', 'Title substring or exact task id, searched across every task.'),
@@ -1276,6 +1330,7 @@ export const openApiDocument: OpenApiDocument = {
         summary: 'List tasks.',
         operationId: 'listTasks',
         parameters: [
+          stringQuery('assignee', 'Filter by unassigned, person:<id>, or agent:<id>.'),
           intQuery('project_id', 'Filter by project ID.'),
           intQuery('workflow_id', 'Filter by workflow ID.'),
           intQuery('limit', 'Maximum rows to return.'),
@@ -2873,6 +2928,7 @@ export const openApiDocument: OpenApiDocument = {
           project_id: { type: 'integer', nullable: true },
           workflow_id: { type: 'integer', nullable: true },
           task_type: { type: 'string', nullable: true },
+          person_id: { type: 'integer', nullable: true, description: 'Named user target, mutually exclusive with the agent target.' },
           agent_id: { type: 'integer', nullable: true },
           priority: { type: 'integer', nullable: true },
           enabled: { type: 'boolean' },
@@ -2885,6 +2941,7 @@ export const openApiDocument: OpenApiDocument = {
           project_id: { type: 'integer' },
           workflow_id: { type: 'integer' },
           task_type: { type: 'string' },
+          person_id: { type: 'integer', nullable: true, description: 'Named user target, mutually exclusive with the agent target.' },
           agent_id: { type: 'integer' },
           priority: { type: 'integer' },
           enabled: { type: 'boolean' },

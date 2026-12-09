@@ -1,5 +1,7 @@
 'use client';
 
+import { AssigneePicker } from './AssigneePicker';
+import { call } from '@/features/people/model';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { api, Task, TaskHistory, TaskStatusMeta, ResolvedTaskFieldSchemaResponse, TaskRelationship, TaskRelationshipTaskRef, TaskRelationshipTypeConfig } from '@/lib/api';
 import { timeAgo, formatDateTime } from '@/lib/date';
@@ -418,6 +420,7 @@ function RelatedTasksSection({
 
 export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onCancel, onPause, onUnpause, variant = 'panel' }: Props) {
   const isPage = variant === 'page';
+  const [assigneeError,setAssigneeError]=useState('');
   const [localTask, setLocalTask] = useState<Task>(task);
   const [mode, setMode] = useState<'view' | 'edit'>('view');
   // Newest run with a stored context bundle, or null when this task has none captured yet.
@@ -802,23 +805,9 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
           <span className="text-sm text-cyan-300 font-semibold">{localTask.story_points} story points</span>
         </div>
       )}
-      {(localTask.assigned_agent_name || localTask.agent_name) && (
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-500 uppercase tracking-wide w-20 shrink-0">Assigned</span>
-          {localTask.assigned_agent_id ? (
-            <Link
-              href={`/agents/${localTask.assigned_agent_id}`}
-              onClick={dismiss}
-              className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-emerald-900/50 text-emerald-300 hover:bg-emerald-800/60 hover:text-emerald-200 transition-colors"
-            >
-              {localTask.assigned_agent_name ?? localTask.agent_name}
-            </Link>
-          ) : (
-            <span className="text-sm text-slate-300">{localTask.assigned_agent_name ?? localTask.agent_name}</span>
-          )}
-        </div>
-      )}
-
+      <AssigneePicker project={localTask.project_id} workflow={localTask.workflow_id} value={localTask.assigned_person_id?'person:'+localTask.assigned_person_id:localTask.assigned_agent_id?'agent:'+localTask.assigned_agent_id:'unassigned'}
+        onChange={async assignee=>{try {setAssigneeError('');await call('tasks/'+localTask.id+'/assignee','PUT',{assignee});setLocalTask(await api.getTask(localTask.id));}catch(e){setAssigneeError(e instanceof Error?e.message:String(e));}}}/>
+      {assigneeError&&<p role="alert">{assigneeError}</p>}
       {/* Task Type */}
       {localTask.task_type && (
         <div className="flex items-center gap-3">

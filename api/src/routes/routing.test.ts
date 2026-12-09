@@ -268,6 +268,46 @@ describe('routing rules API', () => {
     }
   });
 
+  it('creates a human assignment rule and can retarget it to a project agent', async () => {
+    const db = getDb();
+    await db.run(
+      "INSERT INTO people(id,tenant_id,name,email,owner,password_hash) VALUES(17,1,'Jamie','route@example.org',true,'fixture')",
+    );
+    const { server, baseUrl } = await startTestServer();
+    try {
+      const url = baseUrl + '/api/v1/routing/assignment-rules';
+      const headers = { 'content-type': 'application/json' };
+      const base = {
+        task_type: 'backend',
+        status: 'ready',
+        project_id: 1,
+        workflow_type: 'bugs',
+        priority: 91,
+      };
+      const created = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ ...base, person_id: 17 }),
+      });
+      const rule = (await created.json()) as { id: number };
+      expect({ status: created.status, rule }).toMatchObject({
+        status: 201,
+        rule: { agent_id: null, person_id: 17, person_name: 'Jamie' },
+      });
+      const changed = await fetch(url + '/' + rule.id, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ agent_id: 7 }),
+      });
+      expect({ status: changed.status, rule: await changed.json() }).toMatchObject({
+        status: 200,
+        rule: { agent_id: 7, person_id: null },
+      });
+    } finally {
+      await stopTestServer(server);
+    }
+  });
+
   it('creates workflow-type default routing rules without requiring workflow_id', async () => {
     const { server, baseUrl } = await startTestServer();
     try {

@@ -12,7 +12,7 @@ export type DashboardBlock = BlockAppearance & (
   { type: 'metric'; binding_id: string; display?: MetricsDisplay; precision?: number } |
   { type: 'comparison'; binding_ids: string[]; rows?: number; sort?: 'label' | 'value_desc' | 'value_asc'; sort_by?: string } |
   { type: 'operation'; operation: DashboardOperation } |
-  { type: 'task_list'; workflow_id?: number; task_types?: string[]; statuses: string[]; limit?: number; detail?: DashboardTaskDetail } |
+  { type: 'task_list'; assignee?:string; workflow_id?: number; task_types?: string[]; statuses: string[]; limit?: number; detail?: DashboardTaskDetail } |
   { type: 'heading' | 'note' | 'callout'; text: string } |
   { type: 'divider' } |
   { type: 'link'; url: string }
@@ -21,6 +21,7 @@ export interface DashboardColumn { id: string; width: number; blocks: DashboardB
 export interface DashboardSection { id: string; title: string; collapsed?: boolean; columns: DashboardColumn[] }
 export interface DashboardDocument {
   version: 1;
+  share_with_people?:boolean;
   description?: string;
   template?: 'operations' | 'agency' | 'blank' | 'imported';
   scope?: MetricsScope;
@@ -32,5 +33,5 @@ export interface DashboardDocument {
   metrics: (MetricsWidget & { id: string })[];
   sections: DashboardSection[];
 }
-export type SavedDashboard = MetricsResource<DashboardDocument>;
+export type SavedDashboard = MetricsResource<DashboardDocument> & {editable?:boolean};
 export interface DashboardDraft { name: string; definition: DashboardDocument }

@@ -1,4 +1,5 @@
 export interface CandidateTask {
+  assigned_person_id?: number|null;
   id: number;
   title: string;
   description: string;

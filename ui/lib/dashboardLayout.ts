@@ -19,7 +19,7 @@ export function resolveDashboardRange(range: DashboardRange, now = Date.now()): 
 }
 /** The tasks a task-list block asks for: its own filters, narrowed to the page's project, workflow and task type. */
 export function taskListRequest(block: Extract<DashboardBlock, { type: 'task_list' }>, scope: MetricsScope) {
-  return { projectId: scope.project_id, workflowId: block.workflow_id ?? scope.workflow_id, statuses: block.statuses,
+  return { ...(block.assignee?{assignee:block.assignee}:{}),projectId: scope.project_id, workflowId: block.workflow_id ?? scope.workflow_id, statuses: block.statuses,
     taskTypes: block.task_types?.length ? block.task_types : scope.task_type ? [scope.task_type] : undefined, limit: block.limit ?? 10 };
 }
 /** The line a task-list row shows under its title, or null when the chosen source is empty. */

@@ -22,7 +22,7 @@ export default function AccountLogin() {
       const data = new FormData(e.currentTarget);
       const res = await fetch('/api/auth/account', { method: 'POST', body: data });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Sign-in failed');
-      location.assign('/my-work');
+      location.assign('/tasks');
     } catch (err) {
       setError(String(err instanceof Error ? err.message : err));
       setBusy(false);

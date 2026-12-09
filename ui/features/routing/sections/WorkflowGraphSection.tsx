@@ -293,7 +293,7 @@ export default function WorkflowGraphSection({
   const removeAssignment = (status: string, assignment: GraphAssignment) => setSelection({
     kind: 'assign',
     agentId: assignment.agent_id ?? 0,
-    agentName: assignment.agent_name ?? 'agent',
+    agentName: assignment.person_name ?? assignment.agent_name ?? 'agent',
     status,
     rule: assignment,
     removing: true,
@@ -546,8 +546,8 @@ export default function WorkflowGraphSection({
                 <p className="text-sm text-slate-200">
                   → moves to <span className="font-semibold text-amber-300">{trace.result.to_status_label}</span>
                   {trace.result.is_back_edge && <span className="text-purple-400"> (rework loop)</span>}
-                  {trace.assignment?.agent_name
-                    ? <> and <span className="font-semibold text-slate-100">{trace.assignment.agent_name}</span> picks it up.</>
+                  {(trace.assignment?.person_name || trace.assignment?.agent_name)
+                    ? <> and <span className="font-semibold text-slate-100">{trace.assignment.person_name || trace.assignment.agent_name}</span> picks it up.</>
                     : <> and <span className="text-amber-400">nobody is assigned to pick it up.</span></>}
                 </p>
               ) : (
@@ -807,7 +807,7 @@ export default function WorkflowGraphSection({
                                 className={`inline-flex items-center gap-1 truncate rounded px-1.5 py-0.5 text-[11px] ${
                                   ruleDisabled
                                     ? 'border border-dashed border-slate-600 bg-transparent text-slate-500'
-                                    : assignment.agent_enabled
+                                    : (assignment.person_id || assignment.agent_enabled)
                                       ? 'bg-slate-800 text-slate-300'
                                       : 'bg-red-950/60 text-red-300'
                                 } ${ruleSuperseded ? 'opacity-40 line-through decoration-slate-500' : ''} ${
@@ -816,8 +816,8 @@ export default function WorkflowGraphSection({
                               >
                                 {ruleDisabled
                                   ? <PowerOff className="h-3 w-3 shrink-0" />
-                                  : assignment.agent_enabled ? <Bot className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
-                                <span className="min-w-0 truncate">{assignment.agent_name ?? `agent ${assignment.agent_id ?? '?'}`}</span>
+                                  : (assignment.person_id || assignment.agent_enabled) ? <Bot className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
+                                <span className="min-w-0 truncate">{assignment.person_name ?? assignment.agent_name ?? `agent ${assignment.agent_id ?? '?'}`}</span>
                                 {ruleDisabled && <span className="shrink-0 uppercase tracking-wide text-[9px] text-slate-500">off</span>}
                               </span>
                               <RemoveAssignmentButton
@@ -1025,7 +1025,7 @@ export default function WorkflowGraphSection({
               onEditAssignment={(assignment) => setSelection({
                 kind: 'assign',
                 agentId: assignment.agent_id ?? 0,
-                agentName: assignment.agent_name ?? 'agent',
+                agentName: assignment.person_name ?? assignment.agent_name ?? 'agent',
                 status: selectedNode.id,
                 rule: assignment,
               })}
@@ -1149,11 +1149,11 @@ function NodeInspector({
                   className={`inline-flex items-center gap-1 text-left ${
                     !assignment.enabled
                       ? 'text-slate-500'
-                      : assignment.agent_enabled ? 'text-slate-300' : 'text-red-300 line-through'
+                      : (assignment.person_id || assignment.agent_enabled) ? 'text-slate-300' : 'text-red-300 line-through'
                   } ${onEditAssignment ? 'hover:text-amber-300' : ''}`}
                 >
                   {!assignment.enabled && <PowerOff className="h-3 w-3 shrink-0" />}
-                  {assignment.agent_name ?? `agent ${assignment.agent_id ?? '?'}`}
+                  {assignment.person_name ?? assignment.agent_name ?? `agent ${assignment.agent_id ?? '?'}`}
                 </button>
                 {assignment.agent_id && <Link href={`/agents/${assignment.agent_id}/resolution`} className="text-amber-300 hover:underline ml-2" title="Inspect agent context and capabilities">Capabilities ↗</Link>}
                 <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
@@ -1383,7 +1383,7 @@ function ArcInspector({
  * and buttons cannot nest.
  */
 function RemoveAssignmentButton({ assignment, onRemove }: { assignment: GraphAssignment; onRemove: () => void }) {
-  const name = assignment.agent_name ?? `agent ${assignment.agent_id ?? '?'}`;
+  const name = assignment.person_name ?? assignment.agent_name ?? `agent ${assignment.agent_id ?? '?'}`;
   const activate = (e: React.SyntheticEvent) => {
     e.stopPropagation();
     e.preventDefault();

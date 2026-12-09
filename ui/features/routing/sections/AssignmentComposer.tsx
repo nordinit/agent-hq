@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { getTaskTypeLabel } from '@/lib/taskTypes';
 import { deleteConsequences, guardCreate, guardMutate, type GuardContext } from '@/lib/workflowGraphGuards';
 import { AlertTriangle, Check, ShieldAlert, X } from 'lucide-react';
+import { AssigneePicker } from '@/features/tasks/AssigneePicker';
 import type { AssignmentDraft } from '@/lib/workflowGraphAssignment';
 
 /**
@@ -74,7 +75,7 @@ export default function AssignmentComposer({
         : (source.is_override ? { workflow_id: context.workflowId } : {})),
       status: source.status,
       task_type: source.task_type,
-      agent_id: source.agent_id,
+      ...(source.person_id ? { person_id: source.person_id } : { agent_id: source.agent_id }),
       priority: source.priority,
       enabled: source.enabled ? 1 : 0,
     };
@@ -160,7 +161,7 @@ export default function AssignmentComposer({
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">
-            {isCreate ? 'Assign agent' : intent === 'delete' ? 'Remove assignment' : 'Edit assignment'}
+            {isCreate ? 'Assign stage' : intent === 'delete' ? 'Remove assignment' : 'Edit assignment'}
           </p>
           <p className="mt-1 text-sm font-semibold text-white">
             {form.agent_name} <span className="text-slate-500">picks up</span> {statusLabel}
@@ -183,6 +184,24 @@ export default function AssignmentComposer({
         </div>
       )}
 
+      {guard.allow && intent !== 'delete' && (
+        <AssigneePicker
+          rule
+          project={context.projectId}
+          workflow={context.workflowId}
+          value={form.person_id ? 'person:' + form.person_id : 'agent:' + form.agent_id}
+          onChange={(value, name) => {
+            const [kind, id] = value.split(':');
+            setForm((f) => ({
+              ...f,
+              person_id: kind === 'person' ? Number(id) : undefined,
+              agent_id: kind === 'agent' ? Number(id) : 0,
+              agent_name: name,
+            }));
+            setPreview(null);
+          }}
+        />
+      )}
       <div className="grid grid-cols-2 gap-2">
         <div>
           <p className={FIELD_LABEL}>Task type</p>

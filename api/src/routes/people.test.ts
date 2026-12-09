@@ -50,6 +50,9 @@ async function api(path: string, method = 'GET', body?: object, token?: string) 
       invitation: string;
       token: string;
       workflows: { id: number }[];
+      tasks: {id:number}[];
+      dashboards: {id:string;editable:boolean}[];
+      total:number;
     },
   };
 }
@@ -245,4 +248,85 @@ it('allows a customized account administrator to manage ordinary users and prote
   );
   expect((await api('people/users/' + admin.id, 'DELETE', undefined, admin.token)).status).toBe(409);
   expect((await api(path, 'DELETE', undefined, admin.token)).status).toBe(200);
+});
+
+it('scopes assignment, viewer-relative filters and shared dashboards to each named account', async () => {
+  const jamie = await account('Jamie'),
+    lee = await account('Lee');
+  const role = await api('people/roles', 'POST', { name: 'Stage reviewer', permissions: ['tasks.edit'] });
+  for (const person of [jamie, lee]) {
+    expect(
+      (
+        await api('people/assignments', 'POST', {
+          person_id: person.id,
+          role_id: role.body.id,
+          workflow_id: 11,
+        })
+      ).status,
+    ).toBe(200);
+  }
+  const assign = (id: number, token?: string) =>
+    api('people/tasks/' + id + '/assignee', 'PUT', { assignee: 'person:' + jamie.id }, token);
+  expect((await assign(21, jamie.token)).status).toBe(403);
+  expect((await assign(22)).status).toBe(400);
+  expect((await assign(21)).status).toBe(200);
+  const list = (filter: string, token: string) =>
+    api('people/tasks?limit=1&assignee=' + filter, 'GET', undefined, token);
+  expect((await list('me', jamie.token)).body).toMatchObject({ total: 1, tasks: [{ id: 21 }] });
+  expect((await list('me&person_id=' + jamie.id, lee.token)).body).toMatchObject({ total: 0, tasks: [] });
+  expect((await list('person:' + jamie.id, lee.token)).body.total).toBe(1);
+  expect((await list('agent:' + jamie.id, lee.token)).body.total).toBe(0);
+  expect((await list('unassigned', jamie.token)).body.total).toBe(0);
+  await db.run(
+    "INSERT INTO workflow_types(tenant_id,key,name) SELECT tenant_id,workflow_type,'Review workflow' FROM workflows WHERE id=11 ON CONFLICT DO NOTHING",
+  );
+  const definition = {
+    version: 1,
+    scope: { workflow_id: 11, project_id: 1 },
+    share_with_people: true,
+    metrics: [],
+    timezone: 'UTC',
+    appearance: { width: 'wide', density: 'comfortable' },
+    sections: [
+      {
+        id: 's',
+        title: 'Work',
+        columns: [
+          {
+            id: 'c',
+            width: 12,
+            blocks: [{ id: 'b', type: 'task_list', statuses: [], assignee: 'me', limit: 10 }],
+          },
+        ],
+      },
+    ],
+  };
+  const saved = await api('people/dashboards', 'POST', { name: 'Assigned to me', definition }, jamie.token);
+  expect(saved.status).toBe(200);
+  expect((await api('people/dashboards', 'GET', undefined, lee.token)).body.dashboards).toEqual([
+    expect.objectContaining({ id: saved.body.id, editable: false }),
+  ]);
+  expect(
+    (await api('people/dashboards/' + saved.body.id, 'PUT', { name: 'Rename', definition }, lee.token))
+      .status,
+  ).toBe(403);
+  await db.run('DELETE FROM person_role_assignments WHERE person_id=?', lee.id);
+  expect((await list('person:' + jamie.id, lee.token)).body.total).toBe(0);
+  expect((await api('people/dashboards', 'GET', undefined, lee.token)).body.dashboards).toEqual([]);
+  await db.run(`INSERT INTO workflow_type_task_statuses(tenant_id,workflow_type_key,status_key,label,terminal)
+    SELECT 1,workflow_type,'done','Done',1 FROM workflows WHERE id=11`);
+  await db.run(`INSERT INTO workflow_task_transitions(tenant_id,project_id,workflow_id,workflow_type,from_status,outcome,to_status)
+    SELECT 1,1,11,w.workflow_type,t.status,'reviewed','done' FROM workflows w JOIN tasks t ON t.workflow_id=w.id WHERE t.id=21`);
+  const decision = {
+    action: 'tasks.outcome',
+    task_id: 21,
+    outcome: 'reviewed',
+    summary: 'Ready for the next stage',
+  };
+  expect(await api('people/work/11/action', 'POST', decision, jamie.token)).toMatchObject({
+    status: 200,
+    body: expect.not.objectContaining({ error: expect.anything() }),
+  });
+  expect(await db.value('SELECT status FROM tasks WHERE id=21')).toBe('done');
+  expect((await list('me', jamie.token)).body.total).toBe(0);
 });

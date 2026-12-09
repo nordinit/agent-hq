@@ -1,3 +1,4 @@
+import { filterAssignee } from './assignee';
 import { type Db } from '../../db/adapter/types';
 import { hideArchivedProjectsCondition } from '../../lib/projectArchive';
 import { listConfiguredTerminalStatuses } from './terminality';
@@ -25,6 +26,7 @@ const BOARD_MAX_EXPANDED_BUCKETS = 50;
 export const BOARD_FAILURE_DETAIL_CHARS = 600;
 
 export interface BoardQuery {
+  assignee?:unknown;
   tenant_id: number;
   project_id?: unknown;
   workflow_id?: unknown;
@@ -99,6 +101,7 @@ function escapeLike(value: string): string {
 function boardFilter(query: BoardQuery): { sql: string; params: unknown[] } {
   const conditions = ['t.tenant_id = ?'];
   const params: unknown[] = [query.tenant_id];
+  filterAssignee(query.assignee,conditions,params);
 
   const projectId = positiveInt(query.project_id);
   if (projectId !== null) {
@@ -169,7 +172,7 @@ const BOARD_COLUMNS = `
   t.workflow_id, s.name AS workflow_name, s.workflow_type,
   t.task_type, t.story_points, t.recurring, ${TASK_RECURRENCE_SELECT},
   t.agent_id, a.name AS agent_name,
-  t.assigned_agent_id, assigned.name AS assigned_agent_name,
+  t.assigned_person_id, person.name AS assigned_person_name, t.assigned_agent_id, assigned.name AS assigned_agent_name,
   t.active_instance_id, ji.status AS active_instance_status, ji.task_outcome AS active_instance_task_outcome,
   (
     SELECT ji2.task_outcome
@@ -190,6 +193,7 @@ const BOARD_COLUMNS = `
 const BOARD_JOINS = `
   LEFT JOIN workflows s ON s.id = t.workflow_id
   LEFT JOIN agents a ON a.id = t.agent_id
+  LEFT JOIN people person ON person.id=t.assigned_person_id
   LEFT JOIN agents assigned ON assigned.id = t.assigned_agent_id
   LEFT JOIN job_instances ji ON ji.id = t.active_instance_id
   LEFT JOIN tasks origin_t ON origin_t.id = t.origin_task_id

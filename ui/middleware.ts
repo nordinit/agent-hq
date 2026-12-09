@@ -11,11 +11,30 @@ import {
 /** Requires a signed-in operator for every page and UI API route; see decideOperatorAccess. */
 export async function middleware(req: NextRequest): Promise<NextResponse> {
   const operatorToken = getOperatorToken();
-  const path=req.nextUrl.pathname;
-  if(operatorToken && req.cookies.has(await personCookieName(operatorToken))) {
-    if(['/login','/api/auth/account','/api/auth/login','/api/auth/logout','/my-work','/settings/people'].includes(path) || path.startsWith('/api/v1/people/')) return NextResponse.next();
-    if(path.startsWith('/api/')) return NextResponse.json({error:'Outside personal workspace'},{status:403});
-    return new NextResponse(null,{status:303,headers:{Location:'/my-work','Cache-Control':'no-store'}});
+  const path = req.nextUrl.pathname;
+  if (operatorToken && req.cookies.has(await personCookieName(operatorToken))) {
+    if (
+      [
+        '/login',
+        '/api/auth/account',
+        '/api/auth/login',
+        '/api/auth/logout',
+        '/',
+        '/tasks',
+        '/settings/people',
+      ].includes(path) ||
+      path.startsWith('/api/v1/people/')
+    )
+      return NextResponse.next();
+    if (path === '/my-work') return new NextResponse(null, { status: 404 });
+    const task = path.match(/^\/tasks\/(\d+)$/);
+    if (task) return new NextResponse(null, { status: 303, headers: { Location: '/tasks?id=' + task[1] } });
+    if (path.startsWith('/api/'))
+      return NextResponse.json({ error: 'Outside your permissions' }, { status: 403 });
+    return new NextResponse(null, {
+      status: 303,
+      headers: { Location: '/tasks', 'Cache-Control': 'no-store' },
+    });
   }
   const decision = await decideOperatorAccess({
     operatorToken,
@@ -33,7 +52,11 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
       const res = NextResponse.next();
       if (decision.renewSession && operatorToken) {
         const session = await newOperatorSession(operatorToken);
-        res.cookies.set(session.name, session.value, operatorSessionCookieOptions(isSecureRequest(req.url, req.headers)));
+        res.cookies.set(
+          session.name,
+          session.value,
+          operatorSessionCookieOptions(isSecureRequest(req.url, req.headers)),
+        );
       }
       return res;
     }

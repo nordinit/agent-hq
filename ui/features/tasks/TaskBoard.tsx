@@ -51,14 +51,15 @@ export interface TaskBoardSection {
 }
 
 interface TaskBoardProps {
+  scoped?:boolean;
   tasks: BoardTask[];
   storageKey: string;
   workflowId?: number | null;
   workflowTypes?: string[];
   onTaskClick: (task: BoardTask) => void;
-  onLinkTask: (taskId: number, targetTaskId: number, relationshipTypeKey: string) => Promise<void>;
-  onRemoveBlocker: (taskId: number, blockerId: number) => Promise<void>;
-  onPause: (taskId: number) => Promise<void>;
+  onLinkTask?: (taskId: number, targetTaskId: number, relationshipTypeKey: string) => Promise<void>;
+  onRemoveBlocker?: (taskId: number, blockerId: number) => Promise<void>;
+  onPause?: (taskId: number) => Promise<void>;
   onStatusChange?: (taskId: number, newStatus: string) => Promise<void>;
   showWorkflow?: boolean;
   sections?: TaskBoardSection[];
@@ -271,6 +272,7 @@ function SortableColumnToggle({ scopeKey, column, checked, onToggle }: SortableC
 
 export function TaskBoard({
   tasks,
+  scoped=false,
   storageKey,
   workflowId = null,
   workflowTypes = [],
@@ -347,6 +349,10 @@ export function TaskBoard({
   }, [workflowId, normalizedWorkflowTypes]);
 
   const columnCatalogs = useMemo<ColumnCatalog[]>(() => {
+    if(scoped){
+      const keys=[...new Set(tasks.map(t=>t.status))];
+      return [{scopeKey:'tasks',label:'Tasks',columns:keys.map(key=>({key,label:key.replace(/_/g,' '),color:'text-slate-300'})),defaultVisible:keys,relationshipTypes:[]}];
+    }
     if (!workflowId && normalizedWorkflowTypes.length > 1) {
       return normalizedWorkflowTypes
         .map(workflowType => workflowCatalogs[workflowType])
@@ -361,7 +367,7 @@ export function TaskBoard({
       defaultVisible: DEFAULT_VISIBLE,
       relationshipTypes: boardWorkflowMetadata.relationship_types,
     }];
-  }, [ALL_COLUMNS, DEFAULT_VISIBLE, boardWorkflowMetadata.relationship_types, normalizedWorkflowTypes, singleWorkflowType, workflowId, workflowCatalogs]);
+  }, [scoped,tasks,ALL_COLUMNS, DEFAULT_VISIBLE, boardWorkflowMetadata.relationship_types, normalizedWorkflowTypes, singleWorkflowType, workflowId, workflowCatalogs]);
 
   const catalogByScope = useMemo(
     () => new Map(columnCatalogs.map(catalog => [catalog.scopeKey, catalog])),

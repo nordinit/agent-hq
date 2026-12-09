@@ -20,7 +20,7 @@ import {
 import { enrichTask, TASK_SELECT } from './readModel';
 import { INLINE_EVIDENCE_FIELD_KEYS } from '../../lib/starterCatalog';
 import { toCanonicalTimestampOrNow } from '../../lib/timestamps';
-import { type Db } from "../../db/adapter/types";
+import { afterCommit, type Db } from "../../db/adapter/types";
 import { isBackendSystemOutcome } from '../../lib/outcomeCatalog';
 
 async function loadTask(taskId: number, db: Db): Promise<Record<string, unknown> | undefined> {
@@ -251,7 +251,7 @@ export async function postTaskOutcome(
   // Response enrichment happens after the committed outcome. A read failure here
   // must not mislabel a successful intervention as refused in the audit trail.
   const task = await requireTask(taskId, db);
-  maybeTriggerDispatch(task.project_id as number | null | undefined);
+  afterCommit(db, () => maybeTriggerDispatch(task.project_id as number | null | undefined));
   return { ...result, task: await enrichTask(task) };
 }
 

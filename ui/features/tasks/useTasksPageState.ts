@@ -87,6 +87,7 @@ export function useTasksPageState() {
   const [debouncedSearch, setDebouncedSearch] = usePersistentFilter('q', '', stringFilter);
   const [searchQuery, setSearchQuery] = useState(debouncedSearch);
   const [activeInstanceOnly, setActiveInstanceOnly] = usePersistentFilter('live', false, booleanFilter);
+  const [assignee,setAssignee]=usePersistentFilter('assignee','',stringFilter);
   const [selectedTaskType, setSelectedTaskType] = usePersistentFilter('task_type', '', stringFilter);
   const [selectedWorkflowIds, setSelectedWorkflowIds] = usePersistentFilter('workflow', [], idListFilter);
   const selectedSingleWorkflowId = selectedWorkflowIds.length === 1 ? selectedWorkflowIds[0] : null;
@@ -192,7 +193,7 @@ export function useTasksPageState() {
     try {
       const board = await api.getTaskBoard({
         projectId: selectedProject,
-        q: debouncedSearch,
+        q: debouncedSearch, assignee,
         taskType: selectedTaskType || undefined,
         liveInstancesOnly: activeInstanceOnly,
         perStatusLimit: BOARD_PER_STATUS_LIMIT,
@@ -219,7 +220,7 @@ export function useTasksPageState() {
         setIsBackgroundLoading(false);
       }
     }
-  }, [activeInstanceOnly, base, debouncedSearch, expandedBuckets, selectedProject, selectedTaskType, setSelectedWorkflowIds]);
+  }, [activeInstanceOnly, assignee, base, debouncedSearch, expandedBuckets, selectedProject, selectedTaskType, setSelectedWorkflowIds]);
 
   // A project switch starts over: a fresh board, no expanded columns, no workflow filter.
   // Mounting is not a switch: the workflow filter restored on load must survive it.
@@ -439,10 +440,10 @@ export function useTasksPageState() {
   }, [tasks, searchQuery, activeInstanceOnly, selectedWorkflowIds, selectedTaskType]);
 
   const visibleTaskCount = filteredTasks.length;
-  const isFiltered = searchQuery.trim().length > 0 || activeInstanceOnly || selectedWorkflowIds.length > 0 || Boolean(selectedTaskType);
+  const isFiltered = !!assignee || searchQuery.trim().length > 0 || activeInstanceOnly || selectedWorkflowIds.length > 0 || Boolean(selectedTaskType);
 
   return {
-    projects,
+    assignee,setAssignee,projects,
     tasks,
     workflows,
     selectedProject,

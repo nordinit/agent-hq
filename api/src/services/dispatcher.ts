@@ -45,6 +45,7 @@ import { normalizeClaudeCodeRuntimeConfig } from '../runtimes/claudeCode/config'
 import { normalizeCodexRuntimeConfig } from '../runtimes/codex/config';
 import { buildRuntimeBoundaryV1 } from './runtimeBoundaryBuilder';
 import { loadRuntimeBoundaryAssignments } from './runtimeBoundaryAssignments';
+import { canReceiveTask, releaseIneligibleAssignments } from '../domains/tasks/assignee';
 import type { CandidateTask } from './dispatch/types';
 import { sortCandidates } from './dispatch/routing/candidates';
 export { sortCandidates } from './dispatch/routing/candidates';
@@ -951,6 +952,7 @@ async function getAllDispatchableTasks(db: Db, projectId?: number | null, annota
     FROM tasks t
     LEFT JOIN workflows s ON s.id = t.workflow_id
     WHERE ${statusEligibility.sql}
+      AND t.assigned_person_id IS NULL
       AND t.active_instance_id IS NULL
       AND t.paused_at IS NULL
       AND (t.workflow_id IS NULL OR EXISTS (
@@ -1697,7 +1699,7 @@ async function claimTaskDispatch(db: Db, job: JobRow, task: CandidateTask, routi
     if (task.project_id != null && !await db.get(
       'SELECT 1 FROM agent_project_memberships WHERE agent_id = ? AND project_id = ?', job.agent_id, task.project_id)) return null;
     const current = await db.get<CandidateTask>('SELECT * FROM tasks WHERE id = ? FOR UPDATE', task.id);
-    if (!current || current.active_instance_id != null || current.status !== task.status
+    if (!current || current.assigned_person_id != null || current.active_instance_id != null || current.status !== task.status
       || current.workflow_id !== task.workflow_id || current.task_type !== task.task_type
       || current.project_id !== task.project_id || current.tenant_id !== task.tenant_id) return null;
     if ((job.runtime_type ?? 'openclaw') === 'openclaw') {
@@ -2168,6 +2170,44 @@ export async function dispatchTaskToJob(
   }
 }
 
+async function claimHumanAssignment(
+  db: Db,
+  task: CandidateTask,
+  ruleId: number,
+  personId: number,
+): Promise<boolean> {
+  return db.withTransaction(async (tx) => {
+    const current = await tx.get(
+      `
+      SELECT id FROM tasks
+      WHERE id=? AND tenant_id=? AND project_id=? AND workflow_id=? AND status=?
+        AND task_type IS NOT DISTINCT FROM ?::text AND assigned_person_id IS NULL
+        AND active_instance_id IS NULL AND paused_at IS NULL FOR UPDATE
+    `,
+      task.id,
+      task.tenant_id,
+      task.project_id,
+      task.workflow_id,
+      task.status,
+      task.task_type,
+    );
+    if (!current || (await hasTaskLiveInstance(tx, task.id))) return false;
+    const ready = await getAllDispatchableTasks(tx, task.project_id, false);
+    if (!ready.some((candidate) => candidate.id === task.id)) return false;
+    const rules = await getMatchingAssignmentRules(tx, task, true);
+    if (!rules.some((rule) => rule.id === ruleId && rule.person_id === personId)) return false;
+    if (!(await canReceiveTask(tx, personId, task.tenant_id ?? null, task.project_id, task.workflow_id)))
+      return false;
+    await tx.run(
+      'UPDATE tasks SET assigned_person_id=?, assigned_agent_id=NULL, updated_at=now() WHERE id=?',
+      personId,
+      task.id,
+    );
+    await writeTaskHistory(tx, task.id, 'dispatcher', 'assigned_person_id', null, String(personId));
+    return true;
+  });
+}
+
 export async function runDispatcher(db: Db, projectId?: number): Promise<DispatchResult> {
   const result: DispatchResult = { dispatched: 0, skipped: 0, errors: [] };
 
@@ -2178,6 +2218,7 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
   // try each rule's agent until one is free. This allows any role to have
   // multiple agents and the dispatcher will always pick the first available one.
 
+  await releaseIneligibleAssignments(db, projectId);
   const allTasks = await getAllDispatchableTasks(db, projectId ?? null);
 
   for (const task of allTasks) {
@@ -2188,7 +2229,7 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
         continue;
       }
 
-      const matchingRules = await getMatchingAssignmentRules(db, task);
+      const matchingRules = await getMatchingAssignmentRules(db, task, true);
       if (matchingRules.length === 0) {
         console.log(
           `[dispatcher] Task #${task.id} not dispatched: no matching routing rule for workflow_id=${task.workflow_id ?? 'none'} status=${task.status} task_type=${task.task_type ?? 'null'}`
@@ -2205,6 +2246,13 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
       // only if no candidate starts it, so a fallback start leaves no "can't start" hold or note.
       let refusal: LaunchRefusal | null = null;
       for (const rule of rules) {
+        if (rule.person_id != null) {
+          if (await claimHumanAssignment(db, task, rule.id, rule.person_id)) {
+            dispatched = true;
+            break;
+          }
+          continue;
+        }
         // Skip if this rule's job agent already has an active run
         if (await hasActiveInstance(db, rule.agent_id)) {
           if (requiredOwner) requiredOwnerBusy = true;

@@ -1,5 +1,8 @@
 'use client';
 
+import ScopedTaskBoard from './ScopedTaskBoard';
+import { useNamedSession } from '@/components/AppShell';
+import { AssigneePicker } from './AssigneePicker';
 import { useMemo, Suspense } from 'react';
 import { formatWorkflowLabel } from '@/lib/workflowLabel';
 import { boardWorkflowTotal } from '@/lib/boardTasks';
@@ -11,7 +14,7 @@ import { TaskModal } from '@/features/tasks/TaskModal';
 import { useTasksPageState, type Task } from '@/features/tasks/useTasksPageState';
 function TasksPageInner() {
   const {
-    projects,
+    assignee,setAssignee,projects,
     tasks,
     workflows,
     selectedProject,
@@ -129,6 +132,7 @@ function TasksPageInner() {
         onProjectChange={setSelectedProject}
       />
 
+      <div className="mb-2"><AssigneePicker value={assignee} onChange={setAssignee} filter /></div>
       {(workflows.length > 0 || taskTypeOptions.length > 0) && (
         <div className="mb-2 flex flex-shrink-0 flex-col gap-2 md:mb-3 md:flex-row md:items-start">
           {workflows.length > 0 && (
@@ -207,9 +211,10 @@ function TasksPageInner() {
 }
 
 export default function TasksPage() {
+  const person=useNamedSession();
   return (
     <Suspense fallback={<div className="flex items-center justify-center h-full"><div className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" /></div>}>
-      <TasksPageInner />
+      {person?<ScopedTaskBoard/>:<TasksPageInner />}
     </Suspense>
   );
 }

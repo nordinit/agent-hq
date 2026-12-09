@@ -1,36 +1,57 @@
 'use client';
-
 import { createContext, useContext, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import Sidebar from './Sidebar';
 import MainContent from './MainContent';
+import { call } from '@/features/people/model';
 
-const PeopleOnlySettings = createContext(false);
-export const usePeopleOnlySettings = () => useContext(PeopleOnlySettings);
+type Session = { id: number | null; name: string; manage: boolean };
+const PersonalSession = createContext<Session | null>(null);
+export const useNamedSession = () => useContext(PersonalSession);
+export const usePeopleOnlySettings = () => !!useNamedSession();
 
-/** The sign-in page stands alone: the app chrome calls the API, which needs a session first. */
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const onPeople = pathname === '/settings/people';
-  const [operatorView, setOperatorView] = useState(false);
+  const path = usePathname(),
+    shared = ['/settings/people', '/tasks', '/'].includes(path);
+  const [session, setSession] = useState<Session>(),
+    [error, setError] = useState('');
   useEffect(() => {
-    const controller = new AbortController();
-    setOperatorView(false);
-    if (onPeople) {
-      fetch('/api/v1/people/me', { cache: 'no-store', signal: controller.signal })
-        .then(async res => { if (res.ok) { const me = await res.json(); if (!controller.signal.aborted) setOperatorView(me.id === null); } })
-        .catch(() => {});
-    }
-    return () => controller.abort();
-  }, [onPeople]);
-  if (onPeople && !operatorView) return (
-    <PeopleOnlySettings.Provider value={true}>
-      <main className="w-full overflow-y-auto p-5 md:p-8">{children}</main>
-    </PeopleOnlySettings.Provider>
-  );
-  if (pathname === '/login' || pathname === '/my-work') {
-    return <main className="flex-1 min-h-0 overflow-y-auto">{children}</main>;
-  }
+    let current = true;
+    if (shared)
+      call<Session>('me')
+        .then((s) => {
+          if (current) {
+            setSession(s);
+            setError('');
+          }
+        })
+        .catch((e) => {
+          if (current) setError(e.message);
+        });
+    return () => {
+      current = false;
+    };
+  }, [shared]);
+  if (path === '/login') return <main className="flex-1 min-h-0 overflow-y-auto">{children}</main>;
+  if (shared && !session) return <main className="p-5">{error || 'Loading…'}</main>;
+  if (shared && session && session.id !== null)
+    return (
+      <PersonalSession.Provider value={session}>
+        <div className="flex h-full w-full flex-col">
+          <nav className="flex items-center gap-5 border-b border-slate-700 px-5 py-3 text-sm">
+            <Link href="/tasks">Tasks</Link>
+            <Link href="/">Dashboard</Link>
+            {session.manage && <Link href="/settings/people">Settings → People</Link>}
+            <span className="ml-auto">{session.name}</span>
+            <form method="post" action="/api/auth/logout">
+              <button>Sign out</button>
+            </form>
+          </nav>
+          <main className="min-h-0 flex-1 overflow-auto">{children}</main>
+        </div>
+      </PersonalSession.Provider>
+    );
   return (
     <>
       <Sidebar />

@@ -284,7 +284,7 @@ export function authenticateApiRequest(config: ApiAuthConfig, options: ApiAuthMi
         if (!person) return sendAuthError(res,401,'ui_session_required','Your session has ended');
         req.person = person;
         req.apiCredential = 'person';
-        if (!/^\/people(?:\/|$)/.test(req.path)) return sendAuthError(res,403,'person_scope_denied','This operation is outside the personal workspace');
+        if (!/^\/people(?:\/|$)/.test(req.path)) return sendAuthError(res,403,'person_scope_denied','This operation is unavailable to a named session');
         return next();
       } catch { return sendAuthError(res,503,'session_unavailable','Unable to verify your session'); }
     }

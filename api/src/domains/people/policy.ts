@@ -6,7 +6,7 @@ export const permissions = {
   'tasks.create': 'Create tasks',
   'tasks.edit': 'Edit task details',
   'tasks.note': 'Add task notes',
-  'tasks.assign': 'Assign eligible agents',
+  'tasks.assign': 'Assign tasks to people or agents',
   'workflow.status': 'Pause and resume workflows',
   'files.read': 'List and download files',
   'files.upload': 'Upload files',

@@ -1,4 +1,7 @@
 'use client';
+import {useNamedSession} from '@/components/AppShell';
+import { call } from '@/features/people/model';
+import type {TaskScopes} from '@/features/tasks/ScopedTaskActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Pencil, RefreshCw, Undo2, Redo2, Copy, X, Save, Settings2, Download } from 'lucide-react';
 import { metricsClient } from '@/lib/api/metrics';
@@ -29,10 +32,17 @@ function Dialog({ open, title, close, children }: { open: boolean; title: string
   useEffect(() => { if (open) ref.current?.showModal(); else ref.current?.close(); }, [open]);
   return <dialog ref={ref} className={styles.dialog} onClose={close} aria-label={title}><div className={styles.drawerHeader}><h2>{title}</h2><button className={styles.button} type="button" onClick={close} aria-label={`Close ${title}`}><X/></button></div>{children}</dialog>;
 }
+function taskDashboard():DashboardDraft{
+  const draft=blankDashboard();
+  draft.name='Task dashboard';
+  draft.definition.sections=[dashboardSection('',[{id:'task-list',type:'task_list',title:'Assigned to me',assignee:'me',statuses:[],limit:25}])];
+  return draft;
+}
 export default function DashboardWorkspace() {
+  const named=useNamedSession();
   const [catalog, setCatalog] = useState<MetricsCatalog | null>(null);
   const [metrics, setMetrics] = useState<Metric[]>([]), [reports, setReports] = useState<MetricsReport[]>([]), [saved, setSaved] = useState<SavedDashboard[]>([]);
-  const [draft, setDraft] = useState<DashboardDraft>(() => operationsDashboard());
+  const [draft, setDraft] = useState<DashboardDraft>(() => named?taskDashboard():operationsDashboard());
   const [selected, setSelected] = useState('overview'), [selectedBlock, setSelectedBlock] = useState<string | null>(null);
   const [loading, setLoading] = useState(true), [editing, setEditing] = useState(false), [saving, setSaving] = useState(false), [refresh, setRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
@@ -57,11 +67,23 @@ export default function DashboardWorkspace() {
   }, []);
   const remember = (id: string) => {
     const url = new URL(window.location.href); url.searchParams.set('dashboard', id); window.history.replaceState(null, '', url);
-    try { localStorage.setItem(preference, id); } catch { /* Storage is optional. */ }
+    try { localStorage.setItem(named?preference+':'+named.id:preference,id); } catch { /* Storage is optional. */ }
   };
-  useEffect(() => { try { setUserName(localStorage.getItem(USER_NAME_KEY)?.trim() || null); } catch { /* The greeting is optional. */ } }, []);
+  useEffect(() => { try { setUserName(named?.name??localStorage.getItem(USER_NAME_KEY)?.trim()??null); } catch { /* The greeting is optional. */ } }, []);
   useEffect(() => {
     const controller = new AbortController();
+    if(named){
+      Promise.all([call<TaskScopes>('work'),call<{dashboards:SavedDashboard[]}>('dashboards')]).then(([scopes,list])=>{
+        if(controller.signal.aborted)return;
+        setCatalog({projects:scopes.projects,workflows:scopes.workflows,fields:[]} as unknown as MetricsCatalog);
+        setSaved(list.dashboards);
+        const id=new URLSearchParams(location.search).get('dashboard')??localStorage.getItem(preference+':'+named.id);
+        const item=list.dashboards.find(d=>d.id===id);
+        if(item)applyDraft({name:item.name,definition:item.definition},item.id);
+        setLoading(false);
+      }).catch(e=>{if(!controller.signal.aborted){setError(e.message);setLoading(false);}});
+      return ()=>controller.abort();
+    }
     void Promise.allSettled([metricsClient.getMetricsCatalog(undefined, controller.signal), metricsClient.getMetrics(undefined, controller.signal), metricsClient.getMetricsReports(undefined, controller.signal), metricsClient.getDashboards(undefined, controller.signal)]).then(([nextCatalog, nextMetrics, nextReports, nextSaved]) => {
       if (controller.signal.aborted) return;
       if (nextCatalog.status === 'fulfilled') setCatalog(nextCatalog.value);
@@ -79,7 +101,7 @@ export default function DashboardWorkspace() {
       setLoading(false);
     });
     return () => controller.abort();
-  }, [applyDraft]);
+  }, [applyDraft,named]);
   useEffect(() => {
     if (!dirty) return;
     const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -108,7 +130,7 @@ export default function DashboardWorkspace() {
   function selectDashboard(id: string) {
     if (dirty || saving) return;
     const resource = saved.find(item => item.id === id);
-    applyDraft(resource ? { name: resource.name, definition: resource.definition } : operationsDashboard(), id);
+    applyDraft(resource ? { name: resource.name, definition: resource.definition } : named ? taskDashboard() : operationsDashboard(), id);
     remember(id);
   }
   function startEditing() { setEditing(true); setBaseline(JSON.stringify(draft)); setViewScope(page.scope ?? {}); setViewWindow(pageWindow(page)); setNotice(null); }
@@ -117,7 +139,7 @@ export default function DashboardWorkspace() {
     try {
       if (!draft.name.trim()) throw new Error('Give the dashboard a name.');
       const payload = { name: draft.name.trim(), definition: page };
-      const result = active ? await metricsClient.reviseDashboard(active.id, { ...payload, expected_revision_id: active.latest_revision_id }) : await metricsClient.createDashboard({ ...payload, key: `dashboard_${dashboardId()}`, scope: page.scope ?? {} });
+      const result = named ? await call<SavedDashboard>(active?'dashboards/'+active.id:'dashboards',active?'PUT':'POST',{...payload,expected_revision_id:active?.latest_revision_id}) : active ? await metricsClient.reviseDashboard(active.id, { ...payload, expected_revision_id: active.latest_revision_id }) : await metricsClient.createDashboard({ ...payload, key: `dashboard_${dashboardId()}`, scope: page.scope ?? {} });
       setSaved(items => [...items.filter(item => item.id !== result.id), result]);
       applyDraft({ name: result.name, definition: result.definition }, result.id); remember(result.id);
       setNotice('Dashboard saved.');
@@ -166,18 +188,19 @@ export default function DashboardWorkspace() {
       conflict: describeConflict({ ...report.scope, ...report.definition.scope, ...report.definition.metrics[0]?.view?.scope }) })),
   ];
   const latest = Object.values(data).flatMap(item => item.result?.as_of ? [item.result.as_of] : []).sort()[0];
-  const operationalAllowed = !scope.workflow_id && !scope.workflow_type && !scope.task_type;
+  const operationalAllowed = !named && !scope.workflow_id && !scope.workflow_type && !scope.task_type;
   const metricBudgetFull = page.metrics.length >= DASHBOARD_METRIC_LIMIT;
   const viewingOverrides = !editing && (JSON.stringify(viewScope) !== JSON.stringify(page.scope ?? {}) || JSON.stringify(viewWindow) !== JSON.stringify(pageWindow(page)));
   const currentResource = dirty || viewingOverrides || !active ? undefined : { dashboardId: active.id };
   return <div className={`${styles.page} ${styles[page.appearance.width]} ${page.appearance.density === 'compact' ? styles.compact : ''}`}>
-    <div className={styles.toolbar} data-tour-target="dashboard-toolbar"><label className={styles.actions}><span className={styles.muted}>Dashboard</span><select className={styles.input} aria-label="Dashboard" disabled={dirty || saving || loading} value={selected} onChange={event => selectDashboard(event.target.value)}><option value="overview">Operational overview</option>{saved.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}{selected === 'new' && <option value="new">New dashboard</option>}</select></label>
+    <div className={styles.toolbar} data-tour-target="dashboard-toolbar"><label className={styles.actions}><span className={styles.muted}>Dashboard</span><select className={styles.input} aria-label="Dashboard" disabled={dirty || saving || loading} value={selected} onChange={event => selectDashboard(event.target.value)}><option value="overview">{named?'Task dashboard':'Operational overview'}</option>{saved.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}{selected === 'new' && <option value="new">New dashboard</option>}</select></label>
       <div className={styles.actions}>{editing ? <><button className={styles.button} type="button" disabled={!undo.length || saving} aria-label="Undo layout change" onClick={() => { const previous = undo[undo.length - 1]; setRedo(items => [...items, draft]); setUndo(items => items.slice(0, -1)); setDraft(previous); }}><Undo2/></button><button className={styles.button} type="button" disabled={!redo.length || saving} aria-label="Redo layout change" onClick={() => { const next = redo[redo.length - 1]; setUndo(items => [...items, draft]); setRedo(items => items.slice(0, -1)); setDraft(next); }}><Redo2/></button><button className={styles.button} type="button" onClick={() => setSelectedBlock(null)}><Settings2/>Page settings</button><button className={styles.button} type="button" disabled={saving} onClick={() => { applyDraft(JSON.parse(baseline) as DashboardDraft, selected); }}>Cancel</button><button className={`${styles.button} ${styles.primary}`} type="button" disabled={saving} onClick={() => void save()}><Save/>{saving ? 'Saving…' : 'Save layout'}</button></> : <>
-        <button className={styles.button} type="button" disabled={loading} onClick={() => setNewOpen(true)}><Plus/>New dashboard</button><button className={styles.button} type="button" onClick={() => { setRefresh(value => value + 1); setInspection(null); }} aria-label="Refresh dashboard"><RefreshCw/></button><button className={styles.button} type="button" disabled={loading} onClick={() => { applyDraft({ ...structuredClone(draft), name: `${draft.name} copy` }, 'new', true); }} aria-label="Duplicate dashboard"><Copy/></button>{active && <button className={styles.button} type="button" onClick={() => void exportPage()} aria-label="Export dashboard"><Download/></button>}<button className={styles.button} type="button" disabled={loading} onClick={startEditing}><Pencil/>Edit layout</button></>}
+        <button className={styles.button} type="button" disabled={loading} onClick={() => setNewOpen(true)}><Plus/>New dashboard</button><button className={styles.button} type="button" onClick={() => { setRefresh(value => value + 1); setInspection(null); }} aria-label="Refresh dashboard"><RefreshCw/></button><button className={styles.button} type="button" disabled={loading} onClick={() => { applyDraft({ ...structuredClone(draft), name: `${draft.name} copy` }, 'new', true); }} aria-label="Duplicate dashboard"><Copy/></button>{active && !named && <button className={styles.button} type="button" onClick={() => void exportPage()} aria-label="Export dashboard"><Download/></button>}<button className={styles.button} type="button" disabled={loading||(named!=null&&active?.editable===false)} onClick={startEditing}><Pencil/>Edit layout</button></>}
       </div>
     </div>
     {userName && !editing && <p className={`${styles.muted} mb-1`}>Welcome back, {userName}</p>}<h1 className={styles.title}>{draft.name}</h1>{page.description && <p className={styles.description}>{page.description}</p>}
     <div className={styles.filters}><label>Project<select className={styles.input} aria-label="Project scope" value={scope.project_id ?? ''} disabled={Boolean(active?.scope?.project_id) || saving} onChange={event => setScope({ include_archived: scope.include_archived, project_id: event.target.value ? Number(event.target.value) : undefined })}><option value="">All projects</option>{catalog?.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+      {named&&<label>Workflow<select className={styles.input} aria-label="Workflow scope" value={scope.workflow_id??''} disabled={Boolean(active?.scope?.workflow_id)||saving} onChange={event=>{const id=Number(event.target.value);const wf=catalog?.workflows.find(w=>w.id===id);setScope({...scope,workflow_id:wf?.id,project_id:wf?.project_id??scope.project_id});}}><option value="">All workflows</option>{catalog?.workflows.filter(w=>!scope.project_id||w.project_id===scope.project_id).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
       {isSnapshotOnly && !windowSettings.range && !windowSettings.from && !windowSettings.to && <span>Current snapshot</span>}{!page.metrics.length && dashboardBlocks(page).some(block => block.type === 'operation') && <span>Current inventory & last 24h activity</span>}
       {page.metrics.length > 0 && <><label>Time range<select className={styles.input} aria-label="Time range" value={windowSettings.range ?? (windowSettings.from || windowSettings.to ? 'custom' : 'all')} onChange={event => { const value = event.target.value; if (value === 'all') setWindow({ ...windowSettings, range: undefined, from: undefined, to: undefined }); else if (value === 'custom') setWindow({ ...windowSettings, range: undefined, from: new Date(Date.now() - 86400000).toISOString(), to: new Date().toISOString() }); else setWindow({ ...windowSettings, range: value as DashboardRange, from: undefined, to: undefined }); }}><option value="all">All time</option>{Object.entries(dashboardRangeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}<option value="custom">Custom dates</option></select></label>
         {!windowSettings.range && (windowSettings.from || windowSettings.to) && <><label>From (UTC)<input className={styles.input} type="datetime-local" value={windowSettings.from ? new Date(windowSettings.from).toISOString().slice(0, 16) : ''} onChange={event => setWindow({ ...windowSettings, from: event.target.value ? `${event.target.value}:00.000Z` : undefined })}/></label><label>To (UTC)<input className={styles.input} type="datetime-local" value={windowSettings.to ? new Date(windowSettings.to).toISOString().slice(0, 16) : ''} onChange={event => setWindow({ ...windowSettings, to: event.target.value ? `${event.target.value}:00.000Z` : undefined })}/></label></>}
@@ -190,7 +213,7 @@ export default function DashboardWorkspace() {
       {editing && <DashboardInspector draft={draft} block={selectedBlock ? findDashboardBlock(page, selectedBlock) : undefined} data={data} catalog={catalog} change={change} close={() => setSelectedBlock(null)}/>}
     </div>
     <DashboardDetails selected={inspection} data={data} page={page} catalog={catalog} resource={currentResource} recover={recover} close={() => setInspection(null)}/>
-    <Dialog open={newOpen} title="Start a dashboard" close={() => setNewOpen(false)}><div className={styles.insertList}><button className={styles.button} type="button" onClick={() => { applyDraft(blankDashboard(), 'new', true); setNewOpen(false); }}>Blank page</button><button className={styles.button} type="button" onClick={() => { const next = operationsDashboard(); next.name = 'My operational overview'; applyDraft(next, 'new', true); setNewOpen(false); }}>Operational overview template</button></div></Dialog>
+    <Dialog open={newOpen} title="Start a dashboard" close={() => setNewOpen(false)}><div className={styles.insertList}><button className={styles.button} type="button" onClick={() => { applyDraft(blankDashboard(), 'new', true); setNewOpen(false); }}>Blank page</button>{!named&&<button className={styles.button} type="button" onClick={() => { const next = operationsDashboard(); next.name = 'My operational overview'; applyDraft(next, 'new', true); setNewOpen(false); }}>Operational overview template</button>}</div></Dialog>
     <Dialog open={Boolean(insertColumn)} title="Add a block" close={() => setInsertColumn(null)}><input autoFocus className={`${styles.input} w-full`} aria-label="Find a block or metric" placeholder="Search blocks, metrics, or saved views…" value={search} onChange={event => setSearch(event.target.value)}/><div className={styles.insertList}>
       {(['heading', 'note', 'callout', 'divider', 'link', 'comparison'] as const).filter(matches).map(type => <button className={styles.button} type="button" key={type} disabled={type === 'comparison' && !page.metrics.length} onClick={() => insert(type === 'comparison' ? { id: dashboardId(), type, title: 'Metric comparison', binding_ids: page.metrics.slice(0, 4).map(metric => metric.id) } : type === 'link' ? { id: dashboardId(), type, title: 'Tasks board', url: '/tasks' } : type === 'divider' ? { id: dashboardId(), type } : { id: dashboardId(), type, text: type === 'heading' ? 'New heading' : '', surface: type === 'note' ? 'plain' : 'card' })}>{type[0].toUpperCase() + type.slice(1)}</button>)}
       {matches('task list') && <button className={styles.button} type="button" onClick={() => insert({ id: dashboardId(), type: 'task_list', title: 'Needs attention', statuses: ['blocked', 'stalled'], limit: 10 })}>task list</button>}

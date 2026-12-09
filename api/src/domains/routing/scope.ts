@@ -206,7 +206,8 @@ export async function detectDuplicateRoutingRule(
     workflowId: number | null;
     taskType: string | null;
     status: string;
-    agentId: number;
+    agentId: number|null;
+    personId?:number|null;
     priority: number;
     tenantId?: number | null;
     excludeId?: number;
@@ -216,8 +217,8 @@ export async function detectDuplicateRoutingRule(
     const tenant = await tenantPredicateFor(db, 'workflow_task_routing_rules', 'workflow_task_routing_rules', args.tenantId);
     const projectPredicate = args.projectId == null ? 'project_id IS NULL' : 'project_id = ?';
     const params: Array<number | string | null> = args.projectId == null
-      ? [args.workflowType, args.workflowId, args.workflowId, args.taskType, args.taskType, args.status, args.agentId, args.priority]
-      : [args.projectId, args.workflowType, args.workflowId, args.workflowId, args.taskType, args.taskType, args.status, args.agentId, args.priority];
+      ? [args.workflowType, args.workflowId, args.workflowId, args.taskType, args.taskType, args.status, args.agentId, args.personId??null, args.priority]
+      : [args.projectId, args.workflowType, args.workflowId, args.workflowId, args.taskType, args.taskType, args.status, args.agentId, args.personId??null, args.priority];
     let sql = `
       SELECT id
       FROM workflow_task_routing_rules
@@ -226,7 +227,7 @@ export async function detectDuplicateRoutingRule(
         AND ((workflow_id IS NULL AND ?::text IS NULL) OR workflow_id = ?)
         AND (task_type = ? OR (task_type IS NULL AND ?::text IS NULL))
         AND status = ?
-        AND agent_id = ?
+        AND agent_id IS NOT DISTINCT FROM ?::bigint AND person_id IS NOT DISTINCT FROM ?::bigint
         AND priority = ?
     `;
     if (typeof args.excludeId === 'number' && Number.isFinite(args.excludeId)) {
@@ -239,14 +240,14 @@ export async function detectDuplicateRoutingRule(
   }
 
   if (args.workflowId == null) return undefined;
-  const params: Array<number | string | null> = [args.workflowId, args.taskType, args.taskType, args.status, args.agentId, args.priority];
+  const params: Array<number | string | null> = [args.workflowId, args.taskType, args.taskType, args.status, args.agentId, args.personId??null, args.priority];
   let sql = `
     SELECT id
     FROM workflow_task_routing_rules
     WHERE workflow_id = ?
       AND (task_type = ? OR (task_type IS NULL AND ?::text IS NULL))
       AND status = ?
-      AND agent_id = ?
+      AND agent_id IS NOT DISTINCT FROM ?::bigint AND person_id IS NOT DISTINCT FROM ?::bigint
       AND priority = ?
   `;
   const tenant = await tenantPredicateFor(db, 'workflow_task_routing_rules', 'workflow_task_routing_rules', args.tenantId);
@@ -263,11 +264,12 @@ export function selectWorkflowScopedRoutingRuleRowSql(): string {
   return `
       SELECT trr.*, 'workflow_override' as rule_scope_kind, trr.agent_id as resolved_agent_id,
              s.name as workflow_name, s.project_id, p.name as project_name, s.workflow_type,
-             a.job_title as job_title, a.name as agent_name
+             a.job_title as job_title, a.name as agent_name, person.name AS person_name
       FROM workflow_task_routing_rules trr
       LEFT JOIN workflows s ON s.id = trr.workflow_id
       LEFT JOIN projects p ON p.id = s.project_id
       LEFT JOIN agents a ON a.id = trr.agent_id
+      LEFT JOIN people person ON person.id=trr.person_id
   `;
 }
 
@@ -281,11 +283,12 @@ export async function selectScopedRoutingRuleRowSql(db: Db): Promise<string> {
              COALESCE(trr.project_id, s.project_id) as project_id,
              p.name as project_name,
              COALESCE(trr.workflow_type, s.workflow_type) as workflow_type,
-             a.job_title as job_title, a.name as agent_name
+             a.job_title as job_title, a.name as agent_name, person.name AS person_name
       FROM workflow_task_routing_rules trr
       LEFT JOIN workflows s ON s.id = trr.workflow_id
       LEFT JOIN projects p ON p.id = COALESCE(trr.project_id, s.project_id)
       LEFT JOIN agents a ON a.id = trr.agent_id
+      LEFT JOIN people person ON person.id=trr.person_id
   `;
 }
 

@@ -120,7 +120,7 @@ export function registerRoutingTools(ctx: McpDomainContext) {
 
   registerTool(
     ['agent_hq_list_assignment_rules'],
-    'List assignment rules that map task type and status to agents for workflow-type defaults or workflow overrides. Non-admin MCP keys require routing_rules.read_project_scope or routing_rules.manage_project_scope and are limited to their assigned project. Optional tenant_id is super-admin MCP only.',
+    'List assignment rules that map task type and status to people or agents for workflow-type defaults or workflow overrides. Non-admin MCP keys require routing_rules.read_project_scope or routing_rules.manage_project_scope and are limited to their assigned project. Optional tenant_id is super-admin MCP only.',
     {
       ...tenantSelectorSchema,
       project_id: z.number().int().positive().optional().describe('Project ID'),
@@ -153,7 +153,7 @@ export function registerRoutingTools(ctx: McpDomainContext) {
 
   registerTool(
     ['agent_hq_create_assignment_rule'],
-    'Create an assignment rule that maps task type and status to an agent. Non-admin MCP keys require routing_rules.manage_project_scope and can only create rules in their assigned project. Optional tenant_id is super-admin MCP only.',
+    'Create an assignment rule that maps task type and status to an agent or a named user. Non-admin MCP keys require routing_rules.manage_project_scope and can only create rules in their assigned project. Optional tenant_id is super-admin MCP only.',
     {
       ...tenantSelectorSchema,
       workflow_id: z.number().int().positive().optional().describe('Workflow ID for workflow-specific overrides'),
@@ -162,6 +162,7 @@ export function registerRoutingTools(ctx: McpDomainContext) {
       task_type: taskTypeSchema.nullable().describe('Task type, or null for all task types'),
       status: z.string().min(1).describe('Task status'),
       agent_id: z.number().int().positive().optional().describe('Canonical agent target'),
+      person_id: z.number().int().positive().optional().describe('Eligible named user, mutually exclusive with agent_id and job_id'),
       job_id: z.number().int().positive().optional().describe('Legacy compat alias for agent_id'),
       enabled: z.boolean().optional().describe('Enabled flag'),
       priority: z.number().int().optional().describe('Rule priority'),
@@ -174,7 +175,7 @@ export function registerRoutingTools(ctx: McpDomainContext) {
 
   registerTool(
     ['agent_hq_update_assignment_rule'],
-    'Update an assignment rule that maps task type and status to an agent. Non-admin MCP keys require routing_rules.manage_project_scope and can only update rules that remain in their assigned project. Optional tenant_id is super-admin MCP only.',
+    'Update an assignment rule that maps task type and status to an agent or a named user. Non-admin MCP keys require routing_rules.manage_project_scope and can only update rules that remain in their assigned project. Optional tenant_id is super-admin MCP only.',
     {
       rule_id: z.number().int().positive().describe('Assignment rule ID'),
       ...tenantSelectorSchema,
@@ -184,6 +185,7 @@ export function registerRoutingTools(ctx: McpDomainContext) {
       task_type: taskTypeSchema.nullable().optional().describe('Task type, or null for all task types'),
       status: z.string().min(1).optional().describe('Task status'),
       agent_id: z.number().int().positive().optional().describe('Canonical agent target'),
+      person_id: z.number().int().positive().optional().describe('Eligible named user, mutually exclusive with agent_id and job_id'),
       job_id: z.number().int().positive().optional().describe('Legacy compat alias for agent_id'),
       enabled: z.boolean().optional().describe('Enabled flag'),
       priority: z.number().int().optional().describe('Rule priority'),

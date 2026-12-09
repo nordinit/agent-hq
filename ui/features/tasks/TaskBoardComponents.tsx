@@ -34,6 +34,8 @@ export interface BoardTask {
   priority: 'low' | 'medium' | 'high';
   agent_id?: number | null;
   assigned_agent_id?: number | null;
+  assigned_person_id?:number|null;
+  assigned_person_name?: string|null;
   assigned_agent_name?: string | null;
   active_agent_name?: string | null;
   project_id: number | null;
@@ -89,7 +91,7 @@ export function groupByJob(list: BoardTask[]): Record<string, BoardTask[]> {
 interface RelationshipPickerProps {
   task: BoardTask;
   relationshipTypes: TaskRelationshipTypeConfig[];
-  onLinkTask: (taskId: number, targetTaskId: number, relationshipTypeKey: string) => Promise<void>;
+  onLinkTask?: (taskId: number, targetTaskId: number, relationshipTypeKey: string) => Promise<void>;
 }
 
 interface TaskSearchResult {
@@ -186,7 +188,7 @@ export function RelationshipPicker({ task, relationshipTypes, onLinkTask }: Rela
     setAdding(id);
     setError(null);
     try {
-      await onLinkTask(task.id, id, selectedType.key);
+      await onLinkTask?.(task.id, id, selectedType.key);
       setOpen(false);
       setQuery('');
       setResults([]);
@@ -306,9 +308,9 @@ interface TaskCardProps {
   /** Receives the card's task, so one stable handler can serve every card. */
   onClick: (task: BoardTask) => void;
   relationshipTypes: TaskRelationshipTypeConfig[];
-  onLinkTask: (taskId: number, targetTaskId: number, relationshipTypeKey: string) => Promise<void>;
-  onRemoveBlocker: (taskId: number, blockerId: number) => Promise<void>;
-  onPause: (taskId: number) => Promise<void>;
+  onLinkTask?: (taskId: number, targetTaskId: number, relationshipTypeKey: string) => Promise<void>;
+  onRemoveBlocker?: (taskId: number, blockerId: number) => Promise<void>;
+  onPause?: (taskId: number) => Promise<void>;
   /** When true, shows workflow link badge on the card */
   showWorkflow?: boolean;
   outcomeMap: TaskOutcomeMetaMap;
@@ -403,8 +405,8 @@ export const TaskCard = memo(function TaskCard({ task, onClick, relationshipType
             paused
           </span>
         )}
-        {task.agent_name && (
-          <span className="text-xs text-slate-400 truncate max-w-[120px]">{task.agent_name}</span>
+        {(task.assigned_person_name || task.assigned_agent_name || task.agent_name) && (
+          <span className="text-xs text-slate-400 truncate max-w-[120px]">{task.assigned_person_name || task.assigned_agent_name || task.agent_name}</span>
         )}
         {task.active_instance_id && (
           <span className="text-xs px-2 py-1 rounded-full font-semibold bg-orange-900/60 text-orange-300" title={`Active instance #${task.active_instance_id}; open the task to confirm dispatch/start timestamps`}>
@@ -419,7 +421,7 @@ export const TaskCard = memo(function TaskCard({ task, onClick, relationshipType
                 e.stopPropagation();
                 if (!window.confirm('Pause this task? It will stop receiving new dispatches until resumed.')) return;
                 setPausing(true);
-                try { await onPause(task.id); } finally { setPausing(false); }
+                try { await onPause?.(task.id); } finally { setPausing(false); }
               }}
               disabled={pausing}
               className="flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300 transition-colors border border-amber-500/30 hover:border-amber-400/50 rounded px-1.5 py-1 disabled:opacity-50"
@@ -463,7 +465,7 @@ export const TaskCard = memo(function TaskCard({ task, onClick, relationshipType
                   {b.title}
                 </span>
                 <button
-                  onClick={e => { e.stopPropagation(); onRemoveBlocker(task.id, b.id); }}
+                  onClick={e => { e.stopPropagation(); onRemoveBlocker?.(task.id, b.id); }}
                   className="text-slate-600 hover:text-red-400 transition-colors shrink-0 opacity-0 group-hover/blocker:opacity-100"
                   title="Remove blocker"
                 >
@@ -490,13 +492,13 @@ export const TaskCard = memo(function TaskCard({ task, onClick, relationshipType
       )}
 
       {/* Link Task */}
-      <div className="mt-2 pt-2 border-t border-slate-700/60" onClick={e => e.stopPropagation()}>
+      {onLinkTask && <div className="mt-2 pt-2 border-t border-slate-700/60" onClick={e => e.stopPropagation()}>
         <RelationshipPicker
           task={task}
           relationshipTypes={relationshipTypes}
           onLinkTask={onLinkTask}
         />
-      </div>
+      </div>}
     </div>
   );
 });
@@ -569,9 +571,9 @@ interface BoardColumnProps {
   loadMoreScope?: string;
   onClickTask: (task: BoardTask) => void;
   relationshipTypes: TaskRelationshipTypeConfig[];
-  onLinkTask: (taskId: number, targetTaskId: number, relationshipTypeKey: string) => Promise<void>;
-  onRemoveBlocker: (taskId: number, blockerId: number) => Promise<void>;
-  onPause: (taskId: number) => Promise<void>;
+  onLinkTask?: (taskId: number, targetTaskId: number, relationshipTypeKey: string) => Promise<void>;
+  onRemoveBlocker?: (taskId: number, blockerId: number) => Promise<void>;
+  onPause?: (taskId: number) => Promise<void>;
   showWorkflow?: boolean;
   /** Whether to show column header (hidden on mobile when tab bar is present) */
   showHeader?: boolean;

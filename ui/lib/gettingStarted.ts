@@ -120,7 +120,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'Tasks',
         selectors: [target('tasks-board')],
         title: 'Create the task and follow its first run',
-        description: 'Use Create Task, enter “Draft a project introduction,” and choose the active workflow, type, and status from your rule. Open the task’s full page. Can’t start means the task is waiting before launch. Review and approve opens the blocking check. Once a run starts, its record shows who ran it, the outcome or failure reason, and a link to its chat.',
+        description: 'Use Create Task, enter “Draft a project introduction,” and choose the active workflow, type, and status from your rule. Choose Assignee to assign a person or agent. On the board, choose Me to see your own assignments. Open the task’s full page. Can’t start means the task is waiting before launch. Review and approve opens the blocking check. Once a run starts, its record shows who ran it, the outcome or failure reason, and a link to its chat.',
       },
       {
         id: 'context-run',
@@ -257,7 +257,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'Dashboard',
         selectors: [target('dashboard-toolbar')],
         title: 'How do I investigate a result?',
-        description: 'Select a dashboard and a Time range. Use Edit layout to add a task list that shows an outcome or task field. Select a task to open its full page. You can also pin a saved metric or report, or start a new dashboard from the Operational overview.',
+        description: 'Select a dashboard and a Time range. Use Edit layout to add a task list that shows an outcome or task field. Choose Me in the task list’s Assignee filter to show the signed-in viewer’s tasks. Select a task to open its full page. You can also pin a saved metric or report, or start a new dashboard from the Operational overview.',
       },
       {
         id: 'metrics',

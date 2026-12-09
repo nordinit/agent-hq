@@ -984,6 +984,8 @@ export interface Task {
   priority: 'low' | 'medium' | 'high';
   agent_id?: number | null;
   assigned_agent_id?: number | null;
+  assigned_person_id?: number|null;
+  assigned_person_name?:string|null;
   assigned_agent_name?: string | null;
   active_agent_name?: string | null;
   project_id: number | null;
@@ -1168,6 +1170,7 @@ export interface TaskLogPage<T> {
 }
 
 export interface TaskBoardQuery {
+  assignee?:string;
   projectId?: number | null;
   workflowIds?: number[];
   q?: string;
@@ -1663,6 +1666,8 @@ export interface RoutingTransition {
 }
 
 export interface TaskRoutingRule {
+  person_id?:number|null;
+  person_name?:string|null;
   id: number;
   project_id?: number;
   project_name?: string | null;
@@ -1838,6 +1843,8 @@ export interface WorkflowGraphLintFinding {
 }
 
 export interface WorkflowGraphAssignment {
+  person_id?:number;
+  person_name?:string|null;
   rule_id: number;
   task_type: string | null;
   agent_id: number | null;
@@ -1982,6 +1989,7 @@ export interface HypotheticalTrace {
     agent_id: number | null;
     agent_name: string | null;
     rule_id: number | null;
+    person_name?:string|null;
     candidates: Array<{ rule_id: number; agent_id: number | null; agent_name: string | null; task_type: string | null; priority: number; wins: boolean }>;
   } | null;
   notes: string[];

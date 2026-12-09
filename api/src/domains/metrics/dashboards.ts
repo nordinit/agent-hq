@@ -21,8 +21,8 @@ export const dashboardBlockSchema = z.discriminatedUnion('type', [
   z.object({ ...common, type: z.literal('comparison'), binding_ids: z.array(identity).min(1).max(10), rows: z.number().int().min(3).max(50).optional(), sort: z.enum(['label', 'value_desc', 'value_asc']).optional(), sort_by: identity.optional() }).strict(),
   z.object({ ...common, type: z.literal('operation'), operation: dashboardOperationSchema }).strict(),
   // A live list of matching tasks, newest first. It narrows the page scope; it does not widen it.
-  z.object({ ...common, type: z.literal('task_list'), workflow_id: z.number().int().positive().optional(), task_types: z.array(statusKey).max(20).optional(),
-    statuses: z.array(statusKey).min(1).max(20), limit: z.number().int().min(1).max(50).optional(),
+  z.object({ ...common, type: z.literal('task_list'), assignee:z.string().regex(/^(me|unassigned|(person|agent):[1-9]\d*)$/).optional(), workflow_id: z.number().int().positive().optional(), task_types: z.array(statusKey).max(20).optional(),
+    statuses: z.array(statusKey).max(20), limit: z.number().int().min(1).max(50).optional(),
     // What each row shows under the title: by default the blocker or latest outcome; or only the latest outcome; or one task field (e.g. a verdict).
     detail: z.discriminatedUnion('kind', [z.object({ kind: z.literal('outcome') }).strict(), z.object({ kind: z.literal('field'), key: statusKey }).strict()]).optional() }).strict(),
   z.object({ ...common, type: z.enum(['heading', 'note', 'callout']), text: z.string().max(12000) }).strict(),
@@ -31,6 +31,7 @@ export const dashboardBlockSchema = z.discriminatedUnion('type', [
 ]);
 export const dashboardSchema = z.object({
   version: z.literal(1),
+  share_with_people:z.boolean().optional(),
   description: z.string().max(2000).optional(),
   template: z.enum(['operations', 'agency', 'blank', 'imported']).optional(),
   scope: scopeSchema.optional(),
