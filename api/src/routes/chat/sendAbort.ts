@@ -1,3 +1,6 @@
+import { tenantGatewayAgent, agentGatewayUrl, resolveTenantDirectChat } from './tenantSocket';
+import { parseRunSessionKey, buildGatewayRunSessionKey } from '../../lib/sessionKeys';
+import { findAttachmentWithOwner } from './attachments';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../../db/client';
 import { runtimeTenantInsertColumns } from '../../lib/runtimeTenantScope';
@@ -23,6 +26,7 @@ import {gatewayWsPatchSession} from '../../runtimes/openclaw/gatewayClient';
 interface ChatInstanceRow {
   session_key: string;
   agent_session_key: string;
+  durable_run_id: string | null;
   agent_id: number;
   tenant_id: number | null;
   runtime_type: string | null;
@@ -40,7 +44,7 @@ interface ChatInstanceRow {
 async function loadChatInstance(instanceId: number): Promise<ChatInstanceRow | undefined> {
   const db = getDb();
   return await db.get(`
-    SELECT ji.session_key, ji.agent_id, ji.tenant_id, a.session_key AS agent_session_key,
+    SELECT ji.session_key, ji.durable_run_id, ji.agent_id, ji.tenant_id, a.session_key AS agent_session_key,
            a.runtime_type, a.runtime_config, a.name AS agent_name, a.job_title,
            a.openclaw_agent_id, a.preferred_provider, a.provider_connection_id,
            a.model, a.timeout_seconds, COALESCE(t.project_id, a.project_id) AS project_id
@@ -147,13 +151,36 @@ async function sendToInstance(
         return res.status(404).json({ ok: false, error: 'Instance not found' });
       }
       const tenantId=await resolveTenantIdFromRequest(db,req);
+      if (req.person && !await db.get('SELECT id FROM agents WHERE id = ? AND tenant_id = ? AND agent_kind <> ?', inst.agent_id, tenantId, 'external')) return res.status(404).json({error:'Agent runtime unavailable'});
       if(inst.tenant_id!==tenantId)return res.status(404).json({ok:false,error:'Instance not found'});
       await requirePublishedProfile(db,inst.agent_id,'agent_runtime',inst.agent_id);
+      let gatewayKey = resolveOpenClawSessionKey(inst.session_key || '', inst.agent_session_key);
+      let gatewayUrl: string | undefined;
+      if (req.person && resolveInstanceAbortTransport(inst.runtime_type) !== 'runtime') {
+        const run = parseRunSessionKey(inst.session_key);
+        const agent = await tenantGatewayAgent(db, inst.agent_id, tenantId);
+        if (!agent) return res.status(409).json({ error: 'Chat runtime target is unavailable' });
+        if (run) {
+          gatewayKey = run.instanceId === instanceId && (!run.durableRunId || run.durableRunId === inst.durable_run_id)
+            ? buildGatewayRunSessionKey(agent, run.shortKey) : null;
+        } else {
+          const target = await resolveTenantDirectChat(db, inst.agent_id, tenantId, inst.session_key);
+          gatewayKey = target?.gatewayKey ?? null;
+        }
+        if (!gatewayKey) return res.status(409).json({ error: 'Chat conversation is unavailable' });
+        gatewayUrl = await agentGatewayUrl(agent);
+      }
 
       let attachmentLines = '';
       if (attachmentIds.length > 0) {
-        const placeholders = attachmentIds.map(() => '?').join(',');
-        const attachments = await db.all(`SELECT * FROM chat_attachments WHERE id IN (${placeholders})`, ...attachmentIds) as Array<Record<string, unknown>>;
+        const attachments = [];
+        for (const id of new Set(attachmentIds)) {
+          const attachment = await findAttachmentWithOwner(db, id);
+          if (!attachment || (attachment.owner_tenant_id == null ? Boolean(req.person || req.mcpIdentity) : attachment.owner_tenant_id !== tenantId)) {
+            return res.status(404).json({ error: 'Attachment not found' });
+          }
+          attachments.push(attachment);
+        }
         for (const a of attachments) {
           await db.run('UPDATE chat_attachments SET instance_id = ?, agent_id = ? WHERE id = ?', instanceId, inst.agent_id, a.id);
         }
@@ -184,16 +211,16 @@ async function sendToInstance(
         return res.json({ ok: true, instance_id: dispatched.instanceId, transport: 'runtime' });
       }
 
-      const canonicalKey = resolveOpenClawSessionKey(inst.session_key, inst.agent_session_key);
-      if (!canonicalKey || inst.tenant_id == null) {
+      if (!gatewayKey || inst.tenant_id == null) {
         return res.status(409).json({ ok: false, error: 'Chat runtime target is unavailable' });
       }
       if(inst.model) {
-        const patch=await gatewayWsPatchSession({sessionKey:canonicalKey,model:inst.model});
+        const patch=await gatewayWsPatchSession({sessionKey:gatewayKey,model:inst.model,gatewayUrl});
         if(!patch.ok)return res.status(502).json({ok:false,error:'Could not apply the approved chat model.'});
       }
       const result = await sendOpenClawTurn({
-        sessionKey: canonicalKey,
+        sessionKey: gatewayKey,
+        gatewayUrl,
         message: fullMessage,
         instance: { db, id: instanceId, tenantId: inst.tenant_id },
       });
@@ -244,6 +271,7 @@ export function registerSendAbortRoutes(router: Router): void {
       const db = getDb();
       const agent = await resolveAgentRowById(agentId);
       if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
+      if (agent.agent_kind === 'external') return res.status(409).json({error:'This external agent has no connected chat runtime'});
       if(agent.tenant_id!==await resolveTenantIdFromRequest(db,req))return res.status(404).json({ok:false,error:'Agent not found'});
       await requirePublishedProfile(db,agentId,'agent_runtime',agentId);
 
@@ -294,6 +322,7 @@ export function registerSendAbortRoutes(router: Router): void {
       }
 
       const tenantId = await resolveTenantIdFromRequest(db, req);
+      if (inst.tenant_id !== tenantId) return res.status(404).json({ error: 'Instance not found' });
       const stopped = await stopInstanceExecution(db, instanceId, tenantId, 'stop');
       return res.json({
         ok: stopped.abortOk === true,

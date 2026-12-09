@@ -5,6 +5,9 @@ import { knownOperation } from '../access/operations';
 // These handlers resolve the tenant from the authenticated person. Global switches, host
 // files, provisioning, credential issuance and executable approvals use separate authority.
 const tenantResources = [
+  /^\/artifacts\/(?:tree|file|mkdir|rename|raw)$/,
+  /^\/chat\/(?:config|canonical-session\/\d+|sessions(?:\/\d+\/messages)?|agents\/\d+\/(?:send|runtime-transcript|chat-session\/rotate)|instances\/\d+\/(?:send|abort)|attachments(?:\/\d+\/download)?)$/,
+  /^\/sessions\/import\/instance\/\d+$/,
   /^\/projects(?:\/\d+(?:\/(?:archive|unarchive|cascade-check|context|jobs|metrics|audit))?)?$/,
   /^\/projects\/\d+(?:\/workflows\/\d+)?\/files(?:\/\d+(?:\/(?:versions|download))?)?$/,
   /^\/workflows(?:\/\d+(?:\/(?:close|complete|metrics|jobs(?:\/\d+)?|team(?:\/apply)?))?)?$/,
@@ -23,6 +26,8 @@ const tenantResources = [
 ];
 
 const tenantReads = [
+  /^\/sessions(?:\/\d+\/messages)?$/,
+  /^\/instances\/\d+\/(?:session-key|activity)$/,
   /^\/(?:stats|logs(?:\/instances)?|providers|provider-connections(?:\/registry)?|instances|execution\/(?:approvals|readiness|presets|operations)|mcp\/catalog)$/,
   /^\/agents(?:\/\d+(?:\/(?:skills|mcp-permissions|mcp-tool-allowlists))?)?$/,
   /^\/context\/(?:runs(?:\/\d+\/mcp-tools)?|(?:agents|tasks)\/\d+)$/,
@@ -67,6 +72,7 @@ export async function tenantOperatorAllowed(req: Request): Promise<boolean> {
     allowed = Object.keys(body).every(key => ['name', 'role', 'enabled', 'project_id', 'model', 'job_instructions'].includes(key));
   }
   if (/^\/agents\/\d+\/mcp-permissions(?:\/preview)?$/.test(path) && ['POST','PUT'].includes(req.method)) allowed = true;
+  if (/^\/instances\/\d+\/stop$/.test(path) && req.method === 'PUT') allowed = body.behavior === 'stop';
   if (!allowed) return false;
   // Legacy handlers also accept these IDs as secondary inputs. Validate those independently
   // of the primary resource so a local record cannot reference a different workspace.

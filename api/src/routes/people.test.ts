@@ -9,6 +9,11 @@ import {
   replaceAgentMcpPermissionPolicy,
 } from '../lib/mcpApiAuth';
 import agentsRouter from './agents';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import artifactsRouter from './artifacts';
+import chatRouter from './chat';
 import projectsRouter from './projects';
 import teamsRouter from './teams';
 import tasksRouter from './tasks';
@@ -33,6 +38,8 @@ beforeEach(async () => {
   app.use('/api/v1', authorizeMcpApiRequestIfPresent);
   app.use('/api/v1/people', peopleRouter);
   app.use('/api/v1/projects', projectsRouter);
+  app.use('/api/v1/artifacts', artifactsRouter);
+  app.use('/api/v1/chat', chatRouter);
   app.use('/api/v1/agents', agentsRouter);
   app.use('/api/v1/teams', teamsRouter);
   app.use('/api/v1/tasks', tasksRouter);
@@ -390,4 +397,57 @@ it('replaces the original activation link when a pending account becomes a tenan
   const session = await activate(promoted.body.invitation);
   expect(session.status).toBe(200);
   expect((await api('people/me', 'GET', undefined, session.body.token)).body).toMatchObject({tenant_operator:true, tenant_id:1});
+});
+
+it('opens only tenant-owned agent files and conversations with the named login', async () => {
+  const manager = await account('Morgan');
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'named-workspaces-'));
+  const previous = process.env.AGENT_HQ_WORKSPACE_PARENT;
+  process.env.AGENT_HQ_WORKSPACE_PARENT = parent;
+  try {
+    const root = path.join(parent, 'agency');
+    const other = path.join(parent, 'elsewhere');
+    fs.mkdirSync(root);
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(root, 'notes.md'), 'first draft');
+    fs.symlinkSync(path.join(other, 'absent'), path.join(root, 'linked'));
+    fs.writeFileSync(path.join(root, '.mcp.json'), 'private');
+    await db.run("UPDATE agents SET workspace_path=?, session_key='agent:agency:main' WHERE id=31",root);
+    await db.run("INSERT INTO agents(id,tenant_id,name,session_key,workspace_path) VALUES(32,2,'Elsewhere','agent:elsewhere:main',?)",other);
+    const mine = (url: string, method = 'GET', body?: object) => api(url,method,body,manager.token);
+    expect((await mine('artifacts/tree?agentId=31')).status).toBe(403);
+    expect((await mine('chat/sessions')).status).toBe(403);
+    await api('people/users/'+manager.id,'PUT',{operation:'make_operator'});
+    await db.run("UPDATE app_settings SET value='2' WHERE key='active_tenant_id'");
+    expect((await mine('artifacts/tree?agentId=31')).body).toMatchObject({children:[{name:'notes.md'}]});
+    expect((await mine('artifacts/file?agentId=31&path=notes.md','PUT',{content:'edited'})).status).toBe(200);
+    expect((await mine('artifacts/rename?agentId=31','POST',{oldPath:'notes.md',newPath:'draft.md'})).status).toBe(200);
+    expect((await mine('artifacts/file?agentId=31&path=draft.md')).body).toMatchObject({content:'edited'});
+    expect((await mine('artifacts/raw?agentId=31&path=.mcp.json')).status).toBe(403);
+    expect((await mine('artifacts/file?agentId=31&path=linked','PUT',{content:'denied'})).status).toBe(403);
+    expect(fs.existsSync(path.join(other,'absent'))).toBe(false);
+    expect((await mine('artifacts/tree?agentId=32')).status).toBe(404);
+    await db.run('UPDATE agents SET workspace_path=? WHERE id=32',path.join(root,'nested'));
+    expect((await mine('artifacts/tree?agentId=31')).status).toBe(403);
+    await db.run("UPDATE agents SET workspace_path='',openclaw_agent_id=NULL WHERE id=31");
+    expect((await mine('artifacts/tree?agentId=31')).body).toMatchObject({root:'',children:[]});
+    expect((await mine('chat/canonical-session/31')).status).toBe(200);
+    expect((await mine('chat/canonical-session/32')).status).toBe(404);
+    expect((await mine('chat/agents/32/chat-session/rotate','POST',{})).status).toBe(404);
+    expect((await mine('chat/agents/32/runtime-transcript')).status).toBe(404);
+    await db.run(`INSERT INTO chat_messages(id,tenant_id,agent_id,session_key,role,content,timestamp)
+      VALUES('own',1,31,'same-key','user','own','2026-01-01'),
+            ('other',2,32,'same-key','assistant','other','2026-01-02'),
+            ('conflict',2,31,'same-key','assistant','conflicting ownership','2026-01-03')`);
+    expect((await mine('chat/sessions/0/messages?session_key=same-key')).body).toEqual([expect.objectContaining({id:'own'})]);
+    expect((await mine('chat/sessions')).body).toEqual([expect.objectContaining({last_message:'own'})]);
+    await db.run('INSERT INTO agent_additional_projects(agent_id,project_id,tenant_id) VALUES(31,2,1)');
+    for (const projectId of [1,2]) {
+      expect((await mine('chat/sessions?project_id='+projectId)).body).toEqual([expect.objectContaining({agent_id:31,last_message:'own'})]);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_HQ_WORKSPACE_PARENT;
+    else process.env.AGENT_HQ_WORKSPACE_PARENT = previous;
+    fs.rmSync(parent, {recursive:true,force:true});
+  }
 });

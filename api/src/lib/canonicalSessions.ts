@@ -7,7 +7,7 @@ import {
   type IngestResult,
   type AdapterSource,
 } from './sessionAdapters';
-import { resolveRuntimeTenantId, tenantInsertColumns, tenantUpsertUpdateSql } from './runtimeTenantScope';
+import { chatMessageTenantScope, resolveRuntimeTenantId, tenantInsertColumns, tenantUpsertUpdateSql } from './runtimeTenantScope';
 import { toCanonicalTimestamp } from './timestamps';
 import { type Db } from "../db/adapter/types";
 
@@ -283,12 +283,14 @@ async function insertFailurePlaceholderMessage(
 
 
 export async function syncSessionMessagesFromChatMessages(db: Db, sessionId: number, instanceId: number): Promise<number> {
+  const tenantId = await resolveRuntimeTenantId(db, { instanceId });
+  const scope = tenantId ? await chatMessageTenantScope(db, 'chat_messages', tenantId) : { sql: '1 = 1', params: [] };
   const rows = await db.all(`
     SELECT id, role, event_type, event_meta, content, timestamp
       FROM chat_messages
-     WHERE instance_id = ?
+     WHERE instance_id = ? AND ${scope.sql}
      ORDER BY timestamp ASC, id ASC
-  `, instanceId) as Array<{
+  `, instanceId, ...scope.params) as Array<{
     id: number | string;
     role: string | null;
     event_type: string | null;
@@ -398,9 +400,13 @@ export async function upsertCanonicalSessionForInstance(
       token_output = COALESCE(excluded.token_output, sessions.token_output),
       metadata = CASE WHEN excluded.metadata != '{}' THEN excluded.metadata ELSE sessions.metadata END,
       updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
+    ${tenant.columnSql ? `WHERE sessions.tenant_id = excluded.tenant_id
+      OR (sessions.tenant_id IS NULL AND sessions.instance_id = excluded.instance_id
+        AND sessions.agent_id = excluded.agent_id)` : ''}
   `, ...tenant.values, externalKey, runtime, row.agent_id, row.task_id, row.id, row.project_id, status, deriveTitle(row), startedAt, endedAt, row.token_input, row.token_output, buildMetadata(row));
 
   const session = await db.get(`SELECT * FROM sessions WHERE external_key = ?`, externalKey) as CanonicalSessionRow | undefined;
+  if (tenant.columnSql && session && session.tenant_id !== tenantId) throw new SessionIngestTenantError();
   return session ?? null;
 }
 

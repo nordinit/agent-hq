@@ -215,74 +215,48 @@ export async function insertRuntimeLog(
   `, ...values);
 }
 
-export async function sessionTenantScope(
-  db: Db,
-  alias: string,
-  tenantId: number,
-): Promise<{ sql: string; params: unknown[] }> {
-  const conditions: string[] = [];
-  const params: unknown[] = [];
-  if (await hasTenantId(db, 'sessions')) {
-    conditions.push(`${alias}.tenant_id = ?`);
-    params.push(tenantId);
+// Legacy chat rows can have a null tenant_id. Resolve them through their recorded parents,
+// requiring every available ownership signal to agree before exposing the row or its preview.
+async function conversationTenantScope(db: Db, table: 'sessions' | 'chat_messages', alias: string, tenantId: number) {
+  const matches: string[] = [];
+  const conflicts: string[] = [];
+  if (await hasTenantId(db, table)) {
+    matches.push(`${alias}.tenant_id = ?`);
+    conflicts.push(`(${alias}.tenant_id IS NOT NULL AND ${alias}.tenant_id <> ?)`);
   }
-  // Every pushTenantSubquery call MUST be awaited. It appends to `conditions` AND to
-  // `params`, so an unawaited call defers both appends to a later microtask — and whether
-  // they land before `conditions.join(' OR ')` freezes the SQL string comes down to whether
-  // the builder happens to await something else first.
-  //
-  // That is what made the missing awaits so treacherous here. Three of the four builders in
-  // this file await a tableExists() query after their pushTenantSubquery calls, and a
-  // database round trip is more than enough for the pending appends to land, so they stayed
-  // correct BY ACCIDENT. instanceTenantScope, which returns immediately, did not: it emitted
-  // SQL with its task_id and agent_id branches dropped, and a `params` array that then grew
-  // past the placeholder count, because `params` is returned by reference and the appends
-  // arrived after the caller already held it.
-  //
-  // So the failure takes two shapes, neither visible to the compiler: tenant scope silently
-  // narrowed by a missing OR-branch, and a bind count that drifts out of step with the SQL
-  // (which PostgreSQL rejects outright). The accidental correctness is the worse half — any
-  // refactor that removed or reordered a later await would break tenant scoping in a builder
-  // that looks untouched.
-  await pushTenantSubquery(db, conditions, params, `${alias}.task_id IN (SELECT id FROM tasks WHERE tenant_id = ?)`, ['tasks'], tenantId);
-  await pushTenantSubquery(db, conditions, params, `${alias}.agent_id IN (SELECT id FROM agents WHERE tenant_id = ?)`, ['agents'], tenantId);
-  await pushTenantSubquery(db, conditions, params, `${alias}.project_id IN (SELECT id FROM projects WHERE tenant_id = ?)`, ['projects'], tenantId);
-  if (await tableExists(db, 'job_instances') && await hasTenantId(db, 'tasks') && await hasTenantId(db, 'agents')) {
-    conditions.push(`${alias}.instance_id IN (
-      SELECT ji.id
-      FROM job_instances ji
-      LEFT JOIN tasks t ON t.id = ji.task_id
-      LEFT JOIN agents a ON a.id = ji.agent_id
-      WHERE t.tenant_id = ? OR a.tenant_id = ?
-    )`);
-    params.push(tenantId, tenantId);
+  const parents = table === 'sessions' ? ['agent', 'task', 'project'] : ['agent'];
+  for (const parent of parents) {
+    if (!await hasTenantId(db, parent + 's')) continue;
+    matches.push(`${alias}.${parent}_id IN (SELECT id FROM ${parent}s WHERE tenant_id = ?)`);
+    conflicts.push(`EXISTS (SELECT 1 FROM ${parent}s p WHERE p.id = ${alias}.${parent}_id AND p.tenant_id <> ?)`);
   }
-  return conditions.length ? { sql: `(${conditions.join(' OR ')})`, params } : { sql: '1 = 1', params: [] };
+  if (await tableExists(db, 'job_instances')) {
+    const joins: string[] = [];
+    const owners: string[] = [];
+    if (await hasTenantId(db, 'job_instances')) owners.push('ji.tenant_id');
+    for (const parent of ['agent','task']) {
+      if (!await hasTenantId(db, parent + 's')) continue;
+      joins.push(`LEFT JOIN ${parent}s ${parent} ON ${parent}.id = ji.${parent}_id`);
+      owners.push(`${parent}.tenant_id`);
+    }
+    if (owners.length) {
+      const source = `FROM job_instances ji ${joins.join(' ')}`;
+      matches.push(`${alias}.instance_id IN (SELECT ji.id ${source} WHERE COALESCE(${owners.join(', ')}) = ?)`);
+      conflicts.push(`EXISTS (SELECT 1 ${source} WHERE ji.id = ${alias}.instance_id AND
+        (${owners.map(owner => `${owner} <> ?`).join(' OR ')}))`);
+    }
+  }
+  if (!matches.length) return { sql: '1 = 0', params: [] };
+  const sql = `((${matches.join(' OR ')}) AND NOT (${conflicts.join(' OR ')}))`;
+  return { sql, params: Array((sql.match(/\?/g) ?? []).length).fill(tenantId) as number[] };
 }
 
-export async function chatMessageTenantScope(
-  db: Db,
-  alias: string,
-  tenantId: number,
-): Promise<{ sql: string; params: unknown[] }> {
-  const conditions: string[] = [];
-  const params: unknown[] = [];
-  if (await hasTenantId(db, 'chat_messages')) {
-    conditions.push(`${alias}.tenant_id = ?`);
-    params.push(tenantId);
-  }
-  await pushTenantSubquery(db, conditions, params, `${alias}.agent_id IN (SELECT id FROM agents WHERE tenant_id = ?)`, ['agents'], tenantId);
-  if (await tableExists(db, 'job_instances') && await hasTenantId(db, 'tasks') && await hasTenantId(db, 'agents')) {
-    conditions.push(`${alias}.instance_id IN (
-      SELECT ji.id
-      FROM job_instances ji
-      LEFT JOIN tasks t ON t.id = ji.task_id
-      LEFT JOIN agents a ON a.id = ji.agent_id
-      WHERE t.tenant_id = ? OR a.tenant_id = ?
-    )`);
-    params.push(tenantId, tenantId);
-  }
-  return conditions.length ? { sql: `(${conditions.join(' OR ')})`, params } : { sql: '1 = 1', params: [] };
+export function sessionTenantScope(db: Db, alias: string, tenantId: number) {
+  return conversationTenantScope(db, 'sessions', alias, tenantId);
+}
+
+export function chatMessageTenantScope(db: Db, alias: string, tenantId: number) {
+  return conversationTenantScope(db, 'chat_messages', alias, tenantId);
 }
 
 export async function instanceTenantScope(

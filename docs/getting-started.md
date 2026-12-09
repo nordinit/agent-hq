@@ -14,7 +14,7 @@ Run `agent-hq open` and sign in with the token printed by `agent-hq token`. Guid
 
 To give someone operator access across their tenant, sign in as the installation operator or an existing tenant operator. Open **Settings → People → Users**, select the person, and choose **Grant tenant operator**. For a new account, select **Tenant operator** when inviting them. They sign in with their own credentials. Use **Remove tenant operator** on the same screen to revoke access. Their workspace owner flag and custom role assignments are independent.
 
-Tenant operators can administer tenant projects, workflows, tasks, routing, teams, people and the tenant capability registry. The installation operator controls tenant switching, host execution approvals, runtime provisioning, gateway chat, host files and installation settings.
+Tenant operators can administer tenant projects, workflows, tasks, routing, teams, people and the tenant capability registry. Open **Workspaces** to browse and edit an agent’s connected files, or **Chat** to reopen a conversation or start a turn with a managed agent. Both tabs use the signed-in person’s tenant across project filters. The installation operator controls tenant switching, host execution approvals, runtime provisioning, host files outside agent workspaces and installation settings.
 
 
 1. Sign in as the operator and open **Settings → People**. To establish the first named administrator, choose **Invite person**, enter their name and login email, and select **Workspace owner**.

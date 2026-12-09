@@ -20,7 +20,7 @@ export function registerMessagesHistoryRoutes(router: Router): void {
     }
 
     const agent = await resolveAgentRowById(agentId);
-    if (!agent) {
+    if (!agent || agent.tenant_id !== await resolveTenantIdFromRequest(getDb(), req)) {
       return res.status(404).json({ error: 'Agent not found' });
     }
 
@@ -50,6 +50,9 @@ export function registerMessagesHistoryRoutes(router: Router): void {
       const channel = typeof req.query.channel === 'string' && req.query.channel.trim()
         ? req.query.channel.trim()
         : 'web';
+      if (!await db.get('SELECT id FROM agents WHERE id = ? AND tenant_id = ?', agentId, tenantId)) {
+        return res.status(404).json({ error: 'Agent not found' });
+      }
       const since = await getChatSessionStartedAt(agentId, channel);
       const limit = Number(req.query.limit ?? 500);
 
@@ -70,7 +73,7 @@ export function registerMessagesHistoryRoutes(router: Router): void {
       if (!Number.isFinite(agentId)) return res.status(400).json({ error: 'Invalid agent id' });
 
       const agent = await resolveAgentRowById(agentId);
-      if (!agent) return res.status(404).json({ error: 'Agent not found' });
+      if (!agent || agent.tenant_id !== await resolveTenantIdFromRequest(getDb(), req)) return res.status(404).json({ error: 'Agent not found' });
 
       const channel = typeof req.body?.channel === 'string' && req.body.channel.trim()
         ? req.body.channel.trim()
@@ -103,7 +106,7 @@ export function registerMessagesHistoryRoutes(router: Router): void {
     try {
       const db = getDb();
       const tenantId = await resolveTenantIdFromRequest(db, req);
-      return res.json(await listChatSessions(db, { ...req.query, tenantId }));
+      return res.json(await listChatSessions(db, { ...req.query, tenantId, sharedDirectChats: req.person?.tenant_operator === true }));
     } catch (err) {
       return res.status(500).json({ error: String(err) });
     }

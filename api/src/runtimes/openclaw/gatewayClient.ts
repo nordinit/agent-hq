@@ -442,6 +442,7 @@ function normalizeOpenClawFastMode(fastMode: boolean | null | undefined): boolea
 }
 
 export async function gatewayWsPatchSession(params: {
+  gatewayUrl?: string;
   sessionKey: string;
   model?: string | null;
   thinking?: string | null;
@@ -469,7 +470,7 @@ export async function gatewayWsPatchSession(params: {
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) return { ok: false, error: 'Session configuration deadline exceeded' };
     const result = await gatewayRpcCall({
-      method: 'sessions.patch', rpcParams, timeoutMs: remainingMs,
+      method: 'sessions.patch', rpcParams, timeoutMs: remainingMs, gatewayUrl: params.gatewayUrl,
       displayName: 'Agent HQ Runtime Config', retryOnDisconnect: false,
     });
     if (result.ok) return { ok: true };

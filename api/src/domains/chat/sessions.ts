@@ -105,7 +105,7 @@ export async function buildDerivedDirectSessionKey(
 
 export async function listChatSessions(
   db: Db,
-  query: { agent_id?: unknown; instance_id?: unknown; project_id?: unknown; limit?: unknown; offset?: unknown; tenantId?: number },
+  query: { agent_id?: unknown; instance_id?: unknown; project_id?: unknown; limit?: unknown; offset?: unknown; tenantId?: number; sharedDirectChats?: boolean },
 ): Promise<Array<Record<string, unknown>>> {
   const agentId = readOptionalPositiveInteger(query.agent_id);
   const instanceId = readOptionalPositiveInteger(query.instance_id);
@@ -116,13 +116,19 @@ export async function listChatSessions(
   const tenantId = query.tenantId;
   const jobInstanceColumns = await sharedTableColumns(db, 'job_instances');
   const hasJobInstanceDurableRunId = jobInstanceColumns.includes('durable_run_id');
+  const sharedDirectChats = query.sharedDirectChats === true && projectId !== null;
+  const memberAgent = (column: string) =>
+    `EXISTS (SELECT 1 FROM agent_project_memberships m WHERE m.agent_id = ${column} AND m.project_id = ?)`;
   const canonicalFilters = [
     '(?::text IS NULL OR s.agent_id = ?)',
     '(?::text IS NULL OR s.instance_id = ?)',
-    '(?::text IS NULL OR s.project_id = ?)',
+    sharedDirectChats
+      ? `(s.project_id = ? OR (s.project_id IS NULL AND s.task_id IS NULL AND ji.task_id IS NULL AND ${memberAgent('s.agent_id')}))`
+      : '(?::text IS NULL OR s.project_id = ?)',
   ];
   const canonicalTenant = tenantId ? await sessionTenantScope(db, 's', tenantId) : { sql: '1 = 1', params: [] };
 
+  const previewTenant = tenantId ? await chatMessageTenantScope(db, 'cm_last', tenantId) : { sql: '1 = 1', params: [] };
   const canonicalRows = await db.all(`
     WITH canonical_sessions AS (
       SELECT
@@ -165,11 +171,12 @@ export async function listChatSessions(
         (cs.instance_id IS NOT NULL AND cm_last.instance_id = cs.instance_id)
         OR (cs.instance_id IS NULL AND cm_last.session_key = cs.session_key)
       )
+      AND cm_last.agent_id = cs.agent_id AND ${previewTenant.sql}
       ORDER BY cm_last.timestamp DESC
       LIMIT 1
     )
     ORDER BY cs.last_activity DESC
-  `, agentId, agentId, instanceId, instanceId, projectId, projectId, ...canonicalTenant.params, queryLimit) as Array<Record<string, unknown>>;
+  `, agentId, agentId, instanceId, instanceId, projectId, projectId, ...canonicalTenant.params, queryLimit, ...previewTenant.params) as Array<Record<string, unknown>>;
 
   const rawLimit = queryLimit;
 
@@ -188,8 +195,11 @@ export async function listChatSessions(
     params.push(instanceId);
   }
   if (projectId) {
-    filters.push('t.project_id = ?');
+    filters.push(sharedDirectChats
+      ? `(t.project_id = ? OR (ji.task_id IS NULL AND ${memberAgent('cm.agent_id')}))`
+      : 't.project_id = ?');
     params.push(projectId);
+    if (sharedDirectChats) params.push(projectId);
   }
   if (tenantId) {
     const rawTenant = await chatMessageTenantScope(db, 'cm', tenantId);
@@ -199,8 +209,8 @@ export async function listChatSessions(
   filters.push(`NOT EXISTS (
     SELECT 1
     FROM sessions sx
-    WHERE (cm.instance_id IS NOT NULL AND sx.instance_id = cm.instance_id)
-       OR (${hasSessionKey ? 'cm.session_key IS NOT NULL AND cm.session_key != \'\' AND sx.external_key = cm.session_key' : '0'})
+    WHERE sx.agent_id = cm.agent_id AND ((cm.instance_id IS NOT NULL AND sx.instance_id = cm.instance_id)
+       OR (${hasSessionKey ? 'cm.session_key IS NOT NULL AND cm.session_key != \'\' AND sx.external_key = cm.session_key' : '0'}))
   )`);
   params.push(rawLimit);
 

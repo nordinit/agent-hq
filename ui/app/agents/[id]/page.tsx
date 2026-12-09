@@ -749,6 +749,9 @@ export default function AgentDetailPage() {
           <div className="flex items-center justify-between"><h2 className="font-semibold">External identity</h2>
             <Button size="sm" onClick={() => setEditMode(true)}>Edit identity</Button></div>
           <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+            <div><dt className="text-slate-400">Chat</dt><dd>No runtime connected</dd></div>
+            <div><dt className="text-slate-400">Workspace</dt><dd>{agent.workspace_path || agent.openclaw_agent_id
+              ? <Link href={`/workspaces?agentId=${id}&project_id=all`} className="text-amber-300">Open workspace</Link> : 'No workspace connected'}</dd></div>
             <div><dt className="text-slate-400">Role</dt><dd>{agent.role}</dd></div>
             <div><dt className="text-slate-400">OAuth consent</dt><dd>{agent.oauth_selectable ? 'Selectable' : 'Off'}</dd></div>
             <div><dt className="text-slate-400">API key</dt><dd>{agent.has_active_api_key ? 'Active' : 'None active'}</dd></div>
@@ -1460,6 +1463,7 @@ export default function AgentDetailPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {identityHeader}
         <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/workspaces?agentId=${id}&project_id=all`} className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-amber-300">Workspace</Link>
           <Link href={chatFilterHref(agent.project_id, agent.id, true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-sm text-amber-300 hover:bg-slate-800">
             <MessageSquare className="h-4 w-4" /> Chat
           </Link>

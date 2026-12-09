@@ -95,6 +95,11 @@ jest.mock('ws', () => ({
   WebSocketServer: class MockWebSocketServer {},
 }));
 
+import type { IncomingMessage } from 'http';
+import { createChatWebSocketVerifier } from '../lib/apiAuth';
+import { operatorSessionCookieName } from '../lib/operatorSession';
+import { approveExecutableFixture } from '../test-support/executionFixtures';
+import { digest } from '../domains/people/accounts';
 import { setupChatProxy } from './chat';
 import { __resetGatewayConnectionPoolForTests } from '../runtimes/openclaw/gatewayClient';
 import { stopInstanceExecution } from '../domains/runs/stopInstanceExecution';
@@ -176,7 +181,7 @@ function writeDirectSessionJsonl(sessionKey: string, lines: Array<Record<string,
   return sessionFile;
 }
 
-function connectProxyClient(): MockClientSocket {
+function connectProxyClient(req = {}): MockClientSocket {
   let connectionHandler: ((client: MockClientSocket, req: unknown) => void) | null = null;
   const server = {
     on: jest.fn((event: string, handler: (client: MockClientSocket, req: unknown) => void) => {
@@ -189,7 +194,7 @@ function connectProxyClient(): MockClientSocket {
   proxyClients.push(client);
   if (!connectionHandler) throw new Error('setupChatProxy did not register a connection handler');
   const handler = connectionHandler as (client: MockClientSocket, req: unknown) => void;
-  handler(client, {});
+  handler(client, req);
   return client;
 }
 
@@ -217,6 +222,56 @@ describe('chat websocket live structured persistence', () => {
       process.env.OPENCLAW_HOME = previousOpenClawHome;
     }
     fs.rmSync(openclawHome, { recursive: true, force: true });
+  });
+
+  it('binds the named login to one recorded conversation and checks revocation before forwarding events', async () => {
+    const key = 'agent:atlas:web:direct:abc';
+    const token = 'hq_person_' + 'a'.repeat(43);
+    await db.run("INSERT INTO people (id,tenant_id,name,email,tenant_operator) VALUES (91,?,'Manager','manager@test.example',true)", TENANT_ID);
+    await db.run("INSERT INTO person_sessions(token_hash,person_id,expires_at) VALUES (?,91,now()+interval '1 hour')",digest(token));
+    await db.run("INSERT INTO canonical_chat_sessions(agent_id,channel,session_key) VALUES(2,'web',?)",key);
+    const operatorToken = 'o'.repeat(64);
+    const verify = createChatWebSocketVerifier({mode:'enforce',operatorToken},new Set());
+    const cookie = operatorSessionCookieName(operatorToken) + '_person=' + token;
+    const request = (sessionKey: string) => ({
+      url: '/api/v1/chat/ws?' + new URLSearchParams({agentId:'2',sessionKey}),
+      headers: {cookie,host:'localhost:3501'},
+    } as IncomingMessage);
+    const authenticate = (req: IncomingMessage, origin = 'http://localhost:3500') =>
+      new Promise<boolean>(resolve => verify({req,origin},resolve));
+
+    await db.run("INSERT INTO tenants(id,name,slug) VALUES(38,'Other','other')");
+    await db.run("INSERT INTO agents(id,tenant_id,name,session_key,openclaw_agent_id) VALUES(3,38,'Other','agent:other:main','other')");
+    expect(await authenticate(request('agent:other:main'))).toBe(false);
+    expect(await authenticate(request('agent:atlas:web:direct:unknown'))).toBe(false);
+    expect(await authenticate(request(key),'https://other.example')).toBe(false);
+    const req = request(key);
+    expect(await authenticate(req)).toBe(true);
+    const client = connectProxyClient(req);
+    await waitForAsyncFrames();
+    await client.emit('message', Buffer.from(JSON.stringify({type:'chat.history',sessionKey:key})));
+    await waitForAsyncFrames();
+    const gw = gatewaySockets[0];
+    const event = (sessionKey?: string) => gw.emit('message',Buffer.from(JSON.stringify({
+      type:'event',event:'chat',payload:{sessionKey,state:'delta',message:{role:'assistant',content:'reply'}},
+    })));
+    await event('agent:elsewhere:main');
+    await event();
+    expect(client.sent.some(frame => frame.type === 'chat')).toBe(false);
+    await approveExecutableFixture(db, TENANT_ID, 2, 'agent_runtime', 2);
+    await client.emit('message',Buffer.from(JSON.stringify({type:'chat.send',sessionKey:key,message:'Hello Atlas'})));
+    await waitForAsyncFrames();
+    expect(sentGatewayRequests).toContainEqual(expect.objectContaining({
+      method:'chat.send', params:expect.objectContaining({sessionKey:key,message:'Hello Atlas'}),
+    }));
+    await event(key);
+    expect(client.sent).toContainEqual(expect.objectContaining({type:'chat',delta:'reply'}));
+    await db.run("UPDATE people SET tenant_operator=false WHERE id=91");
+    const count = client.sent.length;
+    await event(key);
+    expect(client.sent).toHaveLength(count);
+    expect(client.readyState).toBe(MockGatewaySocket.CLOSED);
+    expect(await authenticate(request(key))).toBe(false);
   });
 
   it('ingests direct Atlas structured rows from JSONL before final without a history refresh', async () => {

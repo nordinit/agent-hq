@@ -21,8 +21,8 @@ import os from 'os';
 import { Readable } from 'stream';
 import { getDb } from '../db/client';
 import { WORKSPACE_ROOT as DEFAULT_WORKSPACE_ROOT } from '../config';
-import { isAllowedWorkspacePath } from './hostPathPolicy';
-import { resolveAndValidate, WorkspaceBoundaryError } from './workspaceBoundary';
+import { isAllowedWorkspacePath, isPathWithin } from './hostPathPolicy';
+import { realpathBestEffort, resolveAndValidate, WorkspaceBoundaryError } from './workspaceBoundary';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -146,7 +146,13 @@ function sortTreeNodes(nodes: TreeNode[]): TreeNode[] {
   return nodes;
 }
 
-function buildTree(dirPath: string, relBase: string, depth: number): TreeNode[] {
+const runtimeFiles = new Set(['.git', '.claude', '.agents', '.codex', '.hermes', '.openclaw', '.mcp.json', '.agent-hq', '.claude-plugin', '.npmrc', '.netrc', '.env']);
+function isRuntimeFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  return runtimeFiles.has(lower) || (lower.startsWith('.env.') && lower !== '.env.example');
+}
+
+function buildTree(dirPath: string, relBase: string, depth: number, tenantFiles = false): TreeNode[] {
   if (depth <= 0) return [];
   let entries: fs.Dirent[];
   try {
@@ -157,11 +163,12 @@ function buildTree(dirPath: string, relBase: string, depth: number): TreeNode[] 
   const nodes: TreeNode[] = [];
   for (const entry of entries) {
     const name = entry.name;
+    if (tenantFiles && isRuntimeFile(name)) continue;
     const relPath = relBase ? `${relBase}/${name}` : name;
     const fullPath = path.join(dirPath, name);
     if (entry.isDirectory()) {
       if (EXCLUDE_DIRS.has(name)) continue;
-      const children = buildTree(fullPath, relPath, depth - 1);
+      const children = buildTree(fullPath, relPath, depth - 1, tenantFiles);
       nodes.push({ name, path: relPath, type: 'dir', children });
     } else if (entry.isFile()) {
       if (name.endsWith('.pyc')) continue;
@@ -189,8 +196,24 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
   readonly root: string;
   readonly isRemote = false;
 
-  constructor(workspaceRoot: string) {
+  constructor(workspaceRoot: string, private readonly tenantFiles = false) {
     this.root = workspaceRoot;
+  }
+
+  private filePath(relativePath: string): string {
+    const target = safePath(relativePath, this.root);
+    if (!this.tenantFiles) return target;
+    const relative = path.relative(this.root, target);
+    if (!relative) throw new PathTraversalError('Select a file or folder inside the workspace');
+    let current = this.root;
+    for (const part of relative.split(path.sep)) {
+      current = path.join(current, part);
+      const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+      if (isRuntimeFile(part) || stat?.isSymbolicLink() || (stat?.isFile() && stat.nlink > 1)) {
+        throw new PathTraversalError('This path is outside the editable workspace');
+      }
+    }
+    return target;
   }
 
   async readDocs(filenames: string[]): Promise<DocResult[]> {
@@ -199,7 +222,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
         return { filename, content: null, exists: false };
       }
       try {
-        const filePath = safePath(filename, this.root);
+        const filePath = this.filePath(filename);
         const content = fs.readFileSync(filePath, 'utf-8');
         return { filename, content, exists: true };
       } catch {
@@ -209,12 +232,12 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
   }
 
   async tree(depth = 4): Promise<{ root: string; children: TreeNode[] }> {
-    const children = buildTree(this.root, '', depth);
+    const children = buildTree(this.root, '', depth, this.tenantFiles);
     return { root: this.root, children };
   }
 
   async readFile(relPath: string): Promise<FileReadResult> {
-    const fullPath = safePath(relPath, this.root);
+    const fullPath = this.filePath(relPath);
     if (!fs.existsSync(fullPath)) {
       throw new FileNotFoundError(`File not found: ${relPath}`);
     }
@@ -235,7 +258,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
   }
 
   async writeFile(relPath: string, content: string): Promise<FileWriteResult> {
-    const fullPath = safePath(relPath, this.root);
+    const fullPath = this.filePath(relPath);
     const dir = path.dirname(fullPath);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(fullPath, content, 'utf8');
@@ -244,7 +267,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
   }
 
   async deleteFile(relPath: string): Promise<{ ok: boolean; path: string }> {
-    const fullPath = safePath(relPath, this.root);
+    const fullPath = this.filePath(relPath);
     if (!fs.existsSync(fullPath)) {
       throw new FileNotFoundError(`File not found: ${relPath}`);
     }
@@ -258,14 +281,14 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
   }
 
   async mkdir(relPath: string): Promise<{ ok: boolean; path: string }> {
-    const fullPath = safePath(relPath, this.root);
+    const fullPath = this.filePath(relPath);
     fs.mkdirSync(fullPath, { recursive: true });
     return { ok: true, path: relPath };
   }
 
   async rename(oldPath: string, newPath: string): Promise<{ ok: boolean; oldPath: string; newPath: string }> {
-    const fullOldPath = safePath(oldPath, this.root);
-    const fullNewPath = safePath(newPath, this.root);
+    const fullOldPath = this.filePath(oldPath);
+    const fullNewPath = this.filePath(newPath);
     if (!fs.existsSync(fullOldPath)) {
       throw new FileNotFoundError(`File not found: ${oldPath}`);
     }
@@ -278,7 +301,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
   }
 
   async rawFile(relPath: string): Promise<RawFileResult> {
-    const fullPath = safePath(relPath, this.root);
+    const fullPath = this.filePath(relPath);
     if (!fs.existsSync(fullPath)) {
       throw new FileNotFoundError(`File not found: ${relPath}`);
     }
@@ -486,6 +509,7 @@ interface RemoteRuntimeConfig {
 type WorkspaceProviderOptions = {
   tenantId?: number | null;
   allowDefaultFallback?: boolean;
+  tenantFiles?: boolean;
 };
 
 // ── Factory ───────────────────────────────────────────────────────────────────
@@ -495,23 +519,47 @@ type WorkspaceProviderOptions = {
  * artifacts API reads and writes anything below it, so an unconfined root would make that API a
  * read/write primitive for the whole host.
  */
-function confinedLocalProvider(workspaceRoot: string): LocalWorkspaceProvider {
+function confinedLocalProvider(workspaceRoot: string, tenantFiles = false): LocalWorkspaceProvider {
   if (!isAllowedWorkspacePath(workspaceRoot)) {
     throw new PathTraversalError(
       `Workspace ${workspaceRoot} is outside the allowed workspace roots; set AGENT_HQ_ALLOWED_WORKSPACE_ROOTS to allow it`,
     );
   }
-  return new LocalWorkspaceProvider(workspaceRoot);
+  return new LocalWorkspaceProvider(workspaceRoot, tenantFiles);
 }
 
-/**
-function parseRuntimeConfig(agent: AgentRow): RemoteRuntimeConfig {
-  if (!agent.runtime_config) return {};
-  try {
-    return JSON.parse(agent.runtime_config as string) as RemoteRuntimeConfig;
-  } catch {
-    return {};
+function agentWorkspaceRoot(agent: AgentRow): string | null {
+  return agent.workspace_path || (agent.openclaw_agent_id
+    ? path.join(os.homedir(), `.openclaw/workspace-${agent.openclaw_agent_id}`) : null);
+}
+
+function comparableWorkspacePath(value: string): string {
+  const root = realpathBestEffort(path.resolve(value));
+  return ['darwin', 'win32'].includes(process.platform) ? root.toLowerCase() : root;
+}
+
+async function tenantWorkspaceProvider(root: string, tenantId: number) {
+  // A missing directory can be created on first write. An unresolved link is a different binding.
+  let ancestor = path.resolve(root);
+  while (!fs.existsSync(ancestor)) {
+    if (fs.lstatSync(ancestor, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new PathTraversalError('Workspace link is unavailable');
+    }
+    ancestor = path.dirname(ancestor);
   }
+  const others = await getDb().all<AgentRow>(
+    'SELECT workspace_path, openclaw_agent_id FROM agents WHERE tenant_id IS DISTINCT FROM ?', tenantId,
+  );
+  const resolved = comparableWorkspacePath(root);
+  for (const other of others) {
+    const otherPath = agentWorkspaceRoot(other);
+    if (!otherPath) continue;
+    const otherRoot = comparableWorkspacePath(otherPath);
+    if (isPathWithin(resolved, otherRoot) || isPathWithin(otherRoot, resolved)) {
+      throw new PathTraversalError('This workspace overlaps a workspace assigned to another tenant');
+    }
+  }
+  return confinedLocalProvider(realpathBestEffort(root), true);
 }
 
 /**
@@ -545,17 +593,12 @@ export async function resolveWorkspaceProvider(agentId?: string | number, option
       throw new FileNotFoundError(`Agent not found in tenant: ${agentId}`);
     }
 
-    // Local with explicit workspace_path
-    if (agent.workspace_path) {
-      return confinedLocalProvider(agent.workspace_path);
+    const workspaceRoot = agentWorkspaceRoot(agent);
+    if (workspaceRoot) {
+      if (options.tenantFiles && tenantId !== null) return await tenantWorkspaceProvider(workspaceRoot, tenantId);
+      return confinedLocalProvider(workspaceRoot);
     }
-
-    // Local OpenClaw agent
-    if (agent.openclaw_agent_id) {
-      return confinedLocalProvider(
-        path.join(os.homedir(), `.openclaw/workspace-${agent.openclaw_agent_id}`),
-      );
-    }
+    if (!allowDefaultFallback) return new EmptyWorkspaceProvider();
   } catch (err) {
     // A workspace outside policy is reported as such, never swapped for another agent's.
     if (err instanceof PathTraversalError) throw err;

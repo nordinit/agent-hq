@@ -1,3 +1,4 @@
+import { bindTenantChatSocket } from '../routes/chat/tenantSocket';
 import { authenticatePerson, sessionPrefix } from '../domains/people/accounts';
 import crypto from 'crypto';
 import type { IncomingMessage } from 'http';
@@ -370,6 +371,16 @@ export function createChatWebSocketVerifier(
   const authenticate = createWebSocketAuthenticator(config, options);
   return ({ origin, req }: { origin: string; req: IncomingMessage }, done: VerifyClientDone): void => {
     if (!isWebSocketOriginAllowed(origin || undefined, req.headers, allowedOrigins)) return done(false, 403, 'Forbidden');
+    const personCookie = config.operatorToken
+      ? readCookie(req.headers.cookie, operatorSessionCookieName(config.operatorToken) + '_person') : undefined;
+    if (personCookie !== undefined) {
+      if (!origin || !personCookie.startsWith(sessionPrefix)) return done(false, 403, 'Forbidden');
+      void bindTenantChatSocket(req, personCookie).then(
+        allowed => allowed ? done(true) : done(false, 403, 'Chat unavailable'),
+        () => done(false, 503, 'Session unavailable'),
+      );
+      return;
+    }
     if (!authenticate(req)) return done(false, 401, 'Unauthorized');
     done(true);
   };

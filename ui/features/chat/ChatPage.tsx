@@ -18,6 +18,7 @@ import {
 import { useProjectFilterPreference } from '@/lib/projectFilterPreference';
 
 import { api, Agent, CanonicalSession, ChatMessage, ChatConfig, ChatSession, JobInstance, Project, type RunActivity } from '@/lib/api';
+import { useNamedSession } from '@/components/AppShell';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { getRunLifecycle, getRunStatusLabel } from '@/lib/runLifecycle';
@@ -56,6 +57,7 @@ function InstanceStatusDot({ status }: { status: JobInstance['status'] }) {
 
 // ─── Main Chat Page ───────────────────────────────────────────────────────────
 function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSearchParams> }) {
+  const namedOperator = useNamedSession()?.tenant_operator === true;
   const overrideSessionKeyParam = searchParams.get('sessionKey');
   const overrideInstanceId = searchParams.get('instanceId');
   const overrideInstanceIdNum = overrideInstanceId ? Number(overrideInstanceId) : null;
@@ -193,7 +195,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
   }, [agentInstances, projectSessionByInstanceId, selectedInstanceId, selectedProjectId]);
 
   const directChatVisible = useMemo(() => {
-    if (!selectedAgent?.session_key) return false;
+    if (!selectedAgent?.session_key || selectedAgent.agent_kind === 'external') return false;
     if (!selectedProjectId) return true;
     return filteredAgents.some(agent => agent.id === selectedAgent.id);
   }, [filteredAgents, selectedAgent, selectedProjectId]);
@@ -272,6 +274,10 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     setMobileAgentChosen(true);
     setMobileView('chat');
 
+    if (agent.agent_kind === 'external') {
+      setResolvedSessionKey(null);
+      return;
+    }
     if (options?.sessionKey) {
       setResolvedSessionKey(options.sessionKey);
       return;
@@ -282,7 +288,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
       options?.preferExisting === false ? null : getStoredDirectSessionKey(agent.id),
       agent.openclaw_agent_id,
     );
-    setResolvedSessionKey(fallback);
+    setResolvedSessionKey(namedOperator ? null : fallback);
 
     try {
       const canonical = await api.getCanonicalChatSession(agent.id, 'web');
@@ -290,9 +296,10 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
         setResolvedSessionKey(canonical.sessionKey);
       }
     } catch (err) {
+      if (namedOperator && directSelectionRef.current === selection) setSendError('Unable to open this conversation.');
       console.warn('[chat] Failed to resolve canonical direct chat session:', err);
     }
-  }, []);
+  }, [namedOperator]);
 
   const handleStopInstance = async () => {
     if (!selectedInstance) return;
@@ -564,14 +571,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
               ))
             )
           ) {
-            // Direct chat sessions have no job_instances row.
-            setResolvedSessionKey(
-              resolveInitialDirectSessionKey(
-                currentAgent.session_key,
-                getStoredDirectSessionKey(currentAgent.id),
-                currentAgent.openclaw_agent_id,
-              )
-            );
+            void openDirectChatForAgent(currentAgent);
           }
         }
       })
@@ -586,7 +586,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     return () => {
       cancelled = true;
     };
-  }, [agents, deepLinkedInstance, hasDeepLinkInstance, selectedAgentId, selectedProjectId, shouldAutoOpenChat]);
+  }, [agents, deepLinkedInstance, hasDeepLinkInstance, selectedAgentId, selectedProjectId, shouldAutoOpenChat, openDirectChatForAgent]);
 
   // ── Fetch previous direct-chat sessions for the selected agent ──
   useEffect(() => {
@@ -755,7 +755,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     poll();
     const interval = setInterval(poll, 3000);
     return () => { stopped = true; clearInterval(interval); };
-  }, [selectedAgent?.runtime_type, selectedAgentId, selectedInstanceId]);
+  }, [selectedAgent?.runtime_type, selectedAgentId, selectedInstanceId, clearPendingResponse]);
 
 
   // ── Typing indicator: what the open turn is doing right now ────────────────
@@ -875,13 +875,16 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
   }, [instanceIsRunning, selectedInstanceId]);
 
   // ── WebSocket connection ──
-  const connectWs = useCallback((sessionKey: string, config: ChatConfig) => {
+  const connectWs = useCallback((sessionKey: string, config: ChatConfig, agentId: number) => {
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
     }
 
-    const ws = new WebSocket(config.gatewayUrl);
+    const url = new URL(config.gatewayUrl);
+    url.searchParams.set('agentId', String(agentId));
+    url.searchParams.set('sessionKey', sessionKey);
+    const ws = new WebSocket(url);
     wsRef.current = ws;
 
     ws.onopen = () => {
@@ -902,6 +905,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
       try {
         const data = JSON.parse(event.data) as Record<string, unknown>;
         handleWsMessage(data);
@@ -917,7 +921,14 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
       console.warn('[chat] WebSocket error (non-blocking):', err);
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      if (wsRef.current !== ws) return;
+      if (event.code === 1008) {
+        setMessages([]);
+        setStreamContent(null);
+        clearPendingResponse('Access to this conversation has ended.');
+        return;
+      }
       if (pendingResponseRef.current) {
         clearPendingResponse('Connection to the agent was interrupted before a response completed. Retry.');
       }
@@ -1030,8 +1041,8 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     // selected) on a gateway-backed agent. A runtime agent has no gateway
     // session, so connecting produced errors for an agent OpenClaw lacks.
     const gatewayChat = resolveChatTransport(selectedAgent?.runtime_type) !== 'runtime';
-    if (activeSessionKey && chatConfig && !useCanonical && gatewayChat) {
-      connectWs(activeSessionKey, chatConfig);
+    if (selectedAgent && selectedAgent.agent_kind !== 'external' && activeSessionKey && chatConfig?.gatewayUrl && !useCanonical && gatewayChat) {
+      connectWs(activeSessionKey, chatConfig, selectedAgent.id);
     } else if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
@@ -1044,7 +1055,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
         wsRef.current = null;
       }
     };
-  }, [activeSessionKey, chatConfig, connectWs, clearResponseWatchdog, selectedAgent?.runtime_type]);
+  }, [activeSessionKey, chatConfig, connectWs, clearResponseWatchdog, selectedAgent, useCanonical]);
 
   // ── Attachment state ──
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
@@ -1063,6 +1074,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     try {
       const fd = new FormData();
       fd.append('file', file);
+      if (selectedAgentId) fd.append('agent_id', String(selectedAgentId));
       if (selectedInstanceId) fd.append('instance_id', String(selectedInstanceId));
       const res = await fetch('/api/v1/chat/attachments', { method: 'POST', body: fd });
       const data = await res.json() as { ok: boolean; attachment?: { id: number }; error?: string };
@@ -1267,7 +1279,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     const files = fileItems.map(item => item.getAsFile()).filter(Boolean) as File[];
     addFiles(files);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedInstanceId, pendingAttachments]);
+  }, [selectedInstanceId, selectedAgentId, pendingAttachments]);
 
   const loadOlderMessages = () => {
     const ws = wsRef.current;
@@ -1784,6 +1796,8 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
                 {stopError && <span className="text-xs text-red-400 shrink-0">{stopError}</span>}
                 {stopResult && <span className="text-xs text-green-400 shrink-0">{stopResult}</span>}
               </>
+            ) : selectedAgent?.agent_kind === 'external' ? (
+              <p className="text-slate-400 text-sm">This external agent has no connected chat runtime.</p>
             ) : selectedAgent && activeSessionKey ? (
               <>
                 <div className="w-8 h-8 rounded-full bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0">
@@ -1833,7 +1847,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
           transcriptLoading={canonicalLoading}
           transcriptError={canonicalError}
           agentName={selectedAgent?.name}
-          hasSession={!!activeSessionKey || useCanonical}
+          hasSession={selectedAgent?.agent_kind !== 'external' && (!!activeSessionKey || useCanonical)}
           hasMoreHistory={hasMoreHistory}
           onLoadOlder={loadOlderMessages}
           pendingAttachments={pendingAttachments}

@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
+import { randomUUID } from 'crypto';
 import multer from 'multer';
 import { getDb } from '../../db/client';
 import type { Db } from '../../db/adapter/types';
@@ -22,7 +23,7 @@ const chatAttachmentStorage = multer.diskStorage({
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname);
     const base = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_.-]/g, '_');
-    cb(null, `${Date.now()}-${base}${ext}`);
+    cb(null, `${randomUUID()}-${base}${ext}`);
   },
 });
 
@@ -45,7 +46,7 @@ const chatUpload = multer({
  * chat_attachments has no tenant column; an attachment belongs to the tenant of the run or agent
  * it was uploaded for, and to no tenant when it was uploaded before a run existed.
  */
-async function findAttachmentWithOwner(db: Db, attachmentId: number): Promise<Record<string, unknown> | undefined> {
+export async function findAttachmentWithOwner(db: Db, attachmentId: number): Promise<Record<string, unknown> | undefined> {
   return await db.get(`
     SELECT ca.*, COALESCE(ji.tenant_id, run_agent.tenant_id, a.tenant_id) AS owner_tenant_id
     FROM chat_attachments ca
@@ -68,7 +69,7 @@ async function attachmentVisibleToRequest(db: Db, req: Request, attachment: Reco
   const tenantId = await resolveTenantIdFromRequest(db, req);
   const owner = attachment.owner_tenant_id == null ? null : Number(attachment.owner_tenant_id);
   if (owner !== null) return owner === tenantId;
-  return !req.mcpIdentity || req.mcpIdentity.globalAdminAccess;
+  return !req.person && (!req.mcpIdentity || req.mcpIdentity.globalAdminAccess);
 }
 
 export function registerAttachmentRoutes(router: Router): void {
@@ -99,7 +100,7 @@ export function registerAttachmentRoutes(router: Router): void {
         const agentVisible = agentId == null || Boolean(await db.get(
           'SELECT id FROM agents WHERE id = ? AND tenant_id = ?', agentId, tenantId,
         ));
-        if (!instanceVisible || !agentVisible) {
+        if (!instanceVisible || !agentVisible || (req.person && instanceId == null && agentId == null)) {
           fs.unlinkSync(req.file.path);
           return res.status(404).json({ ok: false, error: instanceVisible ? 'Agent not found' : 'Instance not found' });
         }

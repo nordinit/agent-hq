@@ -31,7 +31,7 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     )
       return NextResponse.next();
     if (path === '/my-work') return new NextResponse(null, { status: 404 });
-    if (isTenantOperatorPage(path)) {
+    if (isTenantOperatorPage(path) || path === '/api/chat-config') {
       const token = req.cookies.get(await personCookieName(operatorToken))!.value;
       const me = await fetch(getAgentHqBaseUrl() + '/api/v1/people/me', {
         headers: { authorization: 'Bearer ' + token }, cache: 'no-store',

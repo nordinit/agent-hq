@@ -1,8 +1,11 @@
+import { tenantChatSockets } from './tenantSocket';
+import { findAttachmentWithOwner } from './attachments';
+import { requirePublishedProfile } from '../../domains/execution/authority';
 import { IncomingMessage } from 'http';
 import { sendOpenClawTurn } from '../../runtimes/openclaw/sendTurn';
 import { stopInstanceExecution } from '../../domains/runs/stopInstanceExecution';
 import { randomUUID } from 'crypto';
-import { WebSocket as WsClient, WebSocketServer } from 'ws';
+import { WebSocket as WsClient, WebSocketServer, type RawData } from 'ws';
 import { getDb } from '../../db/client';
 import { resolveAgentRowForSessionKey, buildDerivedDirectSessionKey } from '../../domains/chat/sessions';
 import { backfillOpenClawJsonlTranscript } from '../../domains/runs/openclawJsonlBackfill';
@@ -65,7 +68,8 @@ const CHAT_JSONL_POLL_MS = 750;
 export function setupChatProxy(wss: WebSocketServer): void {
   wss.on('connection', async (clientWs: WsClient, _req: IncomingMessage) => {
     // Connect to the host gateway initially; may switch to a container gateway on first chat.history
-    let currentGatewayUrl = await getDefaultGatewayUrl();
+    const scope = tenantChatSockets.get(_req);
+    let currentGatewayUrl = scope?.gatewayUrl ?? await getDefaultGatewayUrl();
     let gatewayWs = new WsClient(currentGatewayUrl, openClawGatewayWsOptions(currentGatewayUrl));
     let pairingRetryAttempted = false;
     let pairingRetryInFlight = false;
@@ -89,6 +93,19 @@ export function setupChatProxy(wss: WebSocketServer): void {
     // Queue messages received from client before gateway auth completes
     let gatewayReady = false;
     const clientMsgQueue: Array<Record<string, unknown>> = [];
+
+    function visibleEvent(key: unknown): boolean {
+      if (scope) return activeSessionKey === scope.context.sessionKey && key === scope.gatewayKey;
+      return !key || !activeSessionKey || key === activeSessionKey;
+    }
+
+    async function sessionActive(): Promise<boolean> {
+      if (clientWs.readyState !== WsClient.OPEN) return false;
+      if (!scope || await scope.stillAuthorized().catch(() => false)) return clientWs.readyState === WsClient.OPEN;
+      clientWs.close(1008, 'Session ended');
+      return false;
+    }
+    const revocationCheck = scope ? setInterval(() => { void sessionActive(); }, 10000) : null;
 
     function retryGatewayAfterPairing(): boolean {
       if (pairingRetryAttempted || pairingRetryInFlight) return false;
@@ -130,8 +147,8 @@ export function setupChatProxy(wss: WebSocketServer): void {
 
     /** Attach gateway event handlers. Re-called when gateway is switched. */
     function attachGatewayHandlers(gw: WsClient): void {
-    gw.on('message', async (raw) => {
-      if (clientWs.readyState !== WsClient.OPEN) return;
+    async function onGatewayFrame(raw: RawData) {
+      if (gw !== gatewayWs || !await sessionActive()) return;
       let frame: Record<string, unknown>;
       try {
         frame = JSON.parse(raw.toString());
@@ -167,7 +184,7 @@ export function setupChatProxy(wss: WebSocketServer): void {
         if (event === 'chat') {
           // Only forward chat events for the session the UI is currently viewing
           const eventSessionKey = payload?.sessionKey as string | undefined;
-          if (eventSessionKey && activeSessionKey && eventSessionKey !== activeSessionKey) {
+          if (!visibleEvent(eventSessionKey)) {
             return; // Belongs to a different session — drop it
           }
 
@@ -251,8 +268,8 @@ export function setupChatProxy(wss: WebSocketServer): void {
 
         const customType = findNestedString(frame, ['customType']);
         if (pendingAssistantResponse && customType === 'openclaw:prompt-error') {
-          const eventSessionKey = findNestedString(frame, ['sessionKey']);
-          if (eventSessionKey && activeSessionKey && eventSessionKey !== activeSessionKey) {
+          const eventSessionKey = scope ? payload?.sessionKey : findNestedString(frame, ['sessionKey']);
+          if (!visibleEvent(eventSessionKey)) {
             return;
           }
 
@@ -304,10 +321,7 @@ export function setupChatProxy(wss: WebSocketServer): void {
           } else {
             // Flush any messages that arrived before auth completed
             gatewayReady = true;
-            for (const queued of clientMsgQueue) {
-              await processClientMessage(queued);
-            }
-            clientMsgQueue.length = 0;
+            for (const queued of clientMsgQueue.splice(0)) await handleMessage(queued);
           }
           return;
         }
@@ -333,8 +347,15 @@ export function setupChatProxy(wss: WebSocketServer): void {
 
         // Unknown method response — pass through
       }
-    });
+    }
 
+    // Session verification is asynchronous. Preserve the gateway's ordering of deltas and final frames.
+    let frames = Promise.resolve();
+    gw.on('message', raw => {
+      if (!scope) return onGatewayFrame(raw);
+      frames = frames.then(() => onGatewayFrame(raw)).catch(() => clientWs.close(1011, 'Chat unavailable'));
+      return frames;
+    });
     gw.on('error', async (err) => {
       console.error('[chat-proxy] Gateway WS error:', err.message);
       await stopJsonlIngestPolling(true);
@@ -382,7 +403,11 @@ export function setupChatProxy(wss: WebSocketServer): void {
 
     /** Process a parsed client message once gateway is authenticated */
     async function processClientMessage(msg: Record<string, unknown>): Promise<void> {
-      if (gatewayWs.readyState !== WsClient.OPEN) return;
+      if (gatewayWs.readyState !== WsClient.OPEN || !await sessionActive()) return;
+      if (scope && msg.sessionKey !== scope.context.sessionKey) {
+        clientWs.close(1008, 'Conversation unavailable');
+        return;
+      }
 
       const type = msg.type as string;
 
@@ -390,13 +415,13 @@ export function setupChatProxy(wss: WebSocketServer): void {
         const sessionKey = msg.sessionKey as string | undefined;
         if (sessionKey) {
           activeSessionKey = sessionKey;
-          sessionCtx = await resolveSessionContext(sessionKey);
+          if (!scope || currentChatInstanceId === null) sessionCtx = scope?.context ?? await resolveSessionContext(sessionKey);
           assistantMsgIndex = 0;
           lastStreamFlushLen = 0;
         }
 
         // Resolve correct gateway — container agents have their own WS endpoint
-        const targetUrl = await resolveGatewayUrl(sessionKey ?? null);
+        const targetUrl = scope?.gatewayUrl ?? await resolveGatewayUrl(sessionKey ?? null);
         if (targetUrl !== currentGatewayUrl) {
           console.log(`[chat-proxy] Switching gateway ${currentGatewayUrl} → ${targetUrl} for "${sessionKey}"`);
           const oldGw = gatewayWs;
@@ -414,7 +439,7 @@ export function setupChatProxy(wss: WebSocketServer): void {
 
         const reqId = randomUUID();
         pending.set(reqId, 'chat.history');
-        const gatewaySessionKey = toGatewaySessionKey(
+        const gatewaySessionKey = scope?.gatewayKey ?? toGatewaySessionKey(
           msg.sessionKey as string | null | undefined,
           await resolveAgentRowForSessionKey(msg.sessionKey as string | null | undefined),
         );
@@ -437,7 +462,7 @@ export function setupChatProxy(wss: WebSocketServer): void {
           clientWs.send(JSON.stringify({ type: 'error', message: 'No active session to rotate' }));
           return;
         }
-        const currentCtx = await resolveSessionContext(currentKey);
+        const currentCtx = scope?.context ?? await resolveSessionContext(currentKey);
         if (!currentCtx || currentCtx.instanceId !== null) {
           clientWs.send(JSON.stringify({ type: 'error', message: 'Session rotation only supports direct chats' }));
           return;
@@ -450,7 +475,7 @@ export function setupChatProxy(wss: WebSocketServer): void {
         }
 
         activeSessionKey = newSessionKey;
-        sessionCtx = await resolveSessionContext(newSessionKey);
+        sessionCtx = scope ? null : await resolveSessionContext(newSessionKey);
         assistantMsgIndex = 0;
         lastStreamFlushLen = 0;
         streamText = '';
@@ -461,6 +486,7 @@ export function setupChatProxy(wss: WebSocketServer): void {
       }
 
       if (type === 'chat.send') {
+        if (scope) await requirePublishedProfile(getDb(), scope.context.agentId, 'agent_runtime', scope.context.agentId);
         // Track which session the UI is currently viewing
         if (msg.sessionKey) activeSessionKey = msg.sessionKey as string;
 
@@ -472,8 +498,15 @@ export function setupChatProxy(wss: WebSocketServer): void {
         if (attachmentIds.length > 0) {
           try {
             const db = getDb();
-            const placeholders = attachmentIds.map(() => '?').join(',');
-            const attachments = await db.all(`SELECT * FROM chat_attachments WHERE id IN (${placeholders})`, ...attachmentIds) as Array<Record<string, unknown>>;
+            const attachments = [];
+            for (const id of new Set(attachmentIds)) {
+              const attachment = await findAttachmentWithOwner(db, id);
+              if (!attachment || (scope && attachment.owner_tenant_id !== scope.context.tenantId)) {
+                clientWs.send(JSON.stringify({ type: 'error', message: 'Attachment unavailable' }));
+                return;
+              }
+              attachments.push(attachment);
+            }
             for (const a of attachments) {
               const apiPort = process.env.AGENT_HQ_API_PORT ?? '3501';
               // The agent fetches this without an Agent HQ credential, so the link is signed.
@@ -486,11 +519,12 @@ export function setupChatProxy(wss: WebSocketServer): void {
             }
           } catch (e) {
             console.warn('[chat-proxy] Failed to resolve attachments:', e);
+            if (scope) return;
           }
         }
 
         // Persist user message to chat_messages
-        if (activeSessionKey) sessionCtx = await resolveSessionContext(activeSessionKey);
+        if (activeSessionKey) sessionCtx = scope?.context ?? await resolveSessionContext(activeSessionKey);
         // Save this chat turn as a job_instance (like every other agent run) so it picks
         // up the instance-based transcript/capture machinery. Only for instance-less
         // direct/agent chats — sessions that are already a run keep their instance.
@@ -506,7 +540,7 @@ export function setupChatProxy(wss: WebSocketServer): void {
         if (sessionCtx && fullMessage) {
           await persistUserChatMessage(sessionCtx, fullMessage);
         }
-        const gatewaySessionKey = toGatewaySessionKey(msg.sessionKey as string | null | undefined, await resolveAgentRowForSessionKey(msg.sessionKey as string | null | undefined));
+        const gatewaySessionKey = scope?.gatewayKey ?? toGatewaySessionKey(msg.sessionKey as string | null | undefined, await resolveAgentRowForSessionKey(msg.sessionKey as string | null | undefined));
         const turnContext = sessionCtx;
         if (!gatewaySessionKey || turnContext?.instanceId == null || turnContext.tenantId == null) {
           clientWs.send(JSON.stringify({ type: 'error', message: 'Chat runtime target is unavailable' }));
@@ -516,9 +550,9 @@ export function setupChatProxy(wss: WebSocketServer): void {
           sessionKey: gatewaySessionKey,
           message: fullMessage,
           gatewayUrl: currentGatewayUrl,
-          runId: typeof msg.idempotencyKey === 'string' && msg.idempotencyKey.trim() ? msg.idempotencyKey : undefined,
-          cwd: typeof msg.cwd === 'string' ? msg.cwd.trim() : undefined,
-          metadata: msg.metadata && typeof msg.metadata === 'object' && !Array.isArray(msg.metadata)
+          runId: !scope && typeof msg.idempotencyKey === 'string' && msg.idempotencyKey.trim() ? msg.idempotencyKey : undefined,
+          cwd: !scope && typeof msg.cwd === 'string' ? msg.cwd.trim() : undefined,
+          metadata: !scope && msg.metadata && typeof msg.metadata === 'object' && !Array.isArray(msg.metadata)
             ? msg.metadata as Record<string, unknown> : undefined,
           instance: { db: getDb(), id: turnContext.instanceId, tenantId: turnContext.tenantId },
         });
@@ -557,6 +591,15 @@ export function setupChatProxy(wss: WebSocketServer): void {
       console.warn('[chat-proxy] Unknown client message type:', type);
     }
 
+    async function handleMessage(msg: Record<string, unknown>) {
+      try {
+        await processClientMessage(msg);
+      } catch (err) {
+        if (clientWs.readyState === WsClient.OPEN) clientWs.send(JSON.stringify({
+          type: 'error', message: err instanceof Error ? err.message : 'Chat request failed',
+        }));
+      }
+    }
     clientWs.on('message', async (raw) => {
       let msg: Record<string, unknown>;
       try {
@@ -565,6 +608,7 @@ export function setupChatProxy(wss: WebSocketServer): void {
         return;
       }
 
+      if (!msg || typeof msg !== 'object') return;
       const type = msg.type as string;
 
       // Intercept connect from UI — proxy handles auth internally
@@ -578,12 +622,13 @@ export function setupChatProxy(wss: WebSocketServer): void {
         return;
       }
 
-      await processClientMessage(msg);
+      await handleMessage(msg);
     });
 
     // ── Error / Close handling ─────────────────────────────────────────────
 
     clientWs.on('close', async () => {
+      if (revocationCheck) clearInterval(revocationCheck);
       // Don't leave a chat run 'running' if the client disconnects mid-turn.
       await stopJsonlIngestPolling(true);
       if (currentChatInstanceId != null) {

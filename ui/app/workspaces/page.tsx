@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { api, getApiBase, ArtifactTreeNode, ArtifactFile, Agent, Project } from '@/lib/api';
 import { getFileTypeStyle } from '@/lib/file-type-colors';
 import { useProjectFilterPreference } from '@/lib/projectFilterPreference';
@@ -353,7 +353,14 @@ export default function WorkspacesPage() {
   const [selectedProjectId, setSelectedProjectId] = useProjectFilterPreference({ validProjectIds });
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentsLoaded, setAgentsLoaded] = useState(false);
-  const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return Number(new URLSearchParams(window.location.search).get('agentId')) || null;
+  });
+
+  const currentAgent = useRef(selectedAgentId);
+  currentAgent.current = selectedAgentId;
+  const fileRequest = useRef(0);
 
   const [tree, setTree] = useState<ArtifactTreeNode[]>([]);
   const [workspaceRoot, setWorkspaceRoot] = useState<string>('');
@@ -388,11 +395,13 @@ export default function WorkspacesPage() {
 
   // Load agents (filtered by project when selected)
   useEffect(() => {
+    let current = true;
     setAgentsLoaded(false);
     api.getAgents(selectedProjectId)
-      .then(setAgents)
-      .catch(console.error)
-      .finally(() => setAgentsLoaded(true));
+      .then(rows => { if (current) setAgents(rows); })
+      .catch(() => { if (current) setAgents([]); })
+      .finally(() => { if (current) setAgentsLoaded(true); });
+    return () => { current = false; };
   }, [selectedProjectId]);
 
   // Every workspace belongs to an agent: default to the first one in the list,
@@ -404,6 +413,10 @@ export default function WorkspacesPage() {
   }, [agents, agentsLoaded, selectedAgentId]);
 
   const loadTree = useCallback(() => {
+    if (currentAgent.current !== selectedAgentId) return;
+    fileRequest.current++;
+    setShowNewFile(false);
+    setRenamingPath(null);
     setTreeLoading(true);
     setTreeError(null);
     setSelectedPath(null);
@@ -418,22 +431,27 @@ export default function WorkspacesPage() {
     }
     api.getArtifactTree(selectedAgentId)
       .then(data => {
+        if (currentAgent.current !== selectedAgentId) return;
         const normalized = normalizeArtifactTreePayload(data);
         setTree(normalized.children);
         setWorkspaceRoot(normalized.root);
       })
       .catch(e => {
+        if (currentAgent.current !== selectedAgentId) return;
         setTree([]);
         setWorkspaceRoot('');
         setTreeError(e instanceof Error ? e.message : String(e));
       })
-      .finally(() => setTreeLoading(false));
+      .finally(() => { if (currentAgent.current === selectedAgentId) setTreeLoading(false); });
   }, [agentsLoaded, selectedAgentId]);
 
   useEffect(() => { loadTree(); }, [loadTree]);
 
   const handleSelectFile = useCallback(async (path: string) => {
+    if (!selectedAgentId || currentAgent.current !== selectedAgentId) return;
+    const request = ++fileRequest.current;
     setSelectedPath(path);
+    setFileData(null);
     setFileLoading(true);
     setFileError(null);
     setIsDirty(false);
@@ -442,14 +460,16 @@ export default function WorkspacesPage() {
 
     try {
       const data = await api.getArtifactFile(path, selectedAgentId ?? undefined);
+      if (request !== fileRequest.current) return;
       setFileData(data);
       setEditContent(data.content ?? '');
       setViewMode(isTextFile(path.split('/').pop() ?? '') ? 'preview' : 'edit');
     } catch (e) {
+      if (request !== fileRequest.current) return;
       setFileError(String(e));
       setFileData(null);
     } finally {
-      setFileLoading(false);
+      if (request === fileRequest.current) setFileLoading(false);
     }
   }, [selectedAgentId]);
 
@@ -591,7 +611,7 @@ export default function WorkspacesPage() {
           <Button variant="ghost" size="sm" onClick={loadTree} title="Refresh tree">
             <RefreshCw className="w-3.5 h-3.5" />
           </Button>
-          <Button variant="primary" size="sm" onClick={() => { setShowNewFile(true); setNewFileName(''); }}>
+          <Button variant="primary" size="sm" disabled={treeLoading || !workspaceRoot} onClick={() => { setShowNewFile(true); setNewFileName(''); }}>
             <Plus className="w-3.5 h-3.5" /> New File
           </Button>
         </div>
@@ -649,7 +669,7 @@ export default function WorkspacesPage() {
           style={{ maxHeight: 'calc(100vh - 200px)', minHeight: '400px' }}
         >
           <div className="px-3 py-2 border-b border-slate-700/50">
-            <p className="text-slate-500 text-xs font-mono truncate">{workspaceRoot || 'Loading...'}</p>
+            <p className="text-slate-500 text-xs font-mono truncate">{workspaceRoot || (treeLoading ? 'Loading…' : 'Workspace')}</p>
           </div>
           <div className="overflow-y-auto flex-1 py-1">
             {treeLoading ? (
@@ -661,7 +681,7 @@ export default function WorkspacesPage() {
             ) : !selectedAgentId ? (
               <div className="px-3 py-2 text-slate-500 text-xs">{agents.length > 0 ? 'Choose an agent to browse its workspace' : 'No agents to browse'}</div>
             ) : tree.length === 0 ? (
-              <div className="px-3 py-2 text-slate-500 text-xs">Empty workspace</div>
+              <div className="px-3 py-2 text-slate-500 text-xs">{workspaceRoot ? 'Empty workspace' : 'No workspace is connected to this agent'}</div>
             ) : (
               tree.map(node => (
                 <TreeNodeItem
@@ -722,6 +742,8 @@ export default function WorkspacesPage() {
                   {isDirty && <span className="w-1.5 h-1.5 bg-amber-400 rounded-full shrink-0 ml-1" title="Unsaved changes" />}
                 </div>
 
+                {fileData && <a href={getRawUrl(selectedPath)} download={fileData.path.split('/').pop()}
+                  className="text-xs text-slate-300 hover:text-white">Download</a>}
                 {fileData && !fileData.binary && (
                   <div className="flex gap-1 shrink-0">
                     <button

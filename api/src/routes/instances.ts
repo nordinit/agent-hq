@@ -246,7 +246,12 @@ router.put('/:id/complete', async (req: Request, res: Response) => {
 // Resolves the real session key for a cron-dispatched job by reading the cron run JSONL
 router.get('/:id/session-key', async (req: Request, res: Response) => {
   try {
-    return res.json(await resolveInstanceSessionKey(getDb(), Number(req.params.id)));
+    const db = getDb();
+    const tenant = await resolveTenantIdFromRequest(db, req);
+    if (!await db.get('SELECT id FROM job_instances WHERE id = ? AND tenant_id = ?', req.params.id, tenant)) {
+      return res.status(404).json({ error: 'Instance not found' });
+    }
+    return res.json(await resolveInstanceSessionKey(db, Number(req.params.id)));
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 500;
     return res.status(status).json({ error: err instanceof Error ? err.message : String(err) });

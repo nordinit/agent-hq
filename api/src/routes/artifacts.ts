@@ -29,7 +29,7 @@ function getAgentId(req: Request): string | undefined {
 async function getWorkspaceProviderForRequest(req: Request) {
   const db = getDb();
   const tenantId = await resolveTenantIdFromRequest(db, req);
-  return await resolveWorkspaceProvider(getAgentId(req), { tenantId, allowDefaultFallback: false });
+  return await resolveWorkspaceProvider(getAgentId(req), { tenantId, allowDefaultFallback: false, tenantFiles: Boolean(req.person) });
 }
 
 // ── Helper: map provider errors to HTTP responses ─────────────────────────────
