@@ -240,6 +240,26 @@ describe('operator edits approve what they change', () => {
     expect(await read()).toMatchObject({ needs_attention: false, tool_access: { granted: false, mcp_servers: 0 } });
   });
 
+  it('leaves agents of archived projects out of permission reviews until a live project has them', async () => {
+    const db = getDb();
+    await db.run("INSERT INTO projects(id,tenant_id,name) VALUES(102,1,'Old client')");
+    const server = await db.run(`INSERT INTO mcp_servers(tenant_id,name,slug,transport,url,command)
+      VALUES (1,'Review tools','review-tools','streamable-http','https://example.test/mcp','')`);
+    const current = await createAgent({ name: 'Current', project_id: 101 });
+    const old = await createAgent({ name: 'Old', project_id: 102 });
+    for (const id of [current, old]) await db.run('INSERT INTO agent_mcp_assignments(agent_id,mcp_server_id) VALUES (?,?)', id, server.lastInsertId);
+    const listed = async () => {
+      const response = await call('GET', '/execution/permission-reviews');
+      expect(response.status).toBe(200);
+      return [...new Set(response.body.items.filter((i: any) => i.key === 'tools.execute').map((i: any) => i.agent_id))].sort();
+    };
+    expect(await listed()).toEqual([current, old].sort());
+    await db.run('UPDATE projects SET archived_at=now() WHERE id=102');
+    expect(await listed()).toEqual([current]);
+    await db.run('INSERT INTO agent_additional_projects(tenant_id,agent_id,project_id) VALUES (1,?,101)', old);
+    expect(await listed()).toEqual([current, old].sort());
+  });
+
   it('approves exactly the reviewed MCP server for one agent without changing inherited assignments', async () => {
     const id = await createAgent();
     const other = await createAgent({ session_key: 'agent:other:main' });

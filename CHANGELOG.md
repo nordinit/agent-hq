@@ -17,6 +17,10 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Fixed
 
+- **Approvals no longer lists agents of archived projects as needing attention.** The permission
+  reviews added in this release counted every enabled agent, so archiving a project left its agents
+  asking for tool access. They now leave the list with their project, as they leave the agents list,
+  and return if a live project takes them on.
 - **Dashboards no longer fail with "Metrics request failed (500)" on slow connections.** Next.js
   15.5's middleware did not wait for the request body it had copied, so a POST whose body arrived
   in pieces (common on phones) failed in the UI's API proxy. Next 16 waits for it.

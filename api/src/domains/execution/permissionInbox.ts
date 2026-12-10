@@ -51,6 +51,10 @@ async function agentsInScope(db: Db, tenantId: number, agentId?: number) {
     FROM agent_project_memberships m JOIN projects p ON p.id=m.project_id AND p.tenant_id=a.tenant_id
     WHERE m.agent_id=a.id),'[]'::jsonb) AS projects
     FROM agents a WHERE a.tenant_id=? AND a.deleted_at IS NULL AND a.enabled=1
+    -- An agent whose every project is archived is put away with them, as in the agents list.
+    AND (NOT EXISTS (SELECT 1 FROM agent_project_memberships m WHERE m.agent_id=a.id)
+      OR EXISTS (SELECT 1 FROM agent_project_memberships m JOIN projects p ON p.id=m.project_id
+        WHERE m.agent_id=a.id AND p.archived_at IS NULL))
     AND (?::bigint IS NULL OR a.id=?) ORDER BY lower(a.name),a.id`,
     tenantId,
     agentId ?? null,
