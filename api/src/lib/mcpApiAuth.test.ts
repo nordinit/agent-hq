@@ -2277,7 +2277,8 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
   });
 
   it('denies scoped transition requirement CRUD without capability or outside assigned project scope', async () => {
-    const missingCapability = await fetch(`${baseUrl}/api/v1/routing/transition-requirements?project_id=86&workflow_type=dev`, {
+    // Project 86 alone would now be completed from the active task (#448); project 87 holds none of its tasks.
+    const missingCapability = await fetch(`${baseUrl}/api/v1/routing/transition-requirements?project_id=87&workflow_type=dev`, {
       headers: authHeaders(normalKey),
     });
     expect(missingCapability.status).toBe(403);
@@ -2338,6 +2339,34 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
       code: 'mcp_tenant_scope_denied',
       details: { required_capability: 'admin.cross_tenant' },
     });
+  });
+
+  it('reads gate requirements for the active task when the agent names only the task or part of its scope', async () => {
+    await replaceDelegatorFixturePolicy(getDb(), 7, ['discovery.read_catalog', 'workflow.read_active_configuration']);
+    const read = async (query: string) => {
+      const res = await fetch(`${baseUrl}/api/v1/routing/transition-requirements${query}`, { headers: authHeaders(normalKey) });
+      return { status: res.status, body: await res.json() as { query?: Record<string, string>; code?: string; error?: string } };
+    };
+    // Agent 7's one active task is #448: project 86, workflow 42.
+    for (const query of ['?task_id=448&outcome=reject', '?workflow_type=dev&outcome=reject', '?workflow_id=42', '?project_id=86', '']) {
+      const res = await read(query);
+      expect(res.status).toBe(200);
+      expect(res.body.query).toMatchObject({ workflow_id: '42', project_id: '86' });
+    }
+    expect((await read('?task_id=448&outcome=reject')).body.query).toMatchObject({ outcome: 'reject' });
+    // Another task, another project's workflow or project, or a malformed id still fail closed.
+    for (const query of ['?task_id=451', '?task_id=452', '?workflow_id=44', '?project_id=87', '?workflow_id=abc', '?task_id=448&workflow_id=44']) {
+      const res = await read(query);
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ code: 'mcp_scope_denied' });
+      expect(res.body.error).toMatch(/task_id, or its workflow_id and project_id/);
+    }
+    // With a second active task in another workflow, an unnamed scope is ambiguous; the task id settles it.
+    await getDb().run(`INSERT INTO tasks (id, tenant_id, project_id, workflow_id, agent_id, assigned_agent_id, title) VALUES (453, 1, 86, 45, 7, 7, 'Second active task')`);
+    await getDb().run(`INSERT INTO job_instances (id, tenant_id, task_id, agent_id, status) VALUES (2554, 1, 453, 7, 'running')`);
+    expect((await read('?outcome=reject')).status).toBe(403);
+    expect((await read('?task_id=453')).body.query).toMatchObject({ workflow_id: '45', project_id: '86' });
+    expect((await read('?workflow_id=42')).body.query).toMatchObject({ workflow_id: '42', project_id: '86' });
   });
 
   it('fails closed for transition requirement CRUD when the agent has no canonical project', async () => {

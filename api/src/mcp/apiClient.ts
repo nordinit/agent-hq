@@ -1851,7 +1851,7 @@ export class AgentHqApiClient {
     return this.request<unknown>('DELETE', `/api/v1/workflows/types/${encodeURIComponent(workflowTypeKey)}/relationship-types/${relationshipTypeId}`);
   }
 
-  listTransitionRequirements(params: { tenant_id?: number; workflow_id?: number; project_id?: number; workflow_type?: string; task_type?: string; outcome?: string } = {}) {
+  listTransitionRequirements(params: { tenant_id?: number; task_id?: number; workflow_id?: number; project_id?: number; workflow_type?: string; task_type?: string; outcome?: string } = {}) {
     return this.request<unknown>('GET', appendQuery('/api/v1/routing/transition-requirements', params));
   }
 

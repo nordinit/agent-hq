@@ -834,6 +834,32 @@ function parsePositiveInt(value: unknown): number | null {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+/**
+ * A normal key reads workflow configuration only for the workflow and project of a task it is
+ * working on, and the check needs both ids. Agents often name that task (task_id), or only part of
+ * its scope (workflow_type, or one of the two ids), and were refused for it. When what was given
+ * picks out exactly one of the caller's active tasks, the missing ids are filled from that task,
+ * so the request is checked, and answered, for the scope the agent meant. Anything ambiguous,
+ * malformed or outside the caller's tasks is left as it was and refused as before.
+ */
+function fillActiveTaskScope(req: Request, taskScopes: ScopedTaskContext[]): void {
+  const query = req.query as Record<string, unknown>;
+  const absent = (value: unknown) => value === undefined || value === '';
+  if (!absent(query.workflow_id) && !absent(query.project_id)) return;
+  const taskId = parsePositiveInt(query.task_id);
+  const workflowId = parsePositiveInt(query.workflow_id);
+  const projectId = parsePositiveInt(query.project_id);
+  if ((!absent(query.task_id) && taskId == null)
+    || (!absent(query.workflow_id) && workflowId == null)
+    || (!absent(query.project_id) && projectId == null)) return;
+  const matches = taskScopes.filter((scope) => scope.workflowId != null && scope.projectId != null
+    && (taskId == null || scope.taskId === taskId)
+    && (workflowId == null || scope.workflowId === workflowId)
+    && (projectId == null || scope.projectId === projectId));
+  if (new Set(matches.map((scope) => `${scope.workflowId}:${scope.projectId}`)).size !== 1) return;
+  req.query = { ...req.query, workflow_id: String(matches[0].workflowId), project_id: String(matches[0].projectId) };
+}
+
 async function getScopedTaskContexts(db: Db, identity: McpApiIdentity): Promise<ScopedTaskContext[]> {
   return (await db.all(`
     SELECT DISTINCT
@@ -2484,13 +2510,14 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   if (transitionRequirementMatch && ['GET', 'POST', 'PUT', 'DELETE'].includes(method)) {
     const hasManageTransitionRequirements = permissionState.enabledCapabilities.has('transition_requirements.manage_project_scope');
     if (method === 'GET' && !hasManageTransitionRequirements && permissionState.enabledCapabilities.has('workflow.read_active_configuration')) {
+      fillActiveTaskScope(req, taskScopes);
       const workflowId = parsePositiveInt(req.query.workflow_id);
       const projectId = parsePositiveInt(req.query.project_id);
       const workflowAllowed = workflowId != null && scopedWorkflowIds.has(workflowId);
       const projectAllowed = projectId != null && scopedProjectIds.has(projectId);
       if (workflowAllowed && projectAllowed) return proceed();
       return deny({
-        reason: `Normal Agent HQ MCP keys can only read workflow configuration scoped to the active task's workflow and project.`,
+        reason: `Normal Agent HQ MCP keys can only read workflow configuration scoped to the active task's workflow and project. Pass that task's task_id, or its workflow_id and project_id.`,
         requiredCapability: 'workflow.read_active_configuration',
       });
     }
@@ -2557,13 +2584,14 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
       'workflow.read_active_configuration',
       `Workflow configuration reads are disabled for ${identity.agentSlug}.`,
     )) return;
+    fillActiveTaskScope(req, taskScopes);
     const workflowId = parsePositiveInt(req.query.workflow_id);
     const projectId = parsePositiveInt(req.query.project_id);
     const workflowAllowed = workflowId != null && scopedWorkflowIds.has(workflowId);
     const projectAllowed = projectId != null && scopedProjectIds.has(projectId);
     if (workflowAllowed && projectAllowed) return proceed();
     return deny({
-      reason: `Normal Agent HQ MCP keys can only read workflow configuration scoped to the active task's workflow and project.`,
+      reason: `Normal Agent HQ MCP keys can only read workflow configuration scoped to the active task's workflow and project. Pass that task's task_id, or its workflow_id and project_id.`,
       requiredCapability: 'workflow.read_active_configuration',
     });
   }

@@ -493,9 +493,10 @@ export function registerTaskDefinitionsTools(ctx: McpDomainContext) {
 
   registerTool(
     ['agent_hq_list_transition_requirements'],
-    'List workflow gate requirements that drive review, QA, and release evidence checks. Non-admin MCP keys require transition_requirements.manage_project_scope or active workflow configuration read access and must scope reads to their assigned project. Optional tenant_id is super-admin MCP only. These are the real configurable gate rows behind outcome validation.',
+    'List workflow gate requirements that drive review, QA, and release evidence checks. Non-admin MCP keys require transition_requirements.manage_project_scope or active workflow configuration read access and must scope reads to their assigned project. With active workflow configuration read access, pass task_id (or nothing) to read the requirements of the task you are working on: its workflow_id and project_id are filled in. Optional tenant_id is super-admin MCP only. These are the real configurable gate rows behind outcome validation.',
     {
       ...tenantSelectorSchema,
+      task_id: z.number().int().positive().optional().describe('Optional task you are working on; its workflow_id and project_id are used for any you leave out'),
       workflow_id: z.number().int().positive().optional().describe('Optional workflow-scoped requirement set'),
       project_id: z.number().int().positive().optional().describe('Optional project scope for workflow-type defaults'),
       workflow_type: z.string().min(1).optional().describe('Optional workflow type scope for default requirements'),

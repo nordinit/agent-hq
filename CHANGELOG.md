@@ -17,6 +17,12 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Fixed
 
+- **Agents can read the gate requirements of the task they are working on without naming its
+  workflow and project.** `agent_hq_list_transition_requirements` takes a `task_id`, and an agent key
+  that names the task, only its workflow type, or one of the two ids now gets the active task's
+  workflow and project filled in. Such calls used to be refused (and listed on Approvals as
+  blocked operations). Ambiguous or out-of-scope requests are still refused, with a message that
+  says what to pass.
 - **The back arrow on an archived project returns to Archived projects**, not the active projects
   list, where the project isn't shown.
 - **Approvals no longer lists agents of archived projects as needing attention.** The permission
