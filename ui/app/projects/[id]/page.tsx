@@ -252,7 +252,14 @@ function OperatorProjectDetailPage() {
     <div className="space-y-6">
       {/* Back + Title */}
       <div className="flex flex-wrap items-start gap-3">
-        <Button variant="ghost" size="sm" onClick={() => router.push('/projects')}>
+        {/* An archived project is listed only under Archived projects, so its back arrow returns there. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={archived ? 'Back to archived projects' : 'Back to projects'}
+          title={archived ? 'Back to archived projects' : 'Back to projects'}
+          onClick={() => router.push(archived ? '/projects/archived' : '/projects')}
+        >
           <ArrowLeft className="w-4 h-4" />
         </Button>
         <div className="flex-1 min-w-0">

@@ -17,6 +17,8 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Fixed
 
+- **The back arrow on an archived project returns to Archived projects**, not the active projects
+  list, where the project isn't shown.
 - **Approvals no longer lists agents of archived projects as needing attention.** The permission
   reviews added in this release counted every enabled agent, so archiving a project left its agents
   asking for tool access. They now leave the list with their project, as they leave the agents list,
