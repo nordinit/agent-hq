@@ -82,10 +82,11 @@ function CheckRow({ name, sub, status, explanation, holds, children }: {
 }
 
 /** The expanded row: every check for one agent, with a plain reason and the action that fits. */
-function AgentChecks({ entry, approvedFor, onReview }: {
+function AgentChecks({ entry, approvedFor, onReview, toolReviewAction }: {
   entry: AgentApprovals;
   approvedFor: (workflowId: number, agentId: number) => string[];
   onReview: (target: ApprovalTarget) => void;
+  toolReviewAction: ReactNode;
 }) {
   const name = entry.agent.name;
   const toolAccess = toolAccessStatus(entry);
@@ -108,7 +109,7 @@ function AgentChecks({ entry, approvedFor, onReview }: {
         </CheckRow>
         <CheckRow name="Invoke approved tools" sub="Permission: tools.execute" status={toolAccess}
           explanation={toolAccess.detail} holds={[]}>
-
+          {toolReviewAction}
         </CheckRow>
         {(entry.mcp_server_grants ?? []).map(server => {
           const detail = server.approved
@@ -161,6 +162,7 @@ export default function ApprovalsPage() {
   const [projectId, setProjectId] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set(linkedAgentId ? [linkedAgentId] : []));
   const [review, setReview] = useState<{ agentId: number; target: ApprovalTarget } | null>(null);
+  const [permissionReview, setPermissionReview] = useState<PermissionItem | null>(null);
   const [linkApplied, setLinkApplied] = useState(false);
 
   const load = useCallback(async () => {
@@ -202,6 +204,7 @@ export default function ApprovalsPage() {
 
   const inProject = useMemo(() => sortApprovals((entries ?? []).filter(entry => matchesProject(entry, projectId))), [entries, projectId]);
   const relevantItems=items.filter(i=>projectId===null || i.projects.some(p=>p.id===projectId));
+  const toolReviews = new Map(items.filter(item => item.key === 'tools.execute').map(item => [item.agent_id, item]));
   const permissionAgents = new Set(relevantItems.map(item=>item.agent_id));
   const attention = inProject.filter(entry => permissionAgents.has(entry.agent.id) || (entry.needs_attention && (
     toolAccessStatus(entry).tone !== 'attention' || entry.holds.length>0 ||
@@ -272,7 +275,8 @@ export default function ApprovalsPage() {
     {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</p>}
     {entries === null && loading && <div className="flex items-center gap-2 text-sm text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Checking every agent’s setup…</div>}
 
-    <PermissionReviews items={relevantItems} onRefresh={()=>void load()} onMessage={setMessage} />
+    <PermissionReviews items={relevantItems} selected={permissionReview} onSelect={setPermissionReview}
+      onRefresh={()=>void load()} onMessage={setMessage} />
 
     {entries && !relevantItems.length && shown.length === 0 && <div className="rounded-xl border border-slate-700 bg-slate-800/40 p-5 text-sm text-slate-300">
       <p className="font-medium text-slate-100">{view === 'attention' ? 'Nothing needs your attention.' : 'No enabled agents in this project.'}</p>
@@ -302,6 +306,16 @@ export default function ApprovalsPage() {
             {shown.map(entry => {
               const open = expanded.has(entry.agent.id);
               const toolAccess = toolAccessStatus(entry);
+              const toolReview = toolReviews.get(entry.agent.id);
+              const toolReviewAction = toolReview ? (
+                <Button size="sm" variant="primary" aria-label={`Review tools.execute for ${entry.agent.name}`}
+                  onClick={event => { event.stopPropagation(); setPermissionReview(toolReview); }}>Review</Button>
+              ) : toolAccess.tone === 'attention' ? (
+                <Link href={`/agents/${entry.agent.id}?permission=tools.execute#mcp-access`}
+                  className="text-xs text-amber-300 hover:underline" onClick={event => event.stopPropagation()}>
+                  View permission settings
+                </Link>
+              ) : null;
               return <Fragment key={entry.agent.id}>
                 <tr id={`agent-${entry.agent.id}`} onClick={() => toggle(entry.agent.id)}
                   className={`cursor-pointer border-b border-slate-700/60 align-top hover:bg-slate-700/30 ${entry.holds.length > 0 ? 'bg-red-500/5' : ''}`}>
@@ -328,7 +342,7 @@ export default function ApprovalsPage() {
                   <td className="px-3 py-3"><Cell status={permissionStatus(entry)} /></td>
                   <td className="px-3 py-3">
                     <Cell status={toolAccess} />
-
+                    {!open && toolReviewAction}
                   </td>
                   <td className="px-3 py-3"><Cell status={setupStatus(entry)} /></td>
                   <td className="px-3 py-3"><Cell status={workflowsStatus(entry)} /></td>
@@ -336,7 +350,8 @@ export default function ApprovalsPage() {
                 </tr>
                 {open && <tr className="border-b border-slate-700/60 bg-slate-900/40">
                   <td colSpan={6} className="px-3 py-3">
-                    <AgentChecks entry={entry} approvedFor={approvedFor} onReview={target => setReview({ agentId: entry.agent.id, target })} />
+                    <AgentChecks entry={entry} approvedFor={approvedFor} toolReviewAction={toolReviewAction}
+                      onReview={target => setReview({ agentId: entry.agent.id, target })} />
                   </td>
                 </tr>}
               </Fragment>;

@@ -16,7 +16,7 @@ const CHECKS = [
   {
     icon: Wrench,
     title: 'Tool access',
-    body: 'An agent with an enabled registry tool or MCP server needs permission to invoke approved tools. Choose Review tools.execute to edit that permission.',
+    body: 'An agent with an enabled registry tool or MCP server needs permission to invoke approved tools. Choose Review under Tool access, check the scope, then choose Approve.',
     technical: 'Permission: tools.execute',
   },
   {

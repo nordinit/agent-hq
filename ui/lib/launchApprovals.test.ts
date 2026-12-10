@@ -47,6 +47,15 @@ test('the page explains approvals before asking for one', () => {
   assert.match(explainer, /What the colours mean/);
 });
 
+test('both tool access checks open the same agent-specific permission review as the inbox', () => {
+  assert.match(page, /items\.filter\(item => item\.key === 'tools\.execute'\)\.map\(item => \[item\.agent_id, item\]\)/);
+  assert.match(page, /const toolReview = toolReviews\.get\(entry\.agent\.id\)/);
+  assert.match(page, /event\.stopPropagation\(\); setPermissionReview\(toolReview\)/);
+  assert.match(page, /<Cell status=\{toolAccess\} \/>\s*\{!open && toolReviewAction\}/);
+  assert.match(page, /<CheckRow name="Invoke approved tools"[^]*?holds=\{\[\]\}>\s*\{toolReviewAction\}/);
+  assert.match(page, /<PermissionReviews[^>]*selected=\{permissionReview\} onSelect=\{setPermissionReview\}/);
+});
+
 test('the review drawer shows what changed and approves exactly what was reviewed', () => {
   assert.match(drawer, /What changed since you approved it/);
   assert.match(drawer, /What you would approve/);

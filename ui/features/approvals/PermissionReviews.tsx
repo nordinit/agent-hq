@@ -10,25 +10,29 @@ const profileNames = (roles: string[]) =>
 
 export function PermissionReviews({
   items,
+  selected,
+  onSelect,
   onRefresh,
   onMessage,
 }: {
   items: PermissionItem[];
+  selected: PermissionItem | null;
+  onSelect: (item: PermissionItem | null) => void;
   onRefresh: () => void;
   onMessage: (text: string) => void;
 }) {
-  const [selected, select] = useState<PermissionItem | null>(null);
   const [retry, setRetry] = useState<{ task_id: number; instance_id: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (!selected) return;
     const close = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) select(null);
+      if (e.key === 'Escape' && !busy) onSelect(null);
     };
     document.addEventListener('keydown', close);
     return () => document.removeEventListener('keydown', close);
-  }, [selected, busy]);
+  }, [selected, busy, onSelect]);
+  useEffect(() => { setError(''); }, [selected]);
   async function decide(decision: 'approve' | 'deny' | 'dismiss') {
     if (!selected || busy) return;
     setBusy(true);
@@ -44,7 +48,7 @@ export function PermissionReviews({
         `${selected.agent_name} · ${selected.label} · ${decision === 'approve' ? 'Review saved' : decision === 'deny' ? 'Denied' : 'Dismissed'}`,
       );
       setRetry(result.retry);
-      select(null);
+      onSelect(null);
       onRefresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -102,10 +106,7 @@ export function PermissionReviews({
           </div>
           <Button
             size="sm"
-            onClick={() => {
-              setError('');
-              select(item);
-            }}
+            onClick={() => onSelect(item)}
           >
             Review
           </Button>
@@ -168,7 +169,7 @@ export function PermissionReviews({
                 <button
                   className="underline"
                   onClick={() => {
-                    select(null);
+                  onSelect(null);
                     onRefresh();
                   }}
                 >
@@ -177,7 +178,7 @@ export function PermissionReviews({
               </p>
             )}
             <div className="mt-auto flex flex-wrap justify-end gap-2">
-              <Button disabled={busy} onClick={() => select(null)}>
+              <Button disabled={busy} onClick={() => onSelect(null)}>
                 Close
               </Button>
               {selected.can_decide && (

@@ -29,7 +29,7 @@ The grid has one row per agent and one column per check:
 
 Red means a task is waiting on that check now. Amber means a permission or setup needs review. Green passes. Grey marks a check that is unused or unavailable. Approval is per agent and per workflow, so an agent can work in one workflow while another needs approval.
 
-A missing **Tool access** permission appears in **Needs attention** even before the agent receives a task. An MCP gateway can fail during run setup without leaving a task on hold. Open the agent’s **Invoke approved tools** item under **Permissions to review** to review and approve it.
+A missing **Tool access** permission appears in **Needs attention** even before the agent receives a task. Choose **Review** under **Tool access** or beside **Invoke approved tools** in the expanded agent row. The same review opens from **Permissions to review**. Check the agent, projects and credential roles, then choose **Approve** to grant `tools.execute`.
 
 **Needs attention** (the default) shows agents with a red or amber check; **All agents** shows the rest too, and **Project** narrows either view. Select a row to see each check with a plain reason and what you can do:
 
