@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import RoleEditor from './RoleEditor';
 import {
@@ -221,9 +222,9 @@ export default function People({ scope: fixed }: { scope?: Scope }) {
     <div data-tour-target="settings-people" className="space-y-4 text-slate-200">
       <header className="flex flex-wrap items-center justify-between">
         <h2 className="text-xl font-semibold">People</h2>
-        <a className="text-sm text-amber-300" href="/tasks">
+        <Link className="text-sm text-amber-300" href="/tasks">
           Tasks
-        </a>
+        </Link>
       </header>
       <nav className="flex gap-4 border-b border-slate-700">
         {['users', ...(d.manageRoles ? ['roles'] : [])].map((t) => (
