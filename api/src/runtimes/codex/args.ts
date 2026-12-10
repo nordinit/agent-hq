@@ -83,7 +83,9 @@ export function buildCodexArgs(input: CodexArgsInput): string[] {
 
   const model = normalizeCodexModel(input.model) ?? normalizeCodexModel(config.model);
   if (model) args.push('--model', model);
-  if (config.skipGitRepoCheck) args.push('--skip-git-repo-check');
+  if (config.skipGitRepoCheck || input.cwdIsAgentWorkspace === true) {
+    args.push('--skip-git-repo-check');
+  }
 
   // Validated escape-hatch flags must precede positional SESSION_ID/PROMPT.
   args.push(...config.extraArgs.map((arg) => arg.trim()).filter(Boolean));

@@ -9,6 +9,14 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+### Fixed
+
+- **Codex agents outside a repo start again.** A Codex run that starts in the agent's own folder
+  (no task checkout and no custom working directory) now skips Codex's Git repository check
+  automatically. Agent folders are not Git repositories, so a new Codex agent without the
+  "Skip Git repository check" setting used to fail every run. Runs in a task checkout or a custom
+  working directory still follow the setting.
+
 ## [0.2.0]
 
 **Upgrading from a 0.1.x preview requires a fresh PostgreSQL 17 database.** Keep the old data

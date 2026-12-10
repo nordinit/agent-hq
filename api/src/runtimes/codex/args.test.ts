@@ -185,6 +185,22 @@ describe('buildCodexArgs', () => {
     expect(empty.some((arg) => arg.startsWith('skills.config='))).toBe(false);
   });
 
+  it('skips the Git check in the agent workspace even when the setting is off', () => {
+    const config = normalizeCodexRuntimeConfig({});
+    const workspaceArgs = buildCodexArgs({ config, cwdIsAgentWorkspace: true });
+    expect(workspaceArgs.filter((arg) => arg === '--skip-git-repo-check')).toHaveLength(1);
+    // The flag is an option, so it must precede the positional prompt marker.
+    expect(workspaceArgs.indexOf('--skip-git-repo-check')).toBeLessThan(workspaceArgs.lastIndexOf('-'));
+    for (const cwdIsAgentWorkspace of [undefined, false]) {
+      expect(buildCodexArgs({ config, cwdIsAgentWorkspace })).not.toContain('--skip-git-repo-check');
+    }
+    const both = buildCodexArgs({
+      config: normalizeCodexRuntimeConfig({ skipGitRepoCheck: true }),
+      cwdIsAgentWorkspace: true,
+    });
+    expect(both.filter((arg) => arg === '--skip-git-repo-check')).toHaveLength(1);
+  });
+
   it('normalizes only the canonical OpenAI provider prefix', () => {
     expect(normalizeCodexModel(' openai/gpt-5.5 ')).toBe('gpt-5.5');
     expect(normalizeCodexModel('gpt-5.5')).toBe('gpt-5.5');

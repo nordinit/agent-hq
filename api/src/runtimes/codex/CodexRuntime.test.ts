@@ -930,6 +930,40 @@ describe('CodexRuntime', () => {
     }));
   });
 
+  it('skips Codex\'s Git check only when the run starts in the agent workspace folder', async () => {
+    const cases: Array<{ overrides: Record<string, unknown>; skip: boolean }> = [
+      // No repo checkout and no configured directory: the agent's own folder.
+      { overrides: { activeRepoRoot: undefined, workspaceRoot: root }, skip: true },
+      // A task repo checkout keeps the check, so a broken checkout fails loudly.
+      { overrides: { activeRepoRoot: root, workspaceRoot: root }, skip: false },
+      // An operator-chosen directory follows the explicit setting.
+      {
+        overrides: {
+          activeRepoRoot: undefined,
+          workspaceRoot: root,
+          runtimeConfig: { codexHomeRoot: root, killGraceMs: 1_000, workingDirectory: root },
+        },
+        skip: false,
+      },
+    ];
+    for (const [index, { overrides, skip }] of cases.entries()) {
+      child = new MockChild();
+      let resolveEnd!: (value: unknown) => void;
+      const ended = new Promise((resolve) => { resolveEnd = resolve; });
+      await new CodexRuntime().dispatch(params({
+        db: createRuntimeDb(),
+        runtimeBoundary: runtimeBoundary(),
+        onRuntimeEnd: resolveEnd,
+        ...overrides,
+      }));
+      const argv = spawnMock.mock.calls[index][1];
+      expect(argv.includes('--skip-git-repo-check')).toBe(skip);
+      child.stdout.write('{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}\n');
+      child.emit('close', 0, null);
+      await ended;
+    }
+  });
+
   it('still delivers runtime end when the job projection transiently fails after durable terminal state', async () => {
     const db = createRuntimeDb();
     applyEnd.mockRejectedValueOnce(new Error('job projection unavailable'));

@@ -80,6 +80,13 @@ export interface CodexArgsInput {
    * or null keeps the listing off.
    */
   skillListing?: { disabledSkillPaths: readonly string[] } | null;
+  /**
+   * The run starts in the agent's own workspace folder: no task repo checkout
+   * and no operator-chosen working directory. Agent workspaces are not Git
+   * repositories, so Codex's trusted-directory check would refuse every such
+   * launch; it is skipped there whatever runtime_config.skipGitRepoCheck says.
+   */
+  cwdIsAgentWorkspace?: boolean;
 }
 
 export interface CodexMcpMaterialization {

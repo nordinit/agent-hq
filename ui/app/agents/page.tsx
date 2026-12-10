@@ -1210,7 +1210,7 @@ export default function AgentsPage() {
                           checked={Boolean(codexRuntimeConfig.skipGitRepoCheck)}
                           onChange={e => setForm(f => ({ ...f, runtime_config: { ...normalizeCodexRuntimeConfig(f.runtime_config), skipGitRepoCheck: e.target.checked } }))}
                         />
-                        <span><span className="font-medium text-white">Skip Git repository check</span><br /><span className="text-xs text-slate-500">Only enable for intentionally non-Git workflows.</span></span>
+                        <span><span className="font-medium text-white">Skip Git repository check</span><br /><span className="text-xs text-slate-500">Runs that start in the agent’s own folder skip this check automatically. Turn it on only for a custom working directory that is not a Git repository.</span></span>
                       </label>
                       {codexRuntimeConfig.sandboxMode === 'danger-full-access' && (
                         <label className="md:col-span-2 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">

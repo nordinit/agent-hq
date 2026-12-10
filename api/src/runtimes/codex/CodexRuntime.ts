@@ -178,6 +178,11 @@ export class CodexRuntime implements AgentRuntime {
       });
     }
     const cwd = params.activeRepoRoot ?? config.workingDirectory ?? params.workspaceRoot ?? null;
+    // A run with no repo checkout and no configured working directory starts in
+    // the agent's own workspace folder, which Agent HQ never makes a Git repo.
+    // A repo checkout or operator-chosen directory keeps Codex's check, so a
+    // broken checkout still fails loudly instead of running outside Git.
+    const cwdIsAgentWorkspace = !params.activeRepoRoot && !config.workingDirectory && Boolean(params.workspaceRoot);
     if (!cwd) {
       throw new Error(
         'Codex runtime requires activeRepoRoot, runtime_config.workingDirectory, or workspaceRoot',
@@ -328,6 +333,7 @@ export class CodexRuntime implements AgentRuntime {
       fastMode: params.fastMode ?? null,
       configProfile: runtimeProfile.name,
       skillListing: this.resolveSkillListing(params, cwd, codexHome, childEnv.HOME, instanceId),
+      cwdIsAgentWorkspace,
     });
     let child: ChildProcessWithoutNullStreams;
     try {
