@@ -7,8 +7,9 @@ downloaded files and scratch work there. Today none of these folders is a Git re
 nothing records what a run changed and nothing can be undone. Only workflows with a code repo
 give a task its own Git checkout (`task-<id>/` inside the workspace).
 
-This plan makes every Agent HQ-managed workspace a Git repository and has **Agent HQ itself**
-commit after each run. The agent does not commit and does not need to know.
+This plan gives every Agent HQ-managed workspace a Git history and has **Agent HQ itself** commit
+after each run. The history lives **outside** the workspace, so the agent cannot see, edit or
+commit to it, and does not need to know it exists.
 
 ## What it gives
 
@@ -16,8 +17,8 @@ commit after each run. The agent does not commit and does not need to know.
 - **"What did this run change"**: each run gets one commit and a diff on its run page.
 - **Clean attribution**: changes made between runs (by a person or a script) get their own commit,
   so a run's commit holds only that run's changes.
-- Codex's Git check passes naturally. The automatic skip for agent workspaces (caa03775) stays as
-  a fallback for folders that are not yet initialized.
+- The workspace itself never contains a `.git` folder, so nothing changes for the agent. Codex
+  keeps using the automatic Git-check skip for agent workspaces (caa03775).
 
 ## What it does not do
 
@@ -28,21 +29,47 @@ commit after each run. The agent does not commit and does not need to know.
 
 ## Design
 
-### 1. Initialize
+### 1. Keep the history outside the workspace
 
-- New agents: `ensureWorkspaceScaffold` (`api/src/routes/agents.ts`) runs `git init -b main` after
-  it writes the starter docs, then makes a first commit, "Workspace created".
+The repository's Git directory is `<run state dir>/workspace-history/<agent id>.git`, a
+directory owned by Agent HQ. Every Git call names it explicitly:
+`git --git-dir=<that dir> --work-tree=<workspace> …`. There is no `.git` in the workspace, so:
+
+- an agent's own `git` commands in its workspace find no repository: it cannot commit, add hooks,
+  or change the repository's exclude list or config;
+- task checkouts (`task-<id>/`) are never nested inside another repository, so no
+  "am I inside a repo?" check can be fooled by a parent repository;
+- the setup tested on 2026-12-10 showed why this matters. With `.git` inside the workspace, a
+  `.gitignore` line `!.atlas-gh-token` overrode `.git/info/exclude` and the token was staged, and
+  an agent could run `git add -f` and commit by itself.
+
+Limit: agents run as the same macOS user as the API. Codex in `workspace-write` cannot write
+outside its workspace, but an agent with full disk access (Codex `danger-full-access`, or a
+Claude Code run) could still find and write the history directory. For those, the commit-time
+checks in section 2 are the protection, not the folder's location.
+
+### 2. Initialize
+
+- New agents: `ensureWorkspaceScaffold` (`api/src/routes/agents.ts`) creates the history
+  directory (`git --git-dir=<history dir> init -b main`) after it writes the starter docs, then makes a first
+  commit, "Workspace created".
 - Existing agents: an idempotent backfill (`agent-hq workspaces init-git`, also run at API start
   behind the setting) initializes each workspace and makes a first commit, "Workspace history
   starts". 24 workspaces exist on the mac mini today.
-- Skip, and record why, when the folder is already inside another repository (an operator pointed
+- Skip, and record why, when the folder is already a Git repository (an operator pointed
   `workspace_path` at a repo), is not a local folder (`EmptyWorkspaceProvider`, remote agents), or
   is outside the allowed workspace roots.
 
-### 2. Keep secrets and bulk out, where agents cannot undo it
+### 3. Keep secrets and bulk out, in code the agent cannot change
 
-Exclusions go in `.git/info/exclude`, not `.gitignore`. An agent can edit `.gitignore`, and
-Agent HQ rewrites the managed block in `info/exclude` before every commit.
+No file in the workspace decides what is committed. Agent HQ stages with
+`git add --all --force -- . ':(exclude,glob)<pattern>' …`:
+
+- `--force` makes Git ignore any `.gitignore` in the workspace, so an agent cannot hide changes
+  from the history;
+- the `:(exclude)` pathspecs come from Agent HQ's code on the command line. In the 2026-12-10
+  test, a workspace `.gitignore` that un-ignored the token file and ignored `notes.md` still
+  produced a commit with `notes.md` and without the token.
 
 | Excluded | Why |
 | --- | --- |
@@ -57,7 +84,7 @@ Before committing, the staged diff is scanned for token shapes (`crm_agent_`, `g
 `sk-`, `xox`, PEM headers). A matching file is unstaged, excluded by path, and the run gets a
 warning. A credential must never enter history, because removing it means rewriting history.
 
-### 3. Commit around each run
+### 4. Commit around each run
 
 - **Before a run starts:** if the workspace has uncommitted changes, commit them as "Changes
   outside a run" (author "Agent HQ"). The run's own commit then contains only its changes.
@@ -75,30 +102,30 @@ warning. A credential must never enter history, because removing it means rewrit
   serializes commits, and a commit made while another run was active in the same workspace says
   so in a trailer.
 
-### 4. Run Git safely
+### 5. Run Git safely
 
-Agent HQ runs Git as the API user on folders that agents write to. Every Git call therefore uses:
+Agent HQ runs Git as the API user on folders that agents write to. The Git directory is outside
+the workspace, but every Git call still uses:
 
 - `-c core.hooksPath=/dev/null`, so hooks an agent wrote never run
 - `-c core.fsmonitor=false`, because fsmonitor executes a configured command
 - `GIT_CONFIG_NOSYSTEM=1` and an empty `HOME`, so no user or system config applies
 - explicit author and committer, with `commit.gpgsign=false`
 
-### 5. Fix the checks that a parent repository would fool
+### 6. Harden the "am I inside a repo?" checks anyway
 
-Once the workspace is a repository, `git rev-parse --is-inside-work-tree` returns true inside any
-subfolder, including a `task-<id>/` folder whose checkout failed. Three places rely on it, and
-each must compare `--show-toplevel` with the folder itself. **This must ship before any workspace
-is initialized.**
+With the history outside the workspace, no workspace becomes a repository, so these are not
+blocking. They are still worth fixing, because an operator can point `workspace_path` at a real
+repository today. Each uses `git rev-parse --is-inside-work-tree`, which is also true in any
+subfolder of a repository, and each should compare `--show-toplevel` with the folder itself:
 
 - `services/repoWorkspaceManager.ts:125` and `:217`: would "reuse" a broken task folder as a
-  worktree, so the task would run against, and commit into, the workspace repository.
-- `lib/githubIdentity.ts:80`: would write the agent's GitHub identity into the workspace
-  repository's config.
+  worktree.
+- `lib/githubIdentity.ts:80`: would write the agent's GitHub identity into a parent repository.
 
 `services/workspaceSafety.ts` already compares `--show-toplevel` and needs no change.
 
-### 6. Record and show
+### 7. Record and show
 
 - Migration 72: `job_instances.workspace_commit` (text, nullable) and
   `job_instances.workspace_commit_error` (text, nullable).
@@ -107,7 +134,7 @@ is initialized.**
 - UI: a "Workspace changes" panel on the run page, and a "Workspace history" list on the agent
   page with "Restore this file". A restore is a new commit, never a rewrite.
 
-### 7. Setting and rollout
+### 8. Setting and rollout
 
 One tenant setting, `workspaces.git_history`: on by default for new installs. On the mac mini it
 is turned on after the backfill has been checked on two agents.
@@ -116,7 +143,7 @@ is turned on after the backfill has been checked on two agents.
 
 | Step | Contents | Effort |
 | --- | --- | --- |
-| 1 | Git helper (safe flags, lock, exclude block, secret scan), the three parent-repo fixes, unit tests on temporary folders | ~0.5 day |
+| 1 | Git helper (outside Git directory, safe flags, lock, command-line excludes, secret scan), the three repo-check fixes, unit tests on temporary folders, including an agent `.gitignore` that un-ignores a token | ~0.5 day |
 | 2 | Initialize on create plus backfill command, commit before and after runs, migration 72, setting, dispatcher tests | ~1 day |
 | 3 | API endpoints and run-page panel | ~1 day |
 | 4 | Agent-page history and file restore | ~0.5 day |
