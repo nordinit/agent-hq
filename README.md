@@ -1,4 +1,7 @@
-# Agent HQ
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="ui/assets/brand/agent-hq-logo-reverse.svg">
+  <img src="ui/assets/brand/agent-hq-logo.svg" width="226" alt="Agent HQ">
+</picture>
 
 ![Agent HQ: a task is routed to a builder agent, passes an evidence gate, goes to a reviewer agent, and is done](docs/assets/agent-hq-social-preview.svg)
 

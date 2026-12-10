@@ -1,0 +1,20 @@
+.wordmark, .mark {
+  display: block;
+  background: center / contain no-repeat;
+}
+
+.wordmark {
+  width: 151px;
+  height: 32px;
+  background-image: url('../assets/brand/agent-hq-logo-reverse.svg');
+}
+
+:global(html.light) .wordmark {
+  background-image: url('../assets/brand/agent-hq-logo.svg');
+}
+
+.mark {
+  width: 28px;
+  height: 28px;
+  background-image: url('../assets/brand/agent-hq-mark.svg');
+}

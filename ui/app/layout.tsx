@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import brandMark from '../assets/brand/agent-hq-mark.svg';
 import AppShell from '@/components/AppShell';
 import ThemeScript from '@/components/theme/ThemeScript';
 export const metadata: Metadata = {
   title: 'Agent HQ',
+  icons: { icon: { url: brandMark.src, type: 'image/svg+xml' } },
   description: 'Agent management dashboard',
 };
 

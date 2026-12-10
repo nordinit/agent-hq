@@ -2,13 +2,13 @@
 
 import { useState, useEffect, type ComponentProps } from 'react';
 import Link from 'next/link';
+import AgentHqLogo from './AgentHqLogo';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   Bot,
   BookOpen,
   Users,
-  Zap,
   Menu,
   FolderOpen,
   Files,
@@ -160,16 +160,13 @@ export default function Sidebar({ person }: { person?: NavigationViewer | null }
             >
               <Menu className="w-5 h-5" />
             </button>
-            <Zap className="w-5 h-5 text-amber-400" />
+            <AgentHqLogo compact />
           </div>
         ) : (
           <div className="px-4 py-4 border-b border-slate-800 flex items-start justify-between">
-            <div className="flex items-center gap-2">
-              <Zap className="text-amber-400 w-5 h-5 shrink-0" />
-              <div>
-                <span className="font-bold text-white text-base tracking-tight">Agent HQ</span>
-                <p className="text-slate-500 text-xs">Agent Control Center</p>
-              </div>
+            <div>
+              <AgentHqLogo />
+              <p className="mt-1 text-slate-500 text-xs">Agent Control Center</p>
             </div>
             <button
               onClick={toggle}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Agent HQ</title>
+  <rect width="64" height="64" rx="13" fill="#152037"/>
+  <path d="M11 15l11-4v42H11zm31-4h11v38l-11 4z" fill="#F8FAFC"/>
+  <path d="M17 31l21-12-4 11 13-6v9L26 45l4-11-13 6z" fill="#FFC347"/>
+</svg>
