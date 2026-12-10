@@ -133,11 +133,11 @@ export type OperatorAccessDecision =
   | { kind: 'reject'; status: 401 | 503; code: string; error: string };
 
 /**
- * What middleware.ts does with a request. Every page and UI API route needs a signed-in operator;
+ * What proxy.ts does with a request. Every page and UI API route needs a signed-in operator;
  * only the sign-in page and the sign-in/sign-out endpoints answer without one. API routes answer
  * 401 so the page's scripts can send the browser to sign in; pages are handed to the sign-in
  * route, `location`, which redirects. Middleware does not redirect itself: Next rewrites a
- * middleware redirect to 127.0.0.1 into one to `localhost`, a different host for cookies, while
+ * proxy redirect to 127.0.0.1 into one to `localhost`, a different host for cookies, while
  * a route handler can answer with a relative Location that keeps the host the browser used.
  */
 export async function decideOperatorAccess(params: {

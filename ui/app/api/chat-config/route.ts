@@ -27,7 +27,7 @@ function buildGatewayUrl(req: NextRequest, apiBase: string): string {
 
 // Only the socket URL. The API's chat proxy authenticates to the gateway on the browser's
 // behalf, so no gateway credential is handed to the page, and there is nothing left to fetch
-// from the API: the route is computed here, behind the UI's operator sign-in (middleware.ts).
+// from the API: the route is computed here, behind the UI's operator sign-in (proxy.ts).
 export async function GET(req: NextRequest) {
   try {
     const gatewayUrl = buildGatewayUrl(req, getAgentHqBaseUrl());

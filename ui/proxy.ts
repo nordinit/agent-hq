@@ -11,7 +11,7 @@ import {
 } from '@/lib/operatorSession';
 
 /** Requires a signed-in operator for every page and UI API route; see decideOperatorAccess. */
-export async function middleware(req: NextRequest): Promise<NextResponse> {
+export async function proxy(req: NextRequest): Promise<NextResponse> {
   const operatorToken = getOperatorToken();
   const path = req.nextUrl.pathname;
   if (operatorToken && req.cookies.has(await personCookieName(operatorToken))) {
@@ -73,8 +73,8 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   }
 }
 
+// Next 16 runs proxy.ts on Node.js only; a `runtime` option here is an error.
 export const config = {
-  runtime: 'nodejs',
   // Static build output carries no data; everything else, pages and /api alike, is checked.
   matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
 };

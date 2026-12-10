@@ -1,4 +1,4 @@
-/** What middleware.ts answers an API call with once the browser's session has ended. */
+/** What proxy.ts answers an API call with once the browser's session has ended. */
 export const UI_SESSION_REQUIRED = 'ui_session_required';
 
 export function isUiSessionExpired(status: number, body: unknown): boolean {

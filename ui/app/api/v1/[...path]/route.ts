@@ -7,7 +7,7 @@ import { isSameOriginProxyRequest } from '@/lib/proxyOrigin';
 
 const API_BASE = getAgentHqBaseUrl();
 
-// middleware.ts has already required a signed-in session for every request that reaches here.
+// proxy.ts has already required a signed-in session for every request that reaches here.
 async function proxy(req: NextRequest, path: string[]) {
   if (!isSameOriginProxyRequest(req.headers)) {
     return Response.json(

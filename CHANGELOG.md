@@ -9,8 +9,17 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+### Changed
+
+- **The UI runs on Next.js 16.5.1** (was 15.5.29). `ui/middleware.ts` is now `ui/proxy.ts`, Next 16's
+  name for it, and the UI builds with Turbopack. React stays on 18 for now; Next 16 accepts it but
+  warns that Next 17 will require React 19.
+
 ### Fixed
 
+- **Dashboards no longer fail with "Metrics request failed (500)" on slow connections.** Next.js
+  15.5's middleware did not wait for the request body it had copied, so a POST whose body arrived
+  in pieces (common on phones) failed in the UI's API proxy. Next 16 waits for it.
 - **Codex agents outside a repo start again.** A Codex run that starts in the agent's own folder
   (no task checkout and no custom working directory) now skips Codex's Git repository check
   automatically. Agent folders are not Git repositories, so a new Codex agent without the
