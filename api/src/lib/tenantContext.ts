@@ -1,3 +1,4 @@
+import { policyReviewState, saveBaseline } from '../domains/execution/permissionPolicyReview';
 import type { Request } from 'express';
 import fs from 'fs';
 import os from 'os';
@@ -592,6 +593,7 @@ async function replaceStarterAgentMcpPermissionPolicy(
   for (const capabilityKey of enabledCapabilityKeys) {
     await db.run(insertSql, agentId, capabilityKey);
   }
+  await saveBaseline(db,agentId,(await policyReviewState(db,agentId)).current,'starter installation');
 }
 
 async function ensureTenantStarterAgents(db: Db, tenantId: number, projectId: number, tenantSlug: string): Promise<number[]> {

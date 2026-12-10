@@ -1,10 +1,9 @@
 import type { Db } from '../db/adapter/types';
 import { createExecutableDraft, publishExecutable, bindExecutable, type ExecutableKind } from '../domains/execution/authority';
-import { replaceAgentMcpPermissionPolicy } from '../lib/mcpApiAuth';
+import { grantAgentMcpCapabilities, replaceAgentMcpPermissionPolicy } from '../lib/mcpApiAuth';
 /** Explicit test approvals; no production caller imports this module. */
 export async function approveExecutableFixture(db: Db, tenantId: number, agentId: number, kind: ExecutableKind, resourceId: number) {
-    for (const capability of ['tools.execute', 'host.execute'])
-        await db.run('INSERT INTO agent_mcp_capability_policies(agent_id,capability_key,enabled) VALUES(?,?,1) ON CONFLICT(agent_id,capability_key) DO UPDATE SET enabled=1', agentId, capability);
+    await grantAgentMcpCapabilities(db,agentId,['tools.execute','host.execute'],'test-fixture');
     const revision = (await createExecutableDraft(db, tenantId, kind, resourceId, 'test-fixture'))!;
     await publishExecutable(db, tenantId, String(revision.id), String(revision.digest), 'test-fixture');
     await bindExecutable(db, tenantId, 'agent', agentId, String(revision.id), 'test-fixture');

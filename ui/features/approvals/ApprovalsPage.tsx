@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
-import { api, type AgentApprovals, type ApprovalHold } from '@/lib/api';
+import { api, type AgentApprovals, type ApprovalHold, type PermissionItem } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { ColumnHeaderLabel } from '@/components/ui/table-column-help';
 import {
@@ -25,6 +25,8 @@ import {
 } from '@/lib/approvalStatus';
 import { ApprovalDrawer, type ApprovalTarget } from './ApprovalDrawer';
 import { HowApprovalsWork, StatusChip } from './HowApprovalsWork';
+
+import { PermissionReviews } from './PermissionReviews';
 
 type View = 'attention' | 'all';
 
@@ -79,11 +81,6 @@ function CheckRow({ name, sub, status, explanation, holds, children }: {
   </tr>;
 }
 
-function ReviewToolPermission({ agentId }: { agentId: number }) {
-  return <Link href={`/agents/${agentId}?permission=tools.execute#mcp-access`} onClick={event => event.stopPropagation()}
-    className="text-xs text-amber-300 hover:underline">Review tools.execute</Link>;
-}
-
 /** The expanded row: every check for one agent, with a plain reason and the action that fits. */
 function AgentChecks({ entry, approvedFor, onReview }: {
   entry: AgentApprovals;
@@ -111,7 +108,7 @@ function AgentChecks({ entry, approvedFor, onReview }: {
         </CheckRow>
         <CheckRow name="Invoke approved tools" sub="Permission: tools.execute" status={toolAccess}
           explanation={toolAccess.detail} holds={[]}>
-          {toolAccess.tone === 'attention' && <ReviewToolPermission agentId={entry.agent.id} />}
+
         </CheckRow>
         {(entry.mcp_server_grants ?? []).map(server => {
           const detail = server.approved
@@ -156,6 +153,7 @@ export default function ApprovalsPage() {
   const agentParam = Number(params.get('agent'));
   const linkedAgentId = Number.isSafeInteger(agentParam) && agentParam > 0 ? agentParam : null;
   const [entries, setEntries] = useState<AgentApprovals[] | null>(null);
+  const [items,setItems]=useState<PermissionItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -169,7 +167,9 @@ export default function ApprovalsPage() {
     setLoading(true);
     setError(null);
     try {
-      setEntries((await api.getApprovals()).agents);
+      const [approvals,reviews]=await Promise.all([api.getApprovals(),api.permissionReviews()]);
+      setEntries(approvals.agents);
+      setItems(reviews.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -196,11 +196,21 @@ export default function ApprovalsPage() {
         if (check.workflow.project_id !== null) byId.set(check.workflow.project_id, check.workflow.project_name ?? `Project #${check.workflow.project_id}`);
       }
     }
+    for(const item of items) for(const project of item.projects) byId.set(project.id,project.name);
     return [...byId].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [entries]);
+  }, [entries,items]);
 
   const inProject = useMemo(() => sortApprovals((entries ?? []).filter(entry => matchesProject(entry, projectId))), [entries, projectId]);
-  const attention = inProject.filter(entry => entry.needs_attention);
+  const relevantItems=items.filter(i=>projectId===null || i.projects.some(p=>p.id===projectId));
+  const permissionAgents = new Set(relevantItems.map(item=>item.agent_id));
+  const attention = inProject.filter(entry => permissionAgents.has(entry.agent.id) || (entry.needs_attention && (
+    toolAccessStatus(entry).tone !== 'attention' || entry.holds.length>0 ||
+    entry.mcp_server_grants.some(s=>!s.approved) || entry.setup.state==='changed_since_approval' ||
+    entry.workflows.some(w=>w.state==='changed_since_approval') || (entry.routed && (!entry.host_execute ||
+      entry.setup.state!=='approved' || entry.workflows.some(w=>w.state!=='approved')))
+  )));
+  const attentionCount=new Set([...permissionAgents,...attention.map(e=>e.agent.id)]).size;
+  const totalCount=new Set([...permissionAgents,...inProject.map(e=>e.agent.id)]).size;
   const shown = view === 'attention' ? attention : inProject;
   const stuckTasks = new Set(inProject.flatMap(entry => entry.holds.map(hold => hold.task_id))).size;
   const reviewed = review ? (entries ?? []).find(entry => entry.agent.id === review.agentId) ?? null : null;
@@ -235,15 +245,15 @@ export default function ApprovalsPage() {
       <span className={stuckTasks > 0 ? 'font-medium text-red-200' : 'text-slate-400'}>
         {stuckTasks === 0 ? 'No active task holds' : `${stuckTasks} ${stuckTasks === 1 ? 'task can’t' : 'tasks can’t'} start`}
       </span>
-      <span className={attention.length > 0 ? 'text-amber-200' : 'text-slate-400'}>
-        {attention.length} {attention.length === 1 ? 'agent needs' : 'agents need'} your attention
+      <span className={attentionCount > 0 ? 'text-amber-200' : 'text-slate-400'}>
+        {attentionCount} {attentionCount === 1 ? 'agent needs' : 'agents need'} your attention
       </span>
-      <span className="text-slate-400">{inProject.length - attention.length} of {inProject.length} agents have no pending checks</span>
+      <span className="text-slate-400">{totalCount - attentionCount} of {inProject.length} agents have no pending checks</span>
     </div>}
 
     <div className="flex flex-wrap items-center gap-3">
       <div data-tour-target="approvals-views" role="radiogroup" aria-label="Which agents to show" className="inline-flex rounded-lg border border-slate-700 bg-slate-800/60 p-0.5 text-sm">
-        {([['attention', `Needs attention (${attention.length})`], ['all', `All agents (${inProject.length})`]] as const).map(([key, label]) => (
+        {([['attention', `Needs attention (${attentionCount})`], ['all', `All agents (${totalCount})`]] as const).map(([key, label]) => (
           <button key={key} type="button" role="radio" aria-checked={view === key} onClick={() => setView(key)}
             className={`rounded-md px-3 py-1.5 ${view === key ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>{label}</button>
         ))}
@@ -262,7 +272,9 @@ export default function ApprovalsPage() {
     {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</p>}
     {entries === null && loading && <div className="flex items-center gap-2 text-sm text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Checking every agent’s setup…</div>}
 
-    {entries && shown.length === 0 && <div className="rounded-xl border border-slate-700 bg-slate-800/40 p-5 text-sm text-slate-300">
+    <PermissionReviews items={relevantItems} onRefresh={()=>void load()} onMessage={setMessage} />
+
+    {entries && !relevantItems.length && shown.length === 0 && <div className="rounded-xl border border-slate-700 bg-slate-800/40 p-5 text-sm text-slate-300">
       <p className="font-medium text-slate-100">{view === 'attention' ? 'Nothing needs your attention.' : 'No enabled agents in this project.'}</p>
       {view === 'attention' && <>
         <p className="mt-1 text-slate-400">
@@ -316,7 +328,7 @@ export default function ApprovalsPage() {
                   <td className="px-3 py-3"><Cell status={permissionStatus(entry)} /></td>
                   <td className="px-3 py-3">
                     <Cell status={toolAccess} />
-                    {toolAccess.tone === 'attention' && !open && <ReviewToolPermission agentId={entry.agent.id} />}
+
                   </td>
                   <td className="px-3 py-3"><Cell status={setupStatus(entry)} /></td>
                   <td className="px-3 py-3"><Cell status={workflowsStatus(entry)} /></td>

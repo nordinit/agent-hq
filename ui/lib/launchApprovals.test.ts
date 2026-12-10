@@ -31,8 +31,8 @@ test('the approvals page is a grid of every agent against each check', () => {
   }
   // Agents needing attention by default, with every agent one click away.
   assert.match(page, /useState<View>\('attention'\)/);
-  assert.match(page, /Needs attention \(\$\{attention\.length\}\)/);
-  assert.match(page, /All agents \(\$\{inProject\.length\}\)/);
+  assert.match(page, /Needs attention \(\$\{attentionCount\}\)/);
+  assert.match(page, /All agents \(\$\{totalCount\}\)/);
   // A task's "Review and approve" link opens that agent's row.
   assert.match(page, /new Set\(linkedAgentId \? \[linkedAgentId\] : \[\]\)/);
   // Stopping routing is a link to the agent's rules for that workflow, not an action here.

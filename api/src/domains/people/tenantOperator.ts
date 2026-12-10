@@ -63,6 +63,7 @@ export async function tenantOperatorAllowed(req: Request): Promise<boolean> {
   if (!knownOperation(req.method, path)) return false;
   const read = req.method === 'GET' || req.method === 'HEAD';
   let allowed = tenantResources.some(pattern => pattern.test(path)) || (read && tenantReads.some(pattern => pattern.test(path)));
+  if (path === '/execution/permission-reviews' && ['GET','POST'].includes(req.method)) allowed = true;
   if (path === '/agents' && req.method === 'POST') {
     const fields = ['name', 'role', 'agent_kind', 'enabled', 'project_id', 'model', 'job_instructions', 'runtime_type'];
     allowed = Object.keys(body).every(key => fields.includes(key));

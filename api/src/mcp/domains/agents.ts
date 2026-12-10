@@ -136,7 +136,7 @@ export function registerAgentsTools(ctx: McpDomainContext) {
 
   registerTool(
     ['agent_hq_create_agent_mcp_capability_policy'],
-    'Create an explicit MCP capability policy for another agent in the caller agent\'s assigned project. Requires permissions.manage. The caller cannot edit itself, exceed its tenant/project delegation scope, or grant capabilities it does not hold.',
+    'Create an explicit MCP capability policy for another agent in the caller agent\'s assigned project. Requires permissions.manage. Additions require human review in Approvals. Removals take effect immediately. The caller must hold each requested capability and have authority over the target agent.',
     {
       agent_id: z.number().int().positive().describe('Agent ID'),
       enabled_capabilities: z.array(z.string().min(1)).describe('Capability keys to enable in the explicit policy'),
@@ -148,7 +148,7 @@ export function registerAgentsTools(ctx: McpDomainContext) {
 
   registerTool(
     ['agent_hq_update_agent_mcp_capability_policy'],
-    'Replace an explicit MCP capability policy for another agent in the caller agent\'s assigned project. Requires permissions.manage. The caller cannot edit itself, exceed its tenant/project delegation scope, or grant capabilities it does not hold.',
+    'Replace an explicit MCP capability policy for another agent in the caller agent\'s assigned project. Requires permissions.manage. Additions require human review in Approvals. Removals take effect immediately. The caller must hold each requested capability and have authority over the target agent.',
     {
       agent_id: z.number().int().positive().describe('Agent ID'),
       enabled_capabilities: z.array(z.string().min(1)).describe('Capability keys to enable in the explicit policy'),

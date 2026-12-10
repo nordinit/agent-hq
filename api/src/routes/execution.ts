@@ -1,3 +1,6 @@
+import { recordPermissionRefusal } from '../domains/execution/permissionEvidence';
+import { permissionInbox, decidePermission } from '../domains/execution/permissionInbox';
+import { tenantDelegableCapabilities } from '../domains/people/tenantOperator';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/client';
@@ -24,6 +27,17 @@ router.get('/operations', handle(async (req, res) => {
 }));
 router.get('/readiness', handle(async (req, res) => res.json(await executionReadiness(getDb(), await resolveTenantIdFromRequest(getDb(), req)))));
 // Every enabled agent with where it stands on each check made before it starts, and what changed.
+router.get('/permission-reviews',handle(async(req,res)=>{
+    if(req.apiCredential!=='operator' && !req.tenantOperatorAuthorized) return res.status(403).json({error:'An authorized human reviewer is required.'});
+    const db=getDb();
+    return res.json({items:await permissionInbox(db,await resolveTenantIdFromRequest(db,req),req.person?tenantDelegableCapabilities:null)});
+}));
+router.post('/permission-reviews',handle(async(req,res)=>{
+    if(req.apiCredential!=='operator' && !req.tenantOperatorAuthorized) return res.status(403).json({error:'An authorized human reviewer is required.'});
+    const body=z.object({agent_id:z.number().int().positive(),key:z.string().max(200),revision:z.string().regex(/^[a-f0-9]{64}$/),decision:z.enum(['approve','deny','dismiss'])}).strict().parse(req.body);
+    const db=getDb();
+    return res.json(await decidePermission(db,await resolveTenantIdFromRequest(db,req),req.person?'user:'+req.person.id:OPERATOR_ACTOR,req.person?tenantDelegableCapabilities:null,body));
+}));
 router.get('/approvals', handle(async (req, res) => {
     const id = z.coerce.number().int().positive().optional();
     const { agent_id, mcp_server_id } = z.object({ agent_id: id, mcp_server_id: id }).strict().parse(req.query);
@@ -122,9 +136,13 @@ router.post('/invoke', handle(async (req, res) => {
 router.post('/authorize', handle(async (req, res) => {
     if (!req.mcpIdentity)
         return res.status(403).json({ error: 'Use the executing agent credential.' });
-    const body = z.object({ resource_kind: z.literal('mcp_server'), resource_id: z.number().int().positive(), revision_id: z.string().uuid(), phase: z.enum(['launch', 'call']), tool_name: z.string().min(1).max(256).optional() }).strict().parse(req.body);
+    const body = z.object({ resource_kind: z.literal('mcp_server'), resource_id: z.number().int().positive(), revision_id: z.string().uuid(), phase: z.enum(['launch', 'call', 'upstream_unavailable']), tool_name: z.string().min(1).max(256).optional() }).strict().parse(req.body);
     const tenant = await resolveTenantIdFromRequest(getDb(), req);
     const row = await approvedExecutable(getDb(), tenant, req.mcpIdentity.agentId, body.resource_kind, body.resource_id, body.revision_id);
+    if (body.phase==='upstream_unavailable') {
+        await recordPermissionRefusal(getDb(),req,req.mcpIdentity,{code:'upstream_unavailable'});
+        return res.json({recorded:true});
+    }
     if (body.tool_name) {
         const candidate = (await fetchEffectiveAgentMcpRows(getDb(), req.mcpIdentity.agentId)).find(r => Number(r.mcp_server_id) === body.resource_id)!;
         const overrides = typeof candidate.overrides === 'string' ? JSON.parse(candidate.overrides) : candidate.overrides ?? {};

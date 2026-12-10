@@ -61,11 +61,14 @@ function isAgentHqServer(name: string, env: Record<string, unknown> | undefined)
 export function pinMcpRunIdentity(servers: Record<string, Record<string, unknown>>, identity: AgentRunIdentity): void {
   for (const [name, server] of Object.entries(servers)) {
     const env = server.env as Record<string, unknown> | undefined;
+    if (env?.AGENT_HQ_EXECUTION_SERVER_ID && env.AGENT_HQ_EXECUTION_API_KEY) {
+      server.env = { ...env, AGENT_HQ_BROKER_INSTANCE_ID: String(identity.instanceId), AGENT_HQ_BROKER_RUN_ID: identity.durableRunId };
+    }
     if (!isAgentHqServer(name, env)) continue;
     // Pin at materialization time. An old process retains its old identity even
     // after another dispatch replaces the workspace's MCP configuration.
     server.env = {
-      ...env,
+      ...(server.env as Record<string,unknown>),
       AGENT_HQ_INSTANCE_ID: String(identity.instanceId),
       AGENT_HQ_DURABLE_RUN_ID: identity.durableRunId,
     };
@@ -84,8 +87,14 @@ export function pinMcpRunIdentity(servers: Record<string, Record<string, unknown
 export function pinMcpRunIdentityFile(servers: Record<string, Record<string, unknown>>, filePath: string): void {
   for (const [name, server] of Object.entries(servers)) {
     const env = server.env as Record<string, unknown> | undefined;
+    if (env?.AGENT_HQ_EXECUTION_SERVER_ID && env.AGENT_HQ_EXECUTION_API_KEY) {
+      const broker:Record<string,unknown>={...env, AGENT_HQ_BROKER_RUN_FILE:filePath};
+      delete broker.AGENT_HQ_BROKER_INSTANCE_ID;
+      delete broker.AGENT_HQ_BROKER_RUN_ID;
+      server.env=broker;
+    }
     if (!isAgentHqServer(name, env)) continue;
-    const next: Record<string, unknown> = { ...env, [AGENT_HQ_RUN_IDENTITY_FILE_ENV]: filePath };
+    const next: Record<string, unknown> = { ...(server.env as Record<string,unknown>), [AGENT_HQ_RUN_IDENTITY_FILE_ENV]: filePath };
     delete next.AGENT_HQ_INSTANCE_ID;
     delete next.AGENT_HQ_DURABLE_RUN_ID;
     server.env = next;

@@ -1376,7 +1376,7 @@ async function replaceAgentMcpPermissionsHandler(req: Request, res: Response) {
 
     if (body.expected_revision !== undefined && typeof body.expected_revision !== 'string') return res.status(400).json({ error: 'expected_revision must be a string' });
     const actor = req.person ? 'user:' + req.person.id : req.mcpIdentity?.auditActor ?? 'operator';
-    const policy = await replaceAgentMcpPermissionPolicy(db, agentId, body.enabled_capabilities, body.expected_revision, actor, !!req.person);
+    const policy = await replaceAgentMcpPermissionPolicy(db, agentId, body.enabled_capabilities, body.expected_revision, actor, !!req.person, !!req.mcpIdentity);
     return res.json({...policy,revision:agentMcpPolicyRevision(policy),
       ...(req.person && {editable_capabilities:[...tenantDelegableCapabilities]})});
   } catch (err) {

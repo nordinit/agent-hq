@@ -116,7 +116,7 @@ export async function bindExecutable(db: Db, tenantId: number, subjectKind: 'age
 export async function requireAgentExecutionCapability(db: Db, agentId: number, capability: 'tools.execute' | 'host.execute'): Promise<void> {
     const row = await db.get<{
         enabled: number;
-    }>('SELECT enabled FROM agent_mcp_capability_policies WHERE agent_id=? AND capability_key=?', agentId, capability);
+    }>('SELECT enabled FROM execution_capability_grants WHERE agent_id=? AND capability_key=?', agentId, capability);
     if (Number(row?.enabled) !== 1)
         throw new ExecutionDenied(`Agent #${agentId} requires explicit ${capability}.`, capability === 'host.execute' ? 'host_execute_missing' : 'tools_execute_missing');
 }

@@ -29,7 +29,7 @@ The grid has one row per agent and one column per check:
 
 Red means a task is waiting on that check now. Amber means a permission or setup needs review. Green passes. Grey marks a check that is unused or unavailable. Approval is per agent and per workflow, so an agent can work in one workflow while another needs approval.
 
-A missing **Tool access** permission appears in **Needs attention** even before the agent receives a task. An MCP gateway can fail during run setup without leaving a task on hold. Choose **Review tools.execute** to open the agent’s permission editor with **Invoke approved tools** in view. Select the permission, review the pending change, and choose **Save changes**. **Tool preview** lists the MCP tools available with the draft. Refresh Approvals to see the new status.
+A missing **Tool access** permission appears in **Needs attention** even before the agent receives a task. An MCP gateway can fail during run setup without leaving a task on hold. Open the agent’s **Invoke approved tools** item under **Permissions to review** to review and approve it.
 
 **Needs attention** (the default) shows agents with a red or amber check; **All agents** shows the rest too, and **Project** narrows either view. Select a row to see each check with a plain reason and what you can do:
 
@@ -76,3 +76,11 @@ Tool/server assignments, team membership, models and charters remain editable th
 `agent_hq_analyze_agent_capabilities` exposes the agent resolution snapshot through MCP. Scoped callers need both `agents.manage_project_agents` and either permission-policy read or write access; the target must belong to their assigned project. Team endpoints retain the existing operator/admin access boundary. Resolution projections omit tool implementation bodies, launch commands, environment values and credential overrides.
 
 No database migration is required. Deploy the API and UI together; running services are not restarted by this source change.
+
+### Reviewing permission changes and blocked operations
+
+Open **Approvals → Permissions to review**. Agent HQ groups blocked attempts by agent and permission. Open **Review** to see the grant scope, affected credential roles, assigned servers and available task or run evidence. A task in one project can expose a missing permission shared by every project assigned to that agent. **Approve** applies the displayed change. An installation operator can review execution permissions. Named tenant operators can decide only the capabilities their role can delegate.
+
+Agent HQ imports the installation’s current permissions as its initial baseline. A human permission save records a reviewed revision. A delegated policy edit proposes additions for human review and enforces removals immediately. **Acknowledge removal** records the restricted state. **Deny** suppresses repeated requests for the same reviewed state. Scope and connection errors offer diagnostics and **Dismiss**. Review decisions are audited, and a concurrent policy change requires a fresh review.
+
+The operator API lists these items with `GET /api/v1/execution/permission-reviews`. Send the item’s `agent_id`, `key`, `revision` and `decision` to `POST /api/v1/execution/permission-reviews`. Decisions are `approve`, `deny` and `dismiss`. Successful decisions leave previous runs in history. Recent denials imported from older installations carry only the evidence the original audit recorded.

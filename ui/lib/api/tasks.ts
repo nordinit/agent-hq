@@ -125,8 +125,8 @@ pauseTask: (id: number, reason?: string) =>
     method: 'POST',
     body: JSON.stringify({ reason: reason ?? null }),
   }),
-unpauseTask: (id: number) =>
-  apiFetch<{ ok: boolean; task: Task }>(`/api/v1/tasks/${id}/unpause`, { method: 'POST' }),
+unpauseTask: (id: number, retryInstance?:number) =>
+  apiFetch<{ ok: boolean; task: Task }>(`/api/v1/tasks/${id}/unpause`, { method: 'POST',body:retryInstance===undefined?undefined:JSON.stringify({retry_instance_id:retryInstance}) }),
 addBlocker: (taskId: number, blockerId: number) =>
   apiFetch<Task>(`/api/v1/tasks/${taskId}/blockers`, {
     method: 'POST',

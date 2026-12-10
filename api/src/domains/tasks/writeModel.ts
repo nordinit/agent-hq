@@ -669,7 +669,7 @@ export async function pauseTaskRecord(db: Db, taskId: number, changedBy: string,
   return { ok: true, task: await requireEnrichedTask(db, taskId) };
 }
 
-export async function unpauseTaskRecord(db: Db, taskId: number, changedBy: string) {
+export async function unpauseTaskRecord(db: Db, taskId: number, changedBy: string, retryInstance?:number) {
   const existing = await requireExistingTaskRow(db, taskId);
   if (!existing.paused_at) {
     throw Object.assign(new Error('Task is not paused'), { status: 400 });
@@ -677,11 +677,17 @@ export async function unpauseTaskRecord(db: Db, taskId: number, changedBy: strin
 
   const renewDispatchRetries = typeof existing.pause_reason === 'string'
     && existing.pause_reason.startsWith(DISPATCH_RETRY_PAUSE_PREFIX);
-  await db.run(`
+  if (retryInstance !== undefined && (!Number.isSafeInteger(retryInstance) || retryInstance<=0 || !renewDispatchRetries)) {
+    throw Object.assign(new Error('This task is no longer waiting for that startup retry.'),{status:409});
+  }
+  const retryGuard=retryInstance===undefined?'':` AND paused_at=? AND pause_reason=? AND active_instance_id IS NULL
+    AND (SELECT max(id) FROM job_instances WHERE task_id=tasks.id)=?`;
+  const update=await db.run(`
     UPDATE tasks SET paused_at = NULL, pause_reason = NULL,
       ${renewDispatchRetries ? 'retry_count = 0,' : ''}
-      updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS') WHERE id = ?
-  `, taskId);
+      updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS') WHERE id = ?${retryGuard}
+  `,taskId,...(retryInstance===undefined?[]:[existing.paused_at,existing.pause_reason,retryInstance]));
+  if (!update.changes) throw Object.assign(new Error('The task changed. Refresh before retrying.'),{status:409});
   if (renewDispatchRetries) {
     await logHistory(taskId, changedBy, 'retry_count', String(existing.retry_count), '0');
   }

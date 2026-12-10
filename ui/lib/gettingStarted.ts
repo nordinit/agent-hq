@@ -112,7 +112,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'Approvals',
         selectors: [target('approvals-views')],
         title: 'Check whether your agent can start',
-        description: 'Needs attention shows missing permissions and setups to review. All agents shows every enabled agent. Allowed to run covers machine access, Tool access covers assigned tools and MCP servers, Agent setup covers the runtime and instructions, and Workflow setups covers the repository and setup commands. Guided setup grants starter agents machine access. Review it for agents you add later.',
+        description: 'Needs attention shows launch checks and permissions to review. Open Review to see the affected agent, projects and any recorded blocked attempts. Approve grants the displayed access. Acknowledge removal keeps a revoked permission disabled. All agents includes agents whose launch checks pass.',
       },
       {
         id: 'tasks',

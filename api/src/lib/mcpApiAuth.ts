@@ -1,3 +1,5 @@
+import { policyReviewState, profiles, requestCapability, saveBaseline, setCapability } from '../domains/execution/permissionPolicyReview';
+import { observePermissionRefusals } from '../domains/execution/permissionEvidence';
 import { tenantOperatorAllowed, tenantDelegableCapabilities } from '../domains/people/tenantOperator';
 import { peopleAuthority } from '../domains/people/mcpAccess';
 import {AGENT_HOST_EXECUTION_FIELDS,agentTrustBearingFieldInPatch,agentHostExecutionFieldChange} from '../domains/access/agentFields';
@@ -256,6 +258,7 @@ async function buildAgentMcpPermissionPolicySnapshot(
   context: { agentId: number; agentName: string; agentSlug: string; defaultPolicy: AgentMcpDefaultPolicy },
 ): Promise<AgentMcpPermissionPolicySnapshot> {
   const explicitRows = await loadExplicitAgentMcpCapabilityRows(db, context.agentId);
+  const review = await policyReviewState(db,context.agentId);
   const hasExplicitPolicy = explicitRows.length > 0;
   const explicitMap = new Map<AgentMcpCapabilityKey, boolean>();
   let updatedAt: string | null = null;
@@ -280,7 +283,8 @@ async function buildAgentMcpPermissionPolicySnapshot(
         : null;
       return {
         ...capability,
-        enabled: hasExplicitPolicy ? explicitEnabled === true : defaultEnabled,
+        enabled: (hasExplicitPolicy ? explicitEnabled === true : (review.overrides.get(capability.key) ?? defaultEnabled))
+          && review.baseline.policy[context.defaultPolicy].includes(capability.key),
         default_enabled: defaultEnabled,
         explicit_enabled: explicitEnabled,
       };
@@ -292,7 +296,7 @@ async function hasExplicitAgentMcpCapability(db: Db, agentId: number, capability
   if (!await hasTable(db, 'agent_mcp_capability_policies')) return false;
   const row = await db.get(`
     SELECT enabled
-    FROM agent_mcp_capability_policies
+    FROM execution_capability_grants
     WHERE agent_id = ? AND capability_key = ?
     LIMIT 1
   `, agentId, capability) as { enabled: number } | undefined;
@@ -415,6 +419,7 @@ export async function replaceAgentMcpPermissionPolicy(
   expectedRevision?: string,
   actor='system',
   tenantOperator = false,
+  propose = false,
 ): Promise<AgentMcpPermissionPolicySnapshot> {
   const context = await loadAgentPermissionContext(db, agentId);
   const normalized = new Set<AgentMcpCapabilityKey>();
@@ -437,11 +442,28 @@ export async function replaceAgentMcpPermissionPolicy(
         !tenantDelegableCapabilities.has(capability.key) && enabledCapabilityKeys.includes(capability.key) !== (capability.explicit_enabled === true));
       const hasTrustedDefaults = current.policy_mode === 'default' && await db.get(
         "SELECT id FROM mcp_api_keys WHERE agent_id=? AND role IN ('admin','super_admin') LIMIT 1", agentId);
-      if (changesProtected || hasTrustedDefaults) throw Object.assign(new Error('This policy change requires the installation operator.'), {status:403});
+      const state=await policyReviewState(db,agentId);
+      const protectedDrift=current.capabilities.some(c=>!tenantDelegableCapabilities.has(c.key) &&
+        profiles.some(role=>state.current[role].includes(c.key)!==state.baseline.policy[role].includes(c.key)));
+      if (changesProtected || protectedDrift || hasTrustedDefaults) throw Object.assign(new Error('This policy change requires the installation operator.'), {status:403});
     }
     if (expectedRevision !== undefined && agentMcpPolicyRevision(current) !== expectedRevision) {
       throw Object.assign(new Error('Permission policy changed. Refresh and preview your changes again.'), { status: 409 });
     }
+    if (propose) {
+      const state = await policyReviewState(db,agentId);
+      for (const capability of AGENT_MCP_CAPABILITY_CATALOG) {
+        const enabledFor = profiles.filter(role=>state.current[role].includes(capability.key) && state.baseline.policy[role].includes(capability.key));
+        if (normalized.has(capability.key) && enabledFor.length < profiles.length) {
+          await requestCapability(db,agentId,capability.key);
+        } else if (!normalized.has(capability.key) && profiles.some(role=>state.current[role].includes(capability.key))) {
+          await setCapability(db,agentId,capability.key,false,state.current.mode);
+        }
+      }
+      await db.run("INSERT INTO execution_audit(tenant_id,actor,agent_id,action,decision,details) SELECT tenant_id,?,id,'permission_proposal','requested',?::jsonb FROM agents WHERE id=?",actor,JSON.stringify({requested:[...normalized].sort()}),agentId);
+      return buildAgentMcpPermissionPolicySnapshot(db,context);
+    }
+    await db.run('DELETE FROM permission_default_overrides WHERE agent_id=?',agentId);
     await db.run(`DELETE FROM agent_mcp_capability_policies WHERE agent_id = ?`, agentId);
     for (const capability of AGENT_MCP_CAPABILITY_CATALOG) {
       await db.run(`
@@ -451,14 +473,14 @@ export async function replaceAgentMcpPermissionPolicy(
     }
     const owner=await db.get<{tenant_id:number}>('SELECT tenant_id FROM agents WHERE id=?',agentId);
     await db.run("INSERT INTO execution_audit(tenant_id,actor,action,agent_id,decision,details) VALUES(?,?,'permission_change',?,'allowed',?::jsonb)",owner!.tenant_id,actor,agentId,JSON.stringify({before:current.capabilities.filter(c=>c.enabled).map(c=>c.key),after:[...normalized].sort()}));
+    await saveBaseline(db,agentId,(await policyReviewState(db,agentId)).current,actor);
+    await db.run('UPDATE permission_review_items SET resolved=true,requested=false WHERE agent_id=? AND item_key=ANY(?::text[])',agentId,[...normalized]);
     return await buildAgentMcpPermissionPolicySnapshot(db, context);
   });
 }
 
 /**
- * Enable capabilities on top of what the agent has now. Any explicit row switches an agent from its
- * default policy to an explicit one, so the current effective set is written out with the additions;
- * granting one capability never takes another away.
+ * Grant only the selected capabilities, preserving role-specific defaults and unrelated reviews.
  */
 export async function grantAgentMcpCapabilities(
   db: Db,
@@ -466,9 +488,20 @@ export async function grantAgentMcpCapabilities(
   capabilityKeys: readonly string[],
   actor = 'system',
 ): Promise<AgentMcpPermissionPolicySnapshot> {
-  const current = await getAgentMcpPermissionPolicy(db, agentId);
-  const enabled = current.capabilities.filter((capability) => capability.enabled).map((capability) => capability.key as string);
-  return replaceAgentMcpPermissionPolicy(db, agentId, [...new Set([...enabled, ...capabilityKeys])], agentMcpPolicyRevision(current), actor);
+  return db.withTransaction(async tx=>{
+    await tx.get('SELECT id FROM agents WHERE id=? FOR UPDATE',agentId);
+    const {current,baseline}=await policyReviewState(tx,agentId);
+    const reviewed={...baseline.policy};
+    for(const key of new Set(capabilityKeys)){
+      if(!AGENT_MCP_CAPABILITY_KEYS.has(key as AgentMcpCapabilityKey)) throw new Error('Unknown Agent HQ MCP capability: '+key);
+      await setCapability(tx,agentId,key,true,current.mode);
+      for(const role of profiles) reviewed[role]=[...new Set([...reviewed[role],key])].sort();
+    }
+    await saveBaseline(tx,agentId,reviewed,actor);
+    await tx.run("INSERT INTO execution_audit(tenant_id,actor,agent_id,action,decision,details) SELECT tenant_id,?,id,'permission_change','allowed',?::jsonb FROM agents WHERE id=?",actor,JSON.stringify({added:capabilityKeys}),agentId);
+    await tx.run('UPDATE permission_review_items SET resolved=true,requested=false WHERE agent_id=? AND item_key=ANY(?::text[])',agentId,capabilityKeys);
+    return getAgentMcpPermissionPolicy(tx,agentId);
+  });
 }
 
 export async function resetAgentMcpPermissionPolicy(db: Db, agentId: number, actor='system'): Promise<AgentMcpPermissionPolicySnapshot> {
@@ -477,6 +510,8 @@ export async function resetAgentMcpPermissionPolicy(db: Db, agentId: number, act
     await tx.get(`SELECT id FROM agents WHERE id = ? FOR UPDATE`, agentId);
     const before=await getAgentMcpPermissionPolicy(tx,agentId);
     await tx.run(`DELETE FROM agent_mcp_capability_policies WHERE agent_id = ?`, agentId);
+    await tx.run('DELETE FROM permission_default_overrides WHERE agent_id=?',agentId);
+    await saveBaseline(tx,agentId,(await policyReviewState(tx,agentId)).current,actor);
     const after=await buildAgentMcpPermissionPolicySnapshot(tx, context);
     const owner=await tx.get<{tenant_id:number}>('SELECT tenant_id FROM agents WHERE id=?',agentId);
     await tx.run("INSERT INTO execution_audit(tenant_id,actor,action,agent_id,decision,details) VALUES(?,?,'permission_reset',?,'allowed',?::jsonb)",owner!.tenant_id,actor,agentId,JSON.stringify({before:before.capabilities.filter(c=>c.enabled).map(c=>c.key),after:after.capabilities.filter(c=>c.enabled).map(c=>c.key)}));
@@ -1373,6 +1408,7 @@ async function sendMcpScopeDenied(res: Response, params: {
   identity: McpApiIdentity;
   reason: string;
   requiredCapability: AgentMcpCapabilityKey;
+  missingCapability?: boolean;
   policyMode: 'default' | 'explicit';
   defaultPolicy: AgentMcpDefaultPolicy;
   allowedCapabilities: Set<AgentMcpCapabilityKey>;
@@ -1411,6 +1447,7 @@ async function sendMcpScopeDenied(res: Response, params: {
       policy_mode: params.policyMode,
       default_policy: params.defaultPolicy,
       allowed_capabilities: Array.from(params.allowedCapabilities),
+      ...(params.missingCapability && { missing_capabilities: [params.requiredCapability] }),
     },
   });
 }
@@ -1467,6 +1504,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   }
 
   const db = getDb();
+  observePermissionRefusals(db, req, res, identity);
   const method = req.method.toUpperCase();
   let requestPath:string;
   try{requestPath=decodeURIComponent(req.path).replace(/\/+$/,'')||'/';}catch{res.status(400).json({error:'Invalid request path'});return;}
@@ -1534,7 +1572,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   if(requestPath.startsWith('/people/')) {
     const required=peopleAuthority(method,requestPath);
     if(!required || !permissionState.enabledCapabilities.has(required) || resolvedTenantId!==identity.tenantId){
-      res.status(403).json({error:'People administration requires explicit authority in the credential tenant',code:'mcp_capability_denied'});return;
+      res.status(403).json({error:'People administration requires explicit authority in the credential tenant',code:'mcp_capability_denied',details:{missing_capabilities:required && resolvedTenantId===identity.tenantId ? [required] : []}});return;
     }
     req.peopleAuthority=required;
     return next();
@@ -1552,7 +1590,6 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     if(boundary.requirements.includes('admin.cross_tenant')&&!identity.globalAdminAccess){res.status(403).json({code:'mcp_tenant_scope_denied',error:'Global tenant administration requires the cross-tenant capability and a super-admin key.'});return;}
     const missing = boundary.requirements.filter(key => !permissionState.enabledCapabilities.has(key as AgentMcpCapabilityKey));
     if (missing.length) {
-      await db.run("INSERT INTO execution_audit(tenant_id,actor,action,agent_id,decision,details) VALUES(?,?,'authorization',?,'denied',?::jsonb)",identity.tenantId,identity.auditActor,identity.agentId,JSON.stringify({method,path:requestPath,effect:boundary.effect,missing_capabilities:missing}));
       res.status(403).json({code:'mcp_capability_denied',error:'This operation requires explicit authority; business admin access does not grant host or registry execution.',details:{required_capabilities:boundary.requirements,missing_capabilities:missing,required_capability:boundary.requirements[0],effect:boundary.effect}});return;
     }
     if(boundary.requirements.includes('runs.dispatch')) {
@@ -1592,6 +1629,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
 
   const deny = async (params: {
     reason: string;
+    missingCapability?: boolean;
     requiredCapability: AgentMcpCapabilityKey;
     taskId?: number | null;
     instanceId?: number | null;
@@ -1604,6 +1642,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
             identity,
             path: requestPath,
             reason: params.reason,
+            missingCapability: params.missingCapability,
             requiredCapability: params.requiredCapability,
             policyMode: permissionState.policyMode,
             defaultPolicy: permissionState.defaultPolicy,
@@ -1634,6 +1673,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     await deny({
       reason,
       requiredCapability: capability,
+      missingCapability: true,
       taskId: resource?.taskId,
       instanceId: resource?.instanceId,
     });

@@ -3,7 +3,7 @@ import type { Db } from '../../db/adapter/types';
 export async function executionReadiness(db: Db, tenantId: number) {
     const keys = await db.all(`SELECT k.id,k.agent_id,k.role AS key_role,k.revoked_at,k.expires_at FROM mcp_api_keys k WHERE k.tenant_id=? ORDER BY k.id`, tenantId);
     const agents = await db.all(`SELECT a.id,a.name,a.project_id,a.runtime_type,a.enabled,
-    EXISTS(SELECT 1 FROM agent_mcp_capability_policies p WHERE p.agent_id=a.id AND p.capability_key='host.execute' AND p.enabled=1) AS host_execution_granted,
+    EXISTS(SELECT 1 FROM execution_capability_grants p WHERE p.agent_id=a.id AND p.capability_key='host.execute' AND p.enabled=1) AS host_execution_granted,
     EXISTS(SELECT 1 FROM execution_bindings b JOIN executable_revisions r ON r.id=b.revision_id
       WHERE b.tenant_id=a.tenant_id AND b.subject_kind='agent' AND b.subject_id=a.id AND b.resource_kind='agent_runtime'
         AND b.resource_id=a.id AND b.enabled=1 AND (b.expires_at IS NULL OR b.expires_at>now())

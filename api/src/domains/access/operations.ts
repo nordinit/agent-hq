@@ -67,7 +67,7 @@ export function sensitiveOperation(method: string, p: string, body: Record<strin
         if (p === '/execution/readiness')
             return read(['permissions.manage']);
         // The list shows agents' job instructions and setup changes; approving is operator-only in the route.
-        if (p === '/execution/approvals')
+        if (p === '/execution/approvals' || p === '/execution/permission-reviews')
             return method === 'GET' ? read(['permissions.manage']) : { requirements: ['permissions.manage', 'tools.publish', 'tools.assign', 'host.execute'], effect: 'permission_change' };
         if (method === 'GET' && (p === '/execution/presets' || p === '/execution/operations'))
             return read(['discovery.read_catalog']);

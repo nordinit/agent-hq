@@ -1,3 +1,4 @@
+import { policyReviewState, saveBaseline } from '../domains/execution/permissionPolicyReview';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -654,10 +655,18 @@ async function ensureAgentCapabilities(db: Db, agentId: number, seed: StarterAge
     VALUES (?, ?, ?, to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'), to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))
     ON CONFLICT(agent_id, capability_key) DO NOTHING
   `;
+  const state=await policyReviewState(db,agentId);
+  const reviewed={...state.baseline.policy};
+  let applied=false;
   for (const capability of AGENT_MCP_CAPABILITY_CATALOG) {
     const resultRow = await db.run(insertSql, agentId, capability.key, desired.has(capability.key) ? 1 : 0);
-    if (resultRow.changes > 0) addCount(result.created, 'agent_capability_policies');
+    if (resultRow.changes > 0) {
+      addCount(result.created, 'agent_capability_policies');
+      for(const role of ['scoped_runtime','trusted_admin'] as const) reviewed[role]=[...reviewed[role].filter(k=>k!==capability.key),...(desired.has(capability.key)?[capability.key]:[])].sort();
+      applied=true;
+    }
   }
+  if(applied) await saveBaseline(db,agentId,{...reviewed,mode:'explicit'},'installation package');
 }
 
 async function ensureAgentHqMcpAssignment(db: Db, tenantId: number, agentId: number, result: DefaultInstallPackageResult): Promise<void> {

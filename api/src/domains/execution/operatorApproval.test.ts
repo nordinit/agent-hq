@@ -6,7 +6,7 @@ import type { Server } from 'http';
 import { setupTestDb, teardownTestDb } from '../../db/testDb';
 import { getDb } from '../../db/client';
 import { authenticateTestApiRequest } from '../../lib/testApiAuth';
-import { authorizeMcpApiRequestIfPresent, issueMcpApiKeyForAgent, replaceAgentMcpPermissionPolicy } from '../../lib/mcpApiAuth';
+import { authorizeMcpApiRequestIfPresent, issueMcpApiKeyForAgent, getAgentMcpPermissionPolicy, replaceAgentMcpPermissionPolicy } from '../../lib/mcpApiAuth';
 import { saveRuntimeConnectionConfig } from '../../lib/runtimeOnboarding';
 import agentsRouter from '../../routes/agents';
 import skillsRouter from '../../routes/skills';
@@ -55,8 +55,8 @@ describe('operator edits approve what they change', () => {
     await teardownTestDb();
   });
 
-  async function call(method: string, path: string, body?: unknown, as: 'operator' | 'agent' = 'operator') {
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
+  async function call(method: string, path: string, body?: unknown, as: 'operator' | 'agent' = 'operator', extraHeaders: Record<string,string> = {}) {
+    const headers: Record<string, string> = { 'content-type': 'application/json', ...extraHeaders };
     headers.authorization = `Bearer ${as === 'operator' ? process.env.AGENT_HQ_OPERATOR_TOKEN : agentKey}`;
     const response = await fetch(base + path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: response.status, body: await response.json().catch(() => null) as any };
@@ -77,6 +77,70 @@ describe('operator edits approve what they change', () => {
   async function refusal(agentId: number, kind: 'agent_runtime' | 'workflow_setup' = 'agent_runtime', resourceId = agentId) {
     return requirePublishedProfile(getDb(), agentId, kind, resourceId).then(() => null, (error: Error) => error.message);
   }
+
+  it('groups three gateway refusals and approves only the reviewed capability',async()=>{
+    const db=getDb(), ids:number[]=[], grants:string[]=[];
+    for(const slug of ['agent-hq','quickbooks','zoho-crm']){
+      const id=(await db.run("INSERT INTO mcp_servers(tenant_id,name,slug,transport,url,command) VALUES (1,?,?,'streamable-http','https://example.test','')",slug,slug)).lastInsertId;
+      const draft=(await call('POST','/execution/revisions',{resource_kind:'mcp_server',resource_id:id})).body;
+      await call('POST',`/execution/revisions/${draft.id}/publish`,{digest:draft.digest});
+      await call('POST','/execution/bindings',{subject_kind:'agent',subject_id:90,revision_id:draft.id});
+      ids.push(Number(id));grants.push(draft.id);
+    }
+    const wf=await db.run("INSERT INTO workflows(tenant_id,project_id,name) VALUES (1,101,'Invoices')");
+    await db.run("INSERT INTO tasks(id,tenant_id,project_id,workflow_id,title) VALUES(100,1,101,?,'Invoice')",wf.lastInsertId);
+    await db.run("INSERT INTO job_instances(id,agent_id,task_id,status,run_id) VALUES(104,90,100,'running','fixture-run')");
+    const launch=(i:number)=>call('POST','/execution/authorize',{resource_kind:'mcp_server',resource_id:ids[i],revision_id:grants[i],phase:'launch'},'agent',{'x-agent-hq-instance-id':'104','x-agent-hq-durable-run-id':'fixture-run'});
+    const rows=async()=> (await call('GET','/execution/permission-reviews')).body.items.filter((x:any)=>x.agent_id===90&&x.key==='tools.execute');
+    const decide=(rev:string,decision:string)=>call('POST','/execution/permission-reviews',{agent_id:90,key:'tools.execute',revision:rev,decision});
+    const before=(await getAgentMcpPermissionPolicy(db,90)).capabilities.filter(c=>c.enabled).map(c=>c.key);
+    expect(await rows()).toHaveLength(1);
+    for(let i=0;i<3;i++) expect((await launch(i)).status).toBe(403);
+    const [item]=await rows();
+    expect(item).toMatchObject({attempts:3,instance_id:104,task_id:100,servers:['agent-hq','quickbooks','zoho-crm']});
+    expect((await decide(item.revision,'deny')).status).toBe(200);
+    expect((await launch(0)).status).toBe(403);
+    expect(await rows()).toEqual([]);
+    await replaceAgentMcpPermissionPolicy(db,90,[...before,'tools.read']);
+    expect((await decide(item.revision,'approve')).status).toBe(409);
+    const [updated]=await rows();
+    expect((await decide(updated.revision,'approve')).status).toBe(200);
+    expect(await rows()).toEqual([]);
+    for(let i=0;i<3;i++) expect((await launch(i)).status).toBe(200);
+    const after=(await getAgentMcpPermissionPolicy(db,90)).capabilities.filter(c=>c.enabled).map(c=>c.key);
+    expect(after.sort()).toEqual([...before,'tools.read','tools.execute'].sort());
+    expect((await call('POST','/execution/permission-reviews',{agent_id:90,key:'tools.execute',revision:updated.revision,decision:'approve'},'agent')).status).toBe(403);
+  });
+
+  it('stages delegated additions, enforces removals immediately and keeps the reviewed baseline',async()=>{
+    const id=await createAgent(), db=getDb();
+    await replaceAgentMcpPermissionPolicy(db,id,['tools.execute','host.execute'],undefined,'operator');
+    await replaceAgentMcpPermissionPolicy(db,id,['host.execute','tools.read'],undefined,'fixture-agent',false,true);
+    const permitted=async()=> (await getAgentMcpPermissionPolicy(db,id)).capabilities.filter(c=>c.enabled).map(c=>c.key);
+    expect(await permitted()).toEqual(['host.execute']);
+    const read=async()=> (await call('GET','/execution/permission-reviews')).body.items.filter((x:any)=>x.agent_id===id);
+    for(const key of ['tools.execute','tools.read']){
+      const item=(await read()).find((x:any)=>x.key===key);
+      expect(item.kind).toBe(key==='tools.read'?'grant':'change');
+      expect((await call('POST','/execution/permission-reviews',{agent_id:id,key,revision:item.revision,decision:'approve'})).status).toBe(200);
+    }
+    expect((await permitted()).sort()).toEqual(['host.execute','tools.read']);
+    expect(await read()).toEqual([]);
+  });
+
+  it('requires review for a new role default and preserves separate scoped and admin key access',async()=>{
+    const db=getDb();
+    await db.run("INSERT INTO agents(id,tenant_id,project_id,name,session_key) VALUES(91,1,101,'Mobile','agent:mobile:main')");
+    const id=91,key='admin.full_access';
+    await db.run("UPDATE agent_permission_baselines SET policy=jsonb_set(policy,'{trusted_admin}',(policy->'trusted_admin') - ?::text) WHERE agent_id=?",key,id);
+    const enabled=async(role:'scoped'|'admin')=>(await getAgentMcpPermissionPolicy(db,id,role)).capabilities.find(c=>c.key===key)?.enabled;
+    expect(await enabled('admin')).toBe(false);
+    const item=(await call('GET','/execution/permission-reviews')).body.items.find((i:any)=>i.agent_id===id&&i.key===key);
+    expect(item).toMatchObject({kind:'change',before:[],after:['trusted_admin']});
+    expect((await call('POST','/execution/permission-reviews',{agent_id:id,key,revision:item.revision,decision:'approve'})).status).toBe(200);
+    expect(await enabled('scoped')).toBe(false);
+    expect(await enabled('admin')).toBe(true);
+  });
 
   it('approves an agent the operator creates, so it launches once it may execute', async () => {
     const created = await call('POST', '/agents', {
@@ -296,10 +360,8 @@ describe('operator edits approve what they change', () => {
     for (const route of routes) expect(await refusal(Number(route.agent_id), 'workflow_setup', Number(route.workflow_id))).toBeNull();
 
     // Granting host.execute keeps the agents' other default capabilities.
-    const capabilities = await getDb().all<{ capability_key: string }>(
-      "SELECT capability_key FROM agent_mcp_capability_policies WHERE agent_id = ? AND enabled = 1 AND capability_key IN ('host.execute','tasks.read_active_context')", agentIds[0],
-    );
-    expect(capabilities.map((row) => row.capability_key).sort()).toEqual(['host.execute', 'tasks.read_active_context']);
+    const effective=await getAgentMcpPermissionPolicy(getDb(),agentIds[0],'scoped');
+    expect(effective.capabilities.filter(c=>c.enabled).map(c=>c.key)).toEqual(expect.arrayContaining(['host.execute','tasks.read_active_context']));
   });
 
   it('approves Claude Code starter agents together with the login they run with', async () => {

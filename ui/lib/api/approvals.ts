@@ -67,7 +67,17 @@ export interface ApproveRequest {
   profiles: Array<{ resource_kind: SetupCheck['resource_kind'] | 'mcp_server'; resource_id: number; digest: string }>;
 }
 
+export interface PermissionItem {
+  agent_id:number; agent_name:string; projects:{id:number;name:string}[]; key:string; label:string; description:string;
+  revision:string; kind:'grant'|'change'|'diagnostic'; can_decide:boolean; can_approve:boolean;
+  before:string[]; after:string[]; baseline_source:string; reviewer:string|null; reviewed_at:string;
+  attempts:number; last_seen:string|null; task_id:number|null; instance_id:number|null; servers:string[];
+}
+
 export const approvalsClient = {
+  permissionReviews: () => apiFetch<{items:PermissionItem[]}>('/api/v1/execution/permission-reviews'),
+  decidePermission: (input:{agent_id:number;key:string;revision:string;decision:'approve'|'deny'|'dismiss'}) =>
+    apiFetch<{retry:{task_id:number;instance_id:number}|null}>('/api/v1/execution/permission-reviews',{method:'POST',body:JSON.stringify(input)}),
   getApprovals: (agentId?: number) =>
     apiFetch<{ agents: AgentApprovals[] }>(`/api/v1/execution/approvals${agentId ? `?agent_id=${agentId}` : ''}`),
   getMcpServerReview: (agentId: number, serverId: number) =>

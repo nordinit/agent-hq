@@ -221,8 +221,8 @@ async function setupCheck(db: Db, tenantId: number, agentId: number, kind: Profi
 export async function listApprovals(db: Db, tenantId: number, options: { agentId?: number } = {}): Promise<AgentApprovals[]> {
   const agents = await db.all<{ id: number; name: string; project_id: number | null; project_name: string | null; runtime_type: string | null; host_execute: boolean; tools_execute: boolean }>(`
     SELECT a.id, a.name, a.project_id, p.name AS project_name, a.runtime_type,
-      EXISTS(SELECT 1 FROM agent_mcp_capability_policies c WHERE c.agent_id = a.id AND c.capability_key = 'host.execute' AND c.enabled = 1) AS host_execute,
-      EXISTS(SELECT 1 FROM agent_mcp_capability_policies c WHERE c.agent_id = a.id AND c.capability_key = 'tools.execute' AND c.enabled = 1) AS tools_execute
+      EXISTS(SELECT 1 FROM execution_capability_grants c WHERE c.agent_id = a.id AND c.capability_key = 'host.execute' AND c.enabled = 1) AS host_execute,
+      EXISTS(SELECT 1 FROM execution_capability_grants c WHERE c.agent_id = a.id AND c.capability_key = 'tools.execute' AND c.enabled = 1) AS tools_execute
     FROM agents a
     LEFT JOIN projects p ON p.id = a.project_id
     WHERE a.tenant_id = ? AND a.enabled = 1 AND a.agent_kind = 'managed' AND a.deleted_at IS NULL AND p.archived_at IS NULL

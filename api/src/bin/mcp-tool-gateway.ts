@@ -34,15 +34,22 @@ function upstreamTransport(config: GatewayUpstream, identity: ReturnType<typeof 
 async function main() {
   const config = parseGatewayUpstream(process.env.AGENT_HQ_MCP_UPSTREAM);
   const identity=runIdentitySourceFromEnv(process.env);
-  const authorize=async(phase:'launch'|'call',toolName?:string)=>{
+  const brokerIdentity=runIdentitySourceFromEnv({AGENT_HQ_INSTANCE_ID:process.env.AGENT_HQ_BROKER_INSTANCE_ID,
+    AGENT_HQ_DURABLE_RUN_ID:process.env.AGENT_HQ_BROKER_RUN_ID,AGENT_HQ_RUN_IDENTITY_FILE:process.env.AGENT_HQ_BROKER_RUN_FILE});
+  const authorize=async(phase:'launch'|'call'|'upstream_unavailable',toolName?:string)=>{
     const base=process.env.AGENT_HQ_INTERNAL_BASE_URL??'http://127.0.0.1:3501';
     const url=new URL(base);if(url.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(url.hostname))throw new Error('Invalid execution broker.');
-    const response=await fetch(base.replace(/\/$/,'')+'/api/v1/execution/authorize',{method:'POST',headers:{authorization:'Bearer '+process.env.AGENT_HQ_EXECUTION_API_KEY,'content-type':'application/json',...agentRunHeaders(identity())},body:JSON.stringify({resource_kind:'mcp_server',resource_id:Number(process.env.AGENT_HQ_EXECUTION_SERVER_ID),revision_id:process.env.AGENT_HQ_EXECUTION_REVISION_ID,phase,tool_name:toolName}),signal:AbortSignal.timeout(10000)});
+    const response=await fetch(base.replace(/\/$/,'')+'/api/v1/execution/authorize',{method:'POST',headers:{authorization:'Bearer '+process.env.AGENT_HQ_EXECUTION_API_KEY,'content-type':'application/json',...agentRunHeaders(brokerIdentity() ?? identity())},body:JSON.stringify({resource_kind:'mcp_server',resource_id:Number(process.env.AGENT_HQ_EXECUTION_SERVER_ID),revision_id:process.env.AGENT_HQ_EXECUTION_REVISION_ID,phase,tool_name:toolName}),signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw new Error('MCP execution grant was denied or revoked.');
   };
   await authorize('launch');
   const upstream = new Client({ name: 'agent-hq-tool-gateway', version: '1' });
-  await upstream.connect(upstreamTransport(config, identity));
+  try {
+    await upstream.connect(upstreamTransport(config, identity));
+  } catch (error) {
+    await authorize('upstream_unavailable').catch(()=>undefined);
+    throw error;
+  }
   const server = createToolGateway(upstream, config.allowedTools,toolName=>authorize('call',toolName));
   await server.connect(new StdioServerTransport());
   let closing = false;

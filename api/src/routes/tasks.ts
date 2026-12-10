@@ -701,7 +701,7 @@ router.post('/:id/unpause', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantIdFromRequest(db, req);
     if (!await requireTaskVisibleForTenant(db, req.params.id, tenantId)) return res.status(404).json({ error: 'Task not found' });
     const changedBy = resolveRequestActor(req, (req.body?.changed_by as string | undefined) ?? 'user').changedBy;
-    res.json(await unpauseTaskRecord(db, Number(req.params.id), changedBy));
+    res.json(await unpauseTaskRecord(db, Number(req.params.id), changedBy, req.body?.retry_instance_id));
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 500;
     res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
