@@ -9,12 +9,16 @@ const profileNames = (roles: string[]) =>
   roles.map((role) => (role === 'scoped_runtime' ? 'scoped credentials' : 'admin credentials')).join(' and ') || 'none';
 
 export function PermissionReviews({
+  title = 'Permissions to review',
+  intro,
   items,
   selected,
   onSelect,
   onRefresh,
   onMessage,
 }: {
+  title?: string;
+  intro?: string;
   items: PermissionItem[];
   selected: PermissionItem | null;
   onSelect: (item: PermissionItem | null) => void;
@@ -59,7 +63,8 @@ export function PermissionReviews({
   if (!items.length && !selected && !retry) return null;
   return (
     <section className="space-y-2 rounded-lg border border-slate-700 bg-slate-900 p-4">
-      <h2 className="font-semibold text-white">Permissions to review</h2>
+      <h2 className="font-semibold text-white">{title}</h2>
+      {intro && <p className="text-sm text-slate-400">{intro}</p>}
       {retry && (
         <div className="space-y-2">
           <Button
@@ -91,15 +96,16 @@ export function PermissionReviews({
         >
           <div>
             <p className="text-sm text-slate-100">
-              {item.agent_name} · {item.label}
+              {item.kind === 'diagnostic' ? item.agent_name : `${item.agent_name} · ${item.label}`}
             </p>
             <p className="text-xs text-slate-400">
               {item.kind === 'change'
                 ? 'Permission changed'
                 : item.kind === 'diagnostic'
-                  ? 'Blocked operation'
+                  ? item.description
                   : 'Permission needed'}
               {item.attempts > 0 && ` · ${item.attempts} blocked ${item.attempts === 1 ? 'attempt' : 'attempts'}`}
+              {item.kind === 'diagnostic' && item.last_seen && ` · last ${new Date(item.last_seen).toLocaleString()}`}
               {item.task_id && ` · Task #${item.task_id}`}
               {item.instance_id && ` · Run #${item.instance_id}`}
             </p>
@@ -123,6 +129,13 @@ export function PermissionReviews({
             <p className="text-slate-400">{selected.agent_name}</p>
             <h2 className="text-lg font-semibold text-white">{selected.label}</h2>
             <p>{selected.description}</p>
+            {selected.kind === 'diagnostic' && (
+              <p className="text-slate-400">
+                Agent HQ refused this call because it reached outside what the agent&apos;s access covers. There is
+                nothing to approve: correct the agent&apos;s instructions or the tool it called, then dismiss this. A
+                dismissed item stays hidden until this agent&apos;s permissions change.
+              </p>
+            )}
             {selected.kind !== 'diagnostic' && (
               <>
                 <code>{selected.key}</code>

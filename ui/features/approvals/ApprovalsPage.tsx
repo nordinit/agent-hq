@@ -16,6 +16,7 @@ import {
   setupExplanation,
   setupStatus,
   sortApprovals,
+  splitPermissionItems,
   tasksStatus,
   toolAccessStatus,
   workflowExplanation,
@@ -204,8 +205,10 @@ export default function ApprovalsPage() {
 
   const inProject = useMemo(() => sortApprovals((entries ?? []).filter(entry => matchesProject(entry, projectId))), [entries, projectId]);
   const relevantItems=items.filter(i=>projectId===null || i.projects.some(p=>p.id===projectId));
+  // Blocked operations have nothing to approve, so they are listed apart and leave "needs attention" alone.
+  const { toReview, blocked } = splitPermissionItems(relevantItems);
   const toolReviews = new Map(items.filter(item => item.key === 'tools.execute').map(item => [item.agent_id, item]));
-  const permissionAgents = new Set(relevantItems.map(item=>item.agent_id));
+  const permissionAgents = new Set(toReview.map(item=>item.agent_id));
   const attention = inProject.filter(entry => permissionAgents.has(entry.agent.id) || (entry.needs_attention && (
     toolAccessStatus(entry).tone !== 'attention' || entry.holds.length>0 ||
     entry.mcp_server_grants.some(s=>!s.approved) || entry.setup.state==='changed_since_approval' ||
@@ -252,6 +255,9 @@ export default function ApprovalsPage() {
         {attentionCount} {attentionCount === 1 ? 'agent needs' : 'agents need'} your attention
       </span>
       <span className="text-slate-400">{totalCount - attentionCount} of {inProject.length} agents have no pending checks</span>
+      {blocked.length > 0 && <span className="text-slate-400">
+        {blocked.length} blocked {blocked.length === 1 ? 'operation' : 'operations'} to look at
+      </span>}
     </div>}
 
     <div className="flex flex-wrap items-center gap-3">
@@ -275,10 +281,10 @@ export default function ApprovalsPage() {
     {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</p>}
     {entries === null && loading && <div className="flex items-center gap-2 text-sm text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Checking every agent’s setup…</div>}
 
-    <PermissionReviews items={relevantItems} selected={permissionReview} onSelect={setPermissionReview}
-      onRefresh={()=>void load()} onMessage={setMessage} />
+    <PermissionReviews items={toReview} selected={permissionReview?.kind === 'diagnostic' ? null : permissionReview}
+      onSelect={setPermissionReview} onRefresh={()=>void load()} onMessage={setMessage} />
 
-    {entries && !relevantItems.length && shown.length === 0 && <div className="rounded-xl border border-slate-700 bg-slate-800/40 p-5 text-sm text-slate-300">
+    {entries && !toReview.length && shown.length === 0 && <div className="rounded-xl border border-slate-700 bg-slate-800/40 p-5 text-sm text-slate-300">
       <p className="font-medium text-slate-100">{view === 'attention' ? 'Nothing needs your attention.' : 'No enabled agents in this project.'}</p>
       {view === 'attention' && <>
         <p className="mt-1 text-slate-400">
@@ -360,6 +366,11 @@ export default function ApprovalsPage() {
         </table>
       </div>
     </div>}
+
+    <PermissionReviews title="Blocked operations"
+      intro="Calls Agent HQ refused because they reached outside what the agent's access covers. There is nothing to approve: fix the agent's instructions or the tool it called, then dismiss the item."
+      items={blocked} selected={permissionReview?.kind === 'diagnostic' ? permissionReview : null}
+      onSelect={setPermissionReview} onRefresh={()=>void load()} onMessage={setMessage} />
 
     {review && reviewed && <ApprovalDrawer key={`${reviewed.agent.id}-${review.target.kind}-${review.target.kind === 'mcp_server' ? review.target.server.id : review.target.kind === 'setup' ? review.target.check.resource_id : ''}`} entry={reviewed} target={review.target}
       approvedFor={review.target.kind === 'setup' && review.target.check.resource_kind === 'workflow_setup' ? approvedFor(review.target.check.resource_id, reviewed.agent.id) : []}

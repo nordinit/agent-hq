@@ -53,7 +53,13 @@ test('both tool access checks open the same agent-specific permission review as 
   assert.match(page, /event\.stopPropagation\(\); setPermissionReview\(toolReview\)/);
   assert.match(page, /<Cell status=\{toolAccess\} \/>\s*\{!open && toolReviewAction\}/);
   assert.match(page, /<CheckRow name="Invoke approved tools"[^]*?holds=\{\[\]\}>\s*\{toolReviewAction\}/);
-  assert.match(page, /<PermissionReviews[^>]*selected=\{permissionReview\} onSelect=\{setPermissionReview\}/);
+  assert.match(page, /<PermissionReviews items=\{toReview\} selected=\{permissionReview\?\.kind === 'diagnostic' \? null : permissionReview\}\s*onSelect=\{setPermissionReview\}/);
+});
+
+test('blocked operations are listed apart and do not count as needing attention', () => {
+  assert.match(page, /const \{ toReview, blocked \} = splitPermissionItems\(relevantItems\)/);
+  assert.match(page, /const permissionAgents = new Set\(toReview\.map\(item=>item\.agent_id\)\)/);
+  assert.match(page, /<PermissionReviews title="Blocked operations"[^]*?items=\{blocked\} selected=\{permissionReview\?\.kind === 'diagnostic' \? permissionReview : null\}/);
 });
 
 test('the review drawer shows what changed and approves exactly what was reviewed', () => {

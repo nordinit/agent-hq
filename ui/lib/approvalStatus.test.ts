@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentApprovals, WorkflowCheck } from './api';
+import type { AgentApprovals, PermissionItem, WorkflowCheck } from './api';
 import {
   listStatuses,
   permissionStatus,
@@ -8,6 +8,7 @@ import {
   routingRulesHref,
   setupStatus,
   sortApprovals,
+  splitPermissionItems,
   stillNeeded,
   tasksStatus,
   toolAccessStatus,
@@ -109,4 +110,16 @@ test('the routing link opens only this agent’s enabled rules in that workflow'
   for (const name of ['rules_task_type', 'rules_status', 'rules_priority']) assert.equal(url.searchParams.get(name), '');
   assert.equal(listStatuses(['review']), 'review');
   assert.equal(listStatuses(['review', 'blocked']), 'review or blocked');
+});
+
+test('keeps blocked operations out of the permissions to review', () => {
+  const item = (kind: PermissionItem['kind'], agent_id: number) => ({
+    agent_id, agent_name: `Agent ${agent_id}`, projects: [], key: kind === 'diagnostic' ? 'diagnostic/mcp_scope_denied' : 'tools.execute',
+    label: 'x', description: 'x', revision: 'r', kind, can_decide: true, can_approve: kind !== 'diagnostic', before: [], after: [],
+    baseline_source: 'imported', reviewer: null, reviewed_at: '2026-12-10T00:00:00Z', attempts: 2, last_seen: null, task_id: null,
+    instance_id: null, servers: [],
+  });
+  const { toReview, blocked } = splitPermissionItems([item('grant', 1), item('diagnostic', 2), item('change', 3)]);
+  assert.deepEqual(toReview.map((i) => i.agent_id), [1, 3]);
+  assert.deepEqual(blocked.map((i) => i.agent_id), [2]);
 });

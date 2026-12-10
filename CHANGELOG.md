@@ -11,6 +11,11 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Changed
 
+- **Approvals lists blocked operations apart from permissions to review.** A call Agent HQ refused
+  because it fell outside an agent's access has nothing to approve, so it now has its own "Blocked
+  operations" section and no longer counts the agent as needing attention. Its review panel says
+  what to fix and what dismissing does.
+
 - **The UI runs on Next.js 16.5.1** (was 15.5.29). `ui/middleware.ts` is now `ui/proxy.ts`, Next 16's
   name for it, and the UI builds with Turbopack. React stays on 18 for now; Next 16 accepts it but
   warns that Next 17 will require React 19.

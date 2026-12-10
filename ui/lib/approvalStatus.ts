@@ -1,4 +1,4 @@
-import type { AgentApprovals, SetupCheck, WorkflowCheck } from './api';
+import type { AgentApprovals, PermissionItem, SetupCheck, WorkflowCheck } from './api';
 
 /**
  * Plain-language status for each check on the Approvals page.
@@ -202,4 +202,17 @@ export function routingRulesHref(workflowId: number, agentId: number): string {
     rules_priority: '',
   });
   return `/routing?${params.toString()}`;
+}
+
+/**
+ * Permission reviews come in two kinds. A grant or change is a permission decision only the
+ * operator can make, so it needs attention. A diagnostic is a call Agent HQ refused because it fell
+ * outside what the agent's access covers: there is nothing to approve, so it is listed apart
+ * and does not make the agent "need attention".
+ */
+export function splitPermissionItems(items: PermissionItem[]): { toReview: PermissionItem[]; blocked: PermissionItem[] } {
+  return {
+    toReview: items.filter((item) => item.kind !== 'diagnostic'),
+    blocked: items.filter((item) => item.kind === 'diagnostic'),
+  };
 }
