@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { api, apiFetch, type Project, type ProviderRecord, type Workflow, type WorkflowType } from '@/lib/api';
-import { getAgentProviderOptions, PROVIDER_LABELS } from '@/lib/providerOptions';
+import { getAgentProviderOptions, PROVIDER_LABELS, withConnectionProviders } from '@/lib/providerOptions';
 import { formatWorkflowNumber } from '@/lib/workflowLabel';
 import { useProjectFilterPreference } from '@/lib/projectFilterPreference';
 import { getRoutingWorkflowScope } from '@/lib/routingWorkflowTypes';
@@ -141,7 +141,7 @@ function buildProviderOptions(providers: ProviderRecord[]): ProviderOption[] {
 function formatProviderLabel(provider: string | null | undefined, providers: ProviderRecord[]) {
   if (!provider) return 'Any configured provider';
   const configured = providers.find(item => item.slug === provider);
-  return configured ? providerDisplayName(configured) : provider;
+  return configured ? providerDisplayName(configured) : PROVIDER_LABELS[provider as keyof typeof PROVIDER_LABELS] ?? provider;
 }
 
 function ProviderSelect({
@@ -153,7 +153,11 @@ function ProviderSelect({
   onChange: (value: string) => void;
   providers: ProviderRecord[];
 }) {
-  const options = buildProviderOptions(providers);
+  const connected = buildProviderOptions(providers);
+  // Keep a rule's saved provider selectable even when it is no longer connected.
+  const options = value && !connected.some(option => option.value === value)
+    ? [...connected, { value, label: formatProviderLabel(value, providers) }]
+    : connected;
 
   return (
     <select
@@ -876,16 +880,17 @@ export default function ModelRoutingPage() {
     setReferenceLoading(true);
     setError(null);
     try {
-      const [projectList, workflowList, workflowTypeList, providerResponse] = await Promise.all([
+      const [projectList, workflowList, workflowTypeList, providerResponse, connectionResponse] = await Promise.all([
         api.getProjects(),
         api.getWorkflows(undefined, true),
         api.getWorkflowTypes(),
         api.getProviders(),
+        api.getProviderConnections().catch(() => ({ connections: [] })),
       ]);
       setProjects(projectList);
       setWorkflows(workflowList);
       setWorkflowTypes(workflowTypeList);
-      setProviders(providerResponse.providers);
+      setProviders(withConnectionProviders(providerResponse.providers, connectionResponse.connections));
       setSelectedWorkflowId(current => {
         if (current && workflowList.some(workflow => workflow.id === current)) return current;
         return null;

@@ -196,9 +196,19 @@ async function assertConfiguredProvider(db: ReturnType<typeof getDb>, tenantId: 
   }
 
   const row = await db.get(`SELECT slug FROM provider_config WHERE slug = ? AND tenant_id = ?`, provider, tenantId) as { slug: string } | undefined;
-  if (!row) {
-    throw badRequest(`provider must be a configured provider slug or null; "${provider}" is not configured`);
+  if (row) return;
+  // Claude Code and Codex agents sign in through a runtime connection rather than a
+  // provider config row (Claude Code agents carry preferred_provider 'anthropic' from
+  // one), and dispatch matches rules on that same preferred_provider.
+  if (await sharedTableExists(db, 'provider_connections')) {
+    const connection = await db.get(
+      `SELECT provider_slug FROM provider_connections WHERE provider_slug = ? AND tenant_id = ? LIMIT 1`,
+      provider,
+      tenantId,
+    ) as { provider_slug: string } | undefined;
+    if (connection) return;
   }
+  throw badRequest(`provider must be a configured provider slug, the provider of a runtime connection, or null; "${provider}" is neither`);
 }
 
 function assertCanonicalOpenClawModelId(model: string | null | undefined, field: string): void {

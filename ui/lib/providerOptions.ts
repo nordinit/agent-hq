@@ -1,4 +1,4 @@
-import type { ProviderSlug, ProviderRecord } from '@/lib/api';
+import type { ProviderConnectionRecord, ProviderSlug, ProviderRecord } from '@/lib/api';
 
 export interface AgentModelOption {
   value: string;
@@ -85,6 +85,35 @@ export const DYNAMIC_MODEL_PROVIDERS: ProviderSlug[] = Object.entries(PROVIDER_M
 
 export function getConnectedProviders(providers: ProviderRecord[]): ProviderRecord[] {
   return providers.filter(provider => provider.status === 'connected');
+}
+
+/**
+ * Provider records for routing pickers: the configured providers plus the provider of each
+ * connected runtime connection. Claude Code signs in as anthropic through a connection and
+ * has no provider config row, yet its agents carry preferred_provider 'anthropic', which is
+ * what model-routing rules match on.
+ */
+export function withConnectionProviders(
+  providers: ProviderRecord[],
+  connections: Pick<ProviderConnectionRecord, 'provider_slug' | 'status' | 'created_at' | 'updated_at'>[],
+): ProviderRecord[] {
+  const merged = [...providers];
+  for (const connection of connections) {
+    if (connection.status !== 'connected' || merged.some(provider => provider.slug === connection.provider_slug)) continue;
+    const slug = connection.provider_slug as ProviderSlug;
+    merged.push({
+      id: -merged.length - 1,
+      slug,
+      display_name: PROVIDER_LABELS[slug] ?? connection.provider_slug,
+      status: 'connected',
+      config: {},
+      last_validated_at: null,
+      validation_error: null,
+      created_at: connection.created_at,
+      updated_at: connection.updated_at,
+    });
+  }
+  return merged;
 }
 
 export function getAgentProviderOptions(providers: ProviderRecord[]) {

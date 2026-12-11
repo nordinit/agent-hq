@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  withConnectionProviders,
   getAgentProviderOptions,
   getAgentModelOptionsForProvider,
   getDefaultAgentModelForProvider,
@@ -96,4 +97,19 @@ test('OpenClaw keeps its broad provider surface', () => {
   assert.equal(isProviderSupportedByRuntime('ollama', 'openclaw'), true);
   assert.equal(isProviderSupportedByRuntime('minimax', 'openclaw'), true);
   assert.equal(isProviderSupportedByRuntime('openai-codex', 'openclaw'), true);
+});
+
+test('routing pickers add the provider of each connected runtime connection', () => {
+  const stamp = '2026-12-11T00:00:00Z';
+  const configured = [{ id: 1, slug: 'openai-codex' as const, display_name: 'OpenAI Codex (OAuth)', status: 'connected' as const,
+    config: {}, last_validated_at: null, validation_error: null, created_at: stamp, updated_at: stamp }];
+  const merged = withConnectionProviders(configured, [
+    { provider_slug: 'anthropic', status: 'connected', created_at: stamp, updated_at: stamp },
+    { provider_slug: 'openai-codex', status: 'connected', created_at: stamp, updated_at: stamp },
+    { provider_slug: 'minimax', status: 'failed', created_at: stamp, updated_at: stamp },
+  ]);
+  assert.deepEqual(getAgentProviderOptions(merged), [
+    { value: 'openai-codex', label: 'OpenAI Codex (OAuth)' },
+    { value: 'anthropic', label: 'Anthropic' },
+  ]);
 });

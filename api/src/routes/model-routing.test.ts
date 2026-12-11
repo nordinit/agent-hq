@@ -208,7 +208,28 @@ describe('model-routing aliases', () => {
       const body = await response.json() as { error: string };
 
       expect(response.status).toBe(400);
-      expect(body.error).toContain('provider must be a configured provider slug or null');
+      expect(body.error).toContain('provider must be a configured provider slug, the provider of a runtime connection, or null');
+    } finally {
+      await stopTestServer(server);
+    }
+  });
+
+  it('accepts the provider of a runtime connection that has no provider config row', async () => {
+    const db = getDb();
+    await db.run(`DELETE FROM provider_config WHERE slug = 'anthropic'`);
+    await db.run(`INSERT INTO provider_connections (id, tenant_id, provider_slug, auth_mode, runtime_type, external_ref, status)
+      VALUES (2, 1, 'anthropic', 'subscription', 'claude-code', 'claude-code:default', 'connected')`);
+    const { server, baseUrl } = await startTestServer();
+    try {
+      const response = await fetch(`${baseUrl}/api/v1/model-routing`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project_id: 1, max_points: 3, provider: 'anthropic', model: 'claude-opus-5-5', thinking_level: 'low' }),
+      });
+      const body = await response.json() as { provider: string; model: string };
+
+      expect(response.status).toBe(201);
+      expect(body).toEqual(expect.objectContaining({ provider: 'anthropic', model: 'claude-opus-5-5' }));
     } finally {
       await stopTestServer(server);
     }
