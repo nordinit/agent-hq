@@ -144,9 +144,9 @@ export default function RoutingPage() {
   // runtime_failed is built in, so it is never in the catalog but can always be routed.
   const graphOutcomeKeys = [...new Set([...outcomeCatalog.resolved.map(outcome => outcome.outcome_key), RUNTIME_FAILED_OUTCOME])].sort();
 
-  const scopeHelp = activeTab === 'external-events'
-    ? 'Workflow event mappings are global or project-scoped. Select All Projects for global mappings, or choose a project for project-specific behavior. The workflow selector only drives workflow-aware status and outcome suggestions in the editor.'
-    : 'Default policy is managed at project + workflow type scope, with optional workflow overrides. Select All Projects for the global default, or choose a project and workflow type to manage project-scoped rules. Pick a workflow only when you need workflow-level exceptions on top.';
+  // Every scoped tab, Workflow Events included, keeps its settings per project (or all projects),
+  // per workflow type, with optional per-workflow exceptions.
+  const scopeHelp = 'Settings apply per project and workflow type, with optional per-workflow exceptions. Select All Projects for settings shared by every project, or choose a project and workflow type to manage that project\'s settings. Pick a workflow only when it needs exceptions on top.';
 
   return (
     <div className="space-y-6">
@@ -166,7 +166,7 @@ export default function RoutingPage() {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div className="flex items-center gap-2 lg:pb-3">
               <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-amber-300">
-                {activeTab === 'external-events' ? 'Project Scope' : 'Workflow Scope'}
+                Workflow Scope
               </p>
               {/* The explanation lives behind the info icon so the scope bar stays one row tall. */}
               <span
