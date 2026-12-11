@@ -43,6 +43,7 @@ import type { RuntimeExecutionTargetV1 } from '../runtimes/runtimeBoundary';
 import { resolveAllowedRuntimeExecutable } from '../runtimes/executablePolicy';
 import { normalizeClaudeCodeRuntimeConfig } from '../runtimes/claudeCode/config';
 import { normalizeCodexRuntimeConfig } from '../runtimes/codex/config';
+import { resolveEffectiveThinkingLevel } from '../runtimes/effectiveThinking';
 import { buildRuntimeBoundaryV1 } from './runtimeBoundaryBuilder';
 import { loadRuntimeBoundaryAssignments } from './runtimeBoundaryAssignments';
 import { canReceiveTask, releaseIneligibleAssignments } from '../domains/tasks/assignee';
@@ -1318,12 +1319,14 @@ async function fireAgentRun(
     failClosed: runtimeType === 'claude-code' || runtimeType === 'codex',
   });
 
-  // Persist resolved runtime routing on the instance so it's visible in the UI/audit log.
-  if (model || thinking || fastMode !== null) {
+  // Persist resolved runtime routing on the instance so it's visible in the UI/audit log. The thinking
+  // level recorded is the one the runtime gets: the rule's, or else the agent's own runtime setting.
+  const recordedThinking = resolveEffectiveThinkingLevel(runtimeType, thinking, job.runtime_config);
+  if (model || recordedThinking || fastMode !== null) {
     if (await tableHasColumn(db, 'job_instances', 'effective_fast_mode')) {
-      await db.run(`UPDATE job_instances SET effective_model = ?, effective_thinking_level = ?, effective_fast_mode = ? WHERE id = ?`, model ?? null, thinking ?? null, fastMode === null ? null : (fastMode ? 1 : 0), instanceId);
+      await db.run(`UPDATE job_instances SET effective_model = ?, effective_thinking_level = ?, effective_fast_mode = ? WHERE id = ?`, model ?? null, recordedThinking, fastMode === null ? null : (fastMode ? 1 : 0), instanceId);
     } else {
-      await db.run(`UPDATE job_instances SET effective_model = ?, effective_thinking_level = ? WHERE id = ?`, model ?? null, thinking ?? null, instanceId);
+      await db.run(`UPDATE job_instances SET effective_model = ?, effective_thinking_level = ? WHERE id = ?`, model ?? null, recordedThinking, instanceId);
     }
   }
 
@@ -2547,11 +2550,13 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
     repoBranch,
   };
 
-  if (effectiveModel || effectiveThinking || effectiveFastMode !== null) {
+  // As in runDispatcher: record the level the runtime gets, from the rule or the agent's own setting.
+  const recordedThinking = resolveEffectiveThinkingLevel(params.runtimeType ?? 'openclaw', effectiveThinking, params.runtimeConfig);
+  if (effectiveModel || recordedThinking || effectiveFastMode !== null) {
     if (await tableHasColumn(db, 'job_instances', 'effective_fast_mode')) {
-      await db.run(`UPDATE job_instances SET effective_model = ?, effective_thinking_level = ?, effective_fast_mode = ? WHERE id = ?`, effectiveModel ?? null, effectiveThinking ?? null, effectiveFastMode === null ? null : (effectiveFastMode ? 1 : 0), params.instanceId);
+      await db.run(`UPDATE job_instances SET effective_model = ?, effective_thinking_level = ?, effective_fast_mode = ? WHERE id = ?`, effectiveModel ?? null, recordedThinking, effectiveFastMode === null ? null : (effectiveFastMode ? 1 : 0), params.instanceId);
     } else if (await tableHasColumn(db, 'job_instances', 'effective_model') && await tableHasColumn(db, 'job_instances', 'effective_thinking_level')) {
-      await db.run(`UPDATE job_instances SET effective_model = ?, effective_thinking_level = ? WHERE id = ?`, effectiveModel ?? null, effectiveThinking ?? null, params.instanceId);
+      await db.run(`UPDATE job_instances SET effective_model = ?, effective_thinking_level = ? WHERE id = ?`, effectiveModel ?? null, recordedThinking, params.instanceId);
     }
   }
 

@@ -1109,4 +1109,70 @@ describe('runDispatcher thinking-level routing', () => {
 
     await teardownTestDb();
   });
+
+  /** Runs one dispatchInstance for agent 1 and returns the thinking level recorded on the run. */
+  async function recordedThinkingFor(
+    db: Db,
+    runtime: { runtimeType: string; runtimeConfig: string },
+    rule: { thinking_level: string } | null,
+  ): Promise<string | null> {
+    await seedProjectParents(db, { workflows: [{ id: 10, workflowType: 'generic' }] });
+    await db.run(`
+      INSERT INTO agents (id, tenant_id, name, session_key, project_id, job_title, job_instructions)
+      VALUES (1, 1, 'Cinder', 'agent:cinder:main', 86, 'Backend Engineer', 'Do the task')
+    `);
+    await db.run(`
+      INSERT INTO tasks (id, tenant_id, title, project_id, workflow_id, task_type, story_points)
+      VALUES (382, 1, 'Record thinking', 86, 10, 'backend', 2)
+    `);
+    await db.run(`
+      INSERT INTO job_instances (id, tenant_id, agent_id, task_id, status, created_at)
+      VALUES (11, 1, 1, 382, 'queued', '2026-04-28T20:00:00.000Z')
+    `);
+    await db.run('UPDATE tasks SET active_instance_id = 11 WHERE id = 382');
+    if (rule) {
+      await db.run(`
+        INSERT INTO story_point_model_routing (tenant_id, project_id, workflow_id, max_points, provider, model, thinking_level, label)
+        VALUES (1, 86, 10, 8, NULL, 'openai/gpt-5.5', ?, 'routed')
+      `, rule.thinking_level);
+    }
+    mockedResolveRuntime.mockReturnValue(mockRuntime(jest.fn().mockResolvedValue({ runId: 'run-789' })));
+    const getDbSpy = jest.spyOn(require('../db/client'), 'getDb').mockReturnValue(db);
+    try {
+      await dispatchInstance({
+        instanceId: 11,
+        agentId: 1,
+        sessionKey: 'hook:atlas:jobrun:11',
+        jobTitle: 'Backend Engineer',
+        message: 'Run the task',
+        storyPoints: 2,
+        projectId: 86,
+        workflowId: 10,
+        model: 'openai/gpt-5.5',
+        timeoutSeconds: 900,
+        ...runtime,
+      }).catch(() => undefined); // Only the recorded level matters here, not the rest of the launch.
+    } finally {
+      getDbSpy.mockRestore();
+    }
+    return await db.value(`SELECT effective_thinking_level FROM job_instances WHERE id = 11`) as string | null;
+  }
+
+  it('records the agent reasoning effort for a Codex run that no rule sets a level for', async () => {
+    const db = await setupTestDb();
+    expect(await recordedThinkingFor(db, { runtimeType: 'codex', runtimeConfig: '{"reasoningEffort":"high"}' }, null)).toBe('high');
+    await teardownTestDb();
+  });
+
+  it('records the rule level for a Codex run when the rule sets one', async () => {
+    const db = await setupTestDb();
+    expect(await recordedThinkingFor(db, { runtimeType: 'codex', runtimeConfig: '{"reasoningEffort":"high"}' }, { thinking_level: 'low' })).toBe('low');
+    await teardownTestDb();
+  });
+
+  it('records the agent effort for a Claude Code run, which does not take the rule level', async () => {
+    const db = await setupTestDb();
+    expect(await recordedThinkingFor(db, { runtimeType: 'claude-code', runtimeConfig: '{"effort":"medium"}' }, { thinking_level: 'low' })).toBe('medium');
+    await teardownTestDb();
+  });
 });
