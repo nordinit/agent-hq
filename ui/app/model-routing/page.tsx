@@ -5,6 +5,7 @@ import { api, apiFetch, type Project, type ProviderRecord, type Workflow, type W
 import { getAgentProviderOptions, PROVIDER_LABELS } from '@/lib/providerOptions';
 import { formatWorkflowNumber } from '@/lib/workflowLabel';
 import { useProjectFilterPreference } from '@/lib/projectFilterPreference';
+import { getRoutingWorkflowScope } from '@/lib/routingWorkflowTypes';
 import { Button } from '@/components/ui/button';
 import { TableEnabledSwitch } from '@/components/TableEnabledSwitch';
 import { ColumnHeaderLabel, ColumnHeaderTooltip } from '@/components/ui/table-column-help';
@@ -832,7 +833,13 @@ export default function ModelRoutingPage() {
   const [filterScopes, setFilterScopes] = useState<string[]>([]);
   const [filterStates, setFilterStates] = useState<string[]>([]);
   const selectedProject = projects.find(project => project.id === selectedProjectId) ?? null;
-  const selectedWorkflowTypeRecord = workflowTypes.find(type => type.key === selectedWorkflowType) ?? null;
+  // As on Task Routing: a project offers only the workflow types its own workflows use, and the
+  // chosen type falls back to the first of those when the project has none of the chosen one.
+  const { availableTypes: availableWorkflowTypes, workflowType: scopedWorkflowType } = useMemo(
+    () => getRoutingWorkflowScope(workflowTypes, workflows, selectedProjectId, selectedWorkflowType),
+    [workflowTypes, workflows, selectedProjectId, selectedWorkflowType],
+  );
+  const selectedWorkflowTypeRecord = availableWorkflowTypes.find(type => type.key === scopedWorkflowType) ?? null;
   const filteredWorkflows = selectedProjectId
     ? workflows.filter(workflow => workflow.project_id === selectedProjectId)
     : [];
@@ -895,7 +902,7 @@ export default function ModelRoutingPage() {
   }, []);
 
   const loadRules = useCallback(async () => {
-    if ((scopeMode !== 'workflow_type' && !selectedProjectId) || (scopeMode === 'workflow' && !selectedWorkflowId) || (scopeMode === 'workflow_type' && !selectedWorkflowType)) {
+    if ((scopeMode !== 'workflow_type' && !selectedProjectId) || (scopeMode === 'workflow' && !selectedWorkflowId) || (scopeMode === 'workflow_type' && !scopedWorkflowType)) {
       setRules([]);
       setLoading(false);
       return;
@@ -907,7 +914,7 @@ export default function ModelRoutingPage() {
       const params = new URLSearchParams();
       if (selectedProjectId) params.set('project_id', String(selectedProjectId));
       if (scopeMode === 'workflow') params.set('workflow_id', String(selectedWorkflowId));
-      if (scopeMode === 'workflow_type' && selectedWorkflowType) params.set('workflow_type', selectedWorkflowType);
+      if (scopeMode === 'workflow_type' && scopedWorkflowType) params.set('workflow_type', scopedWorkflowType);
       const data = await apiFetch<ModelRoutingRule[]>(`/api/v1/model-routing?${params.toString()}`);
       const sorted = [...data].sort((a, b) => a.max_points - b.max_points);
       setRules(sorted);
@@ -916,7 +923,7 @@ export default function ModelRoutingPage() {
     } finally {
       setLoading(false);
     }
-  }, [scopeMode, selectedProjectId, selectedWorkflowId, selectedWorkflowType]);
+  }, [scopeMode, selectedProjectId, selectedWorkflowId, scopedWorkflowType]);
 
   useEffect(() => { loadReferenceData(); }, [loadReferenceData]);
 
@@ -1010,12 +1017,12 @@ export default function ModelRoutingPage() {
                 {scopeMode === 'workflow_type' ? (
                   <select
                     className="appearance-none w-full bg-slate-800 border border-slate-700 rounded-lg pl-3 pr-8 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-amber-500 disabled:opacity-60"
-                    value={selectedWorkflowType ?? ''}
+                    value={scopedWorkflowType ?? ''}
                     onChange={e => setSelectedWorkflowType(e.target.value || null)}
-                    disabled={workflowTypes.length === 0}
+                    disabled={availableWorkflowTypes.length === 0}
                   >
-                    <option value="">Select workflow type...</option>
-                    {workflowTypes.map(type => (
+                    <option value="">{selectedProject && availableWorkflowTypes.length === 0 ? 'This project has no workflows' : 'Select workflow type...'}</option>
+                    {availableWorkflowTypes.map(type => (
                       <option key={type.key} value={type.key}>{type.name || type.key} ({type.key})</option>
                     ))}
                   </select>
@@ -1060,7 +1067,7 @@ export default function ModelRoutingPage() {
           {loading ? 'Loading…' : `${filteredRules.length} of ${rules.length} rule${rules.length !== 1 ? 's' : ''}`}
         </p>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={loadRules} disabled={loading || (scopeMode !== 'workflow_type' && !selectedProjectId) || (scopeMode === 'workflow' && !selectedWorkflowId) || (scopeMode === 'workflow_type' && !selectedWorkflowType)}>
+          <Button variant="ghost" size="sm" onClick={loadRules} disabled={loading || (scopeMode !== 'workflow_type' && !selectedProjectId) || (scopeMode === 'workflow' && !selectedWorkflowId) || (scopeMode === 'workflow_type' && !scopedWorkflowType)}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
@@ -1068,7 +1075,7 @@ export default function ModelRoutingPage() {
             variant="secondary"
             size="sm"
             onClick={() => setShowAdd(s => !s)}
-            disabled={showAdd || loading || (scopeMode !== 'workflow_type' && !selectedProjectId) || (scopeMode === 'workflow' && !selectedWorkflowId) || (scopeMode === 'workflow_type' && !selectedWorkflowType)}
+            disabled={showAdd || loading || (scopeMode !== 'workflow_type' && !selectedProjectId) || (scopeMode === 'workflow' && !selectedWorkflowId) || (scopeMode === 'workflow_type' && !scopedWorkflowType)}
           >
             <Plus className="w-3.5 h-3.5" /> Add Rule
           </Button>
@@ -1118,7 +1125,7 @@ export default function ModelRoutingPage() {
                   projectId={selectedProjectId}
                   workflowId={selectedWorkflowId}
                   scopeMode={scopeMode}
-                  workflowType={selectedWorkflowType}
+                  workflowType={scopedWorkflowType}
                   onCreated={() => { setShowAdd(false); loadRules(); }}
                   onCancel={() => setShowAdd(false)}
                 />
@@ -1148,7 +1155,7 @@ export default function ModelRoutingPage() {
                     projectId={selectedProjectId}
                     workflowId={selectedWorkflowId}
                     scopeMode={scopeMode}
-                    workflowType={selectedWorkflowType}
+                    workflowType={scopedWorkflowType}
                   />
                 ))
               )}
