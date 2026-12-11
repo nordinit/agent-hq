@@ -436,6 +436,23 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
     },
   },
   {
+    key: 'workflow.manage_model_routing',
+    group: 'Workflow',
+    label: 'Manage model routing rules',
+    description: 'Allows listing, reading, creating, updating and deleting the model routing rules of the MCP agent\'s assigned project: the rules that choose a run\'s model, fallback model, provider, thinking level, fast mode, and turn and budget limits by story points. A rule must belong to the assigned project, directly or through one of its workflows, both as stored and as it would be after the change. Does not allow rules scoped only by workflow type (those apply across the tenant), rules in other projects or tenants, or changes to provider connections or agent settings. Creating or updating a rule also needs runs.dispatch and host.execute, like every other change to how work is routed. Off by default for every key, so adding it puts no agent back on Approvals; admin keys already reach these rules through tenant business administration.',
+    endpoints: [
+      'GET /api/v1/model-routing-rules',
+      'GET /api/v1/model-routing-rules/:id',
+      'POST /api/v1/model-routing-rules',
+      'PUT /api/v1/model-routing-rules/:id',
+      'DELETE /api/v1/model-routing-rules/:id',
+    ],
+    defaultEnabled: {
+      scoped_runtime: false,
+      trusted_admin: false,
+    },
+  },
+  {
     key: 'workflow_definitions.read_project_scope',
     group: 'Workflow',
     label: 'Read project workflow definitions',

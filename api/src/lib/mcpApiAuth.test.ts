@@ -193,6 +193,13 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
       app.put(`${prefix}/:id`, updateAssignmentRule);
       app.delete(`${prefix}/:id`, deleteAssignmentRule);
     }
+    for (const prefix of ['/api/v1/model-routing', '/api/v1/model-routing-rules', '/api/v1/story-point-routing', '/api/v1/routing/model-routes']) {
+      app.get(prefix, (req, res) => res.json({ ok: true, query: req.query }));
+      app.post(prefix, (req, res) => res.status(201).json({ ok: true, body: req.body }));
+      app.get(`${prefix}/:id`, (req, res) => res.json({ ok: true, rule_id: Number(req.params.id) }));
+      app.put(`${prefix}/:id`, (req, res) => res.json({ ok: true, rule_id: Number(req.params.id), body: req.body }));
+      app.delete(`${prefix}/:id`, (req, res) => res.json({ ok: true, rule_id: Number(req.params.id) }));
+    }
     app.get('/api/v1/routing/transitions', (req, res) => res.json({ ok: true, query: req.query }));
     app.get('/api/v1/routing/transition-requirements', (req, res) => res.json({ ok: true, query: req.query }));
     app.post('/api/v1/routing/transition-requirements', (req, res) => res.status(201).json({ ok: true, body: req.body }));
@@ -2141,6 +2148,99 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
 
     const res = await fetch(`${baseUrl}/api/v1/routing/graph?project_id=86`, { headers: authHeaders(noProjectKey) });
     expect(res.status).toBe(403);
+  });
+
+  describe('model routing rules (workflow.manage_model_routing)', () => {
+    const model = 'anthropic/claude-opus-5-5';
+    const send = (method: string, path: string, body?: Record<string, unknown>) => fetch(`${baseUrl}/api/v1${path}`, {
+      method,
+      headers: authHeaders(normalKey),
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+
+    beforeEach(async () => {
+      // 701/702 sit in the assigned project 86 (directly and through workflow 42), 703 in
+      // project 87, 704 is tenant-wide by workflow type, 705 belongs to the other tenant.
+      await getDb().run(`
+        INSERT INTO story_point_model_routing (id, tenant_id, project_id, workflow_id, workflow_type, max_points, model)
+        VALUES (701, 1, 86, NULL, 'dev', 3, ?), (702, 1, 86, 42, NULL, 5, ?), (703, 1, 87, NULL, NULL, 3, ?),
+               (704, 1, NULL, NULL, 'dev', 3, ?), (705, 2, 99, NULL, NULL, 3, ?)
+      `, model, model, model, model, model);
+    });
+
+    it('is refused without the capability', async () => {
+      await replaceDelegatorFixturePolicy(getDb(), 7, ['discovery.read_catalog', 'runs.dispatch', 'host.execute']);
+      expect((await send('GET', '/model-routing?project_id=86')).status).toBe(403);
+      const create = await send('POST', '/model-routing', { project_id: 86, max_points: 3, model });
+      expect(create.status).toBe(403);
+      await expect(create.json()).resolves.toMatchObject({
+        details: { required_capability: 'workflow.manage_model_routing' },
+      });
+    });
+
+    it('lets a non-admin key manage the rules of its own project', async () => {
+      await replaceDelegatorFixturePolicy(getDb(), 7, ['discovery.read_catalog', 'workflow.manage_model_routing']);
+      expect((await send('GET', '/model-routing?project_id=86')).status).toBe(200);
+      expect((await send('GET', '/model-routing?workflow_id=42')).status).toBe(200);
+      expect((await send('GET', '/model-routing/701')).status).toBe(200);
+      expect((await send('GET', '/routing/model-routes/702')).status).toBe(200);
+      expect((await send('POST', '/model-routing', { project_id: 86, workflow_type: 'dev', max_points: 3, model })).status).toBe(201);
+      expect((await send('POST', '/model-routing-rules', { workflow_id: 42, max_points: 3, model })).status).toBe(201);
+      expect((await send('PUT', '/model-routing/701', { model: 'openai/gpt-6.2-sol', thinking_level: 'high' })).status).toBe(200);
+      // Dropping project_id from a workflow rule keeps it in the workflow's project.
+      expect((await send('PUT', '/story-point-routing/702', { project_id: null })).status).toBe(200);
+      expect((await send('DELETE', '/model-routing/701')).status).toBe(200);
+    });
+
+    it('confines every read and write to the assigned project', async () => {
+      await replaceDelegatorFixturePolicy(getDb(), 7, ['discovery.read_catalog', 'workflow.manage_model_routing']);
+      const refused: Array<[string, string, Record<string, unknown>?]> = [
+        ['GET', '/model-routing'],
+        ['GET', '/model-routing?workflow_type=dev'],
+        ['GET', '/model-routing?project_id=87'],
+        ['GET', '/model-routing?workflow_id=44'],
+        ['GET', '/model-routing/703'],
+        ['GET', '/model-routing/704'],
+        ['GET', '/model-routing/705'],
+        ['GET', '/story-point-routing/703'],
+        ['POST', '/model-routing', { max_points: 3, model }],
+        ['POST', '/model-routing', { workflow_type: 'dev', max_points: 3, model }],
+        ['POST', '/model-routing', { project_id: 87, max_points: 3, model }],
+        ['POST', '/model-routing', { workflow_id: 44, max_points: 3, model }],
+        ['PUT', '/model-routing/701', { project_id: 87 }],
+        // Clearing the project would turn 701 into a tenant-wide workflow-type rule.
+        ['PUT', '/model-routing/701', { project_id: null }],
+        ['PUT', '/model-routing/702', { workflow_id: 44 }],
+        ['PUT', '/model-routing/703', { project_id: 86 }],
+        ['PUT', '/model-routing/704', { model }],
+        ['DELETE', '/model-routing/703'],
+        ['DELETE', '/model-routing/704'],
+        ['DELETE', '/model-routing/705'],
+        ['DELETE', '/model-routing/9999'],
+      ];
+      for (const [method, path, body] of refused) {
+        const res = await send(method, path, body);
+        expect({ method, path, body, status: res.status }).toEqual({ method, path, body, status: 403 });
+      }
+    });
+
+    it('still needs delegation authority to create or update a rule', async () => {
+      await replaceAgentMcpPermissionPolicy(getDb(), 7, ['discovery.read_catalog', 'workflow.manage_model_routing']);
+      const create = await send('POST', '/model-routing', { project_id: 86, max_points: 3, model });
+      expect(create.status).toBe(403);
+      await expect(create.json()).resolves.toMatchObject({ code: 'delegation_denied' });
+      expect((await send('PUT', '/model-routing/701', { model })).status).toBe(403);
+      expect((await send('GET', '/model-routing?project_id=86')).status).toBe(200);
+      expect((await send('DELETE', '/model-routing/701')).status).toBe(200);
+    });
+
+    it('keeps tenant-wide registry reads for tools.read without granting writes', async () => {
+      await replaceDelegatorFixturePolicy(getDb(), 7, ['discovery.read_catalog', 'tools.read', 'runs.dispatch', 'host.execute']);
+      expect((await send('GET', '/model-routing/704')).status).toBe(200);
+      expect((await send('GET', '/model-routing')).status).toBe(200);
+      expect((await send('POST', '/model-routing', { project_id: 86, max_points: 3, model })).status).toBe(403);
+      expect((await send('DELETE', '/model-routing/701')).status).toBe(403);
+    });
   });
 
   it('gates routing preview and audit on workflow.edit_routing_config', async () => {

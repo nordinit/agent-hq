@@ -46,7 +46,7 @@ export const tenantDelegableCapabilities = new Set([
   'projects.read_active_project', 'projects.read_project_board', 'projects.list_upload_assigned_files', 'projects.manage_active_files',
   'workflows.read_active_workflow', 'workflows.pause_active_workflow', 'workflows.complete_active_workflow',
   'workflow.read_active_configuration', 'workflow.analyze_routing_graph', 'workflow.edit_routing_config',
-  'workflow_definitions.read_project_scope', 'workflow_definitions.manage_project_scope',
+  'workflow.manage_model_routing', 'workflow_definitions.read_project_scope', 'workflow_definitions.manage_project_scope',
   'recurring_task_series.read_project_scope', 'recurring_task_series.manage_project_scope',
   'transition_requirements.manage_project_scope', 'external.write_task_events', 'external.manage_project_task_events',
   'mcp_capability_policies.read',

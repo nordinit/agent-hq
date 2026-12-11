@@ -12,6 +12,6 @@ export async function approveExecutableFixture(db: Db, tenantId: number, agentId
 /** Scope matrices use a reviewed delegator for policy writes; separation has its own negative tests. */
 export async function replaceDelegatorFixturePolicy(...args: Parameters<typeof replaceAgentMcpPermissionPolicy>) {
     const [db, agentId, capabilities, revision, actor] = args;
-    const delegates = capabilities.some(key => ['routing_rules.manage_project_scope', 'routing_transitions.manage_project_scope', 'workflow_definitions.manage_project_scope', 'recurring_task_series.manage_project_scope'].includes(key));
+    const delegates = capabilities.some(key => ['routing_rules.manage_project_scope', 'routing_transitions.manage_project_scope', 'workflow_definitions.manage_project_scope', 'recurring_task_series.manage_project_scope', 'workflow.manage_model_routing'].includes(key));
     return replaceAgentMcpPermissionPolicy(db, agentId, delegates ? [...new Set([...capabilities, 'runs.dispatch', 'host.execute'])] : capabilities, revision, actor);
 }

@@ -92,9 +92,12 @@ declare(['add_blocker', 'remove_blocker', 'api_request', 'provision_full_agent',
   'assign_mcp_server_to_agent', 'create_mcp_server', 'delete_mcp_server', 'get_mcp_server', 'list_agent_mcp_servers',
   'list_mcp_servers', 'remove_mcp_server_from_agent', 'update_mcp_server',
   'assign_skill_to_agent', 'create_skill', 'delete_skill', 'get_skill', 'list_agent_skills', 'list_skills', 'remove_skill_from_agent', 'update_skill',
-  'assign_tool_to_agent', 'create_tool', 'delete_tool', 'get_tool', 'list_agent_tools', 'list_tools', 'remove_tool_from_agent', 'test_tool', 'update_tool',
-  'create_model_routing_rule', 'delete_model_routing_rule', 'get_model_routing_rule', 'list_model_routing_rules', 'update_model_routing_rule'],
+  'assign_tool_to_agent', 'create_tool', 'delete_tool', 'get_tool', 'list_agent_tools', 'list_tools', 'remove_tool_from_agent', 'test_tool', 'update_tool'],
 any('admin.full_access'));
+// Project-scoped in REST. Reads also stay open to registry readers (tools.read); create and
+// update additionally need delegation authority, added with the other delegated tools below.
+declare(['create_model_routing_rule', 'delete_model_routing_rule', 'get_model_routing_rule', 'list_model_routing_rules', 'update_model_routing_rule'],
+any('workflow.manage_model_routing'));
 
 const boundaryTools: Record<string,ToolPermissionRequirement> = {
   list_users:any('people.read'),
@@ -132,7 +135,8 @@ const explicitToolRequirements:Record<string,ToolPermissionRequirement> = {
  provision_full_agent:[['host.configure','host.execute']],sync_agent_mcp:[['host.configure','host.execute']],
  create_agent_mcp_capability_policy:any('permissions.manage'),update_agent_mcp_capability_policy:any('permissions.manage'),delete_agent_mcp_capability_policy:any('permissions.manage'),
 };
-for(const name of ['list_tools','get_tool','list_mcp_servers','get_mcp_server','list_agent_tools','list_agent_mcp_servers','list_skills','get_skill','list_agent_skills','list_teams','get_team','list_team_members','list_team_tools','list_team_mcp_servers','list_agent_teams','list_model_routing_rules','get_model_routing_rule']) explicitToolRequirements[name]=any('tools.read');
+for(const name of ['list_tools','get_tool','list_mcp_servers','get_mcp_server','list_agent_tools','list_agent_mcp_servers','list_skills','get_skill','list_agent_skills','list_teams','get_team','list_team_members','list_team_tools','list_team_mcp_servers','list_agent_teams']) explicitToolRequirements[name]=any('tools.read');
+for(const name of ['list_model_routing_rules','get_model_routing_rule']) explicitToolRequirements[name]=any('tools.read','workflow.manage_model_routing');
 for(const name of ['create_skill','update_skill','delete_skill','assign_skill_to_agent','remove_skill_from_agent']) explicitToolRequirements[name]=[['host.configure','tools.publish']];
 const delegatedTools=['create_task','create_assignment_rule','update_assignment_rule','create_routing_transition','update_routing_transition','create_workflow_type','update_workflow_type','update_workflow_type_task_types','create_workflow_type_field_schema','update_workflow_type_field_schema','create_workflow_type_status','update_workflow_type_status','create_workflow_type_outcome','update_workflow_type_outcome','create_workflow_type_relationship_type','update_workflow_type_relationship_type','create_recurring_task_series','update_recurring_task_series','enable_recurring_task_series','add_team_member','update_team_member','set_workflow_team','apply_workflow_team_routing','create_team_routing_rule','create_model_routing_rule','update_model_routing_rule'];
 for(const name of delegatedTools) {

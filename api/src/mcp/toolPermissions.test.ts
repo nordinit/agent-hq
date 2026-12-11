@@ -64,6 +64,20 @@ test.each([
   ['update_workflow', ['workflows.complete_active_workflow'], false],
   ['update_workflow', ['workflows.pause_active_workflow'], true],
   ['api_request', ['tasks.manage_project_tasks'], false],
+  // Model routing rules are a Workflow capability, no longer admin-only. Writes that change how
+  // work runs still need delegation authority, exactly like assignment rules.
+  ['list_model_routing_rules', ['workflow.manage_model_routing'], true],
+  ['list_model_routing_rules', ['tools.read'], true],
+  ['get_model_routing_rule', ['workflow.manage_model_routing'], true],
+  ['create_model_routing_rule', ['workflow.manage_model_routing'], false],
+  ['create_model_routing_rule', ['workflow.manage_model_routing', 'runs.dispatch', 'host.execute'], true],
+  ['create_model_routing_rule', ['tools.read', 'runs.dispatch', 'host.execute'], false],
+  ['update_model_routing_rule', ['workflow.manage_model_routing'], false],
+  ['update_model_routing_rule', ['workflow.manage_model_routing', 'runs.dispatch', 'host.execute'], true],
+  ['update_model_routing_rule', ['admin.full_access', 'runs.dispatch', 'host.execute'], true],
+  ['delete_model_routing_rule', ['workflow.manage_model_routing'], true],
+  ['delete_model_routing_rule', ['admin.full_access'], true],
+  ['delete_model_routing_rule', ['tools.read'], false],
 ])('%s visibility for %j is %s', (name, grants, allowed) => {
   expect(permits(name as string, ...grants as string[])).toBe(allowed);
 });

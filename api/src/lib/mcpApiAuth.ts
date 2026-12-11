@@ -6,7 +6,7 @@ import {AGENT_HOST_EXECUTION_FIELDS,agentTrustBearingFieldInPatch,agentHostExecu
 import {AGENT_MCP_CAPABILITY_CATALOG,type AgentMcpDefaultPolicy,type AgentMcpCapabilityDefinition,type AgentMcpCapabilityKey,type AgentMcpCapabilityState,type AgentMcpPermissionPolicySnapshot} from '../domains/access/catalog';
 export {AGENT_MCP_CAPABILITY_CATALOG,type AgentMcpDefaultPolicy,type AgentMcpCapabilityDefinition,type AgentMcpCapabilityKey,type AgentMcpCapabilityState,type AgentMcpPermissionPolicySnapshot} from '../domains/access/catalog';
 import {delegationTarget} from '../domains/access/delegationScope';
-import { delegatedExecution, knownOperation, isProjectRead, sensitiveOperation, safeResponse } from '../domains/access/operations';
+import { canonicalPolicyPath, delegatedExecution, knownOperation, isProjectRead, sensitiveOperation, safeResponse } from '../domains/access/operations';
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { getDb } from '../db/client';
@@ -1192,6 +1192,37 @@ async function getRoutingRuleScopeFromRequest(
   };
 }
 
+/**
+ * Where a stored model routing rule applies. A workflow-scoped rule belongs to its workflow's
+ * project; if the row also names a different project it belongs to neither, so it is refused.
+ */
+async function getModelRoutingRuleScopeFromRuleId(
+  db: Db,
+  ruleId: number,
+  tenantId: number,
+): Promise<RoutingRuleScopeContext | null> {
+  const row = await db.get(`
+    SELECT r.project_id AS rule_project_id, r.workflow_id AS rule_workflow_id, r.workflow_type AS rule_workflow_type,
+           w.project_id AS workflow_project_id, w.workflow_type AS workflow_type
+    FROM story_point_model_routing r
+    LEFT JOIN workflows w ON w.id = r.workflow_id AND w.tenant_id = r.tenant_id
+    WHERE r.id = ? AND r.tenant_id = ?
+    LIMIT 1
+  `, ruleId, tenantId) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  const ruleProjectId = parsePositiveInt(row.rule_project_id);
+  const workflowId = parsePositiveInt(row.rule_workflow_id);
+  const workflowProjectId = parsePositiveInt(row.workflow_project_id);
+  return {
+    projectId: workflowId == null
+      ? ruleProjectId
+      : (ruleProjectId == null || ruleProjectId === workflowProjectId ? workflowProjectId : null),
+    workflowId,
+    workflowType: normalizeScopeString(row.rule_workflow_type) ?? normalizeScopeString(row.workflow_type),
+    source: 'existing_rule',
+  };
+}
+
 function routingRuleScopeMatchesAssignedProject(scope: RoutingRuleScopeContext | null, canonicalAgentProjectId: number | null): boolean {
   return canonicalAgentProjectId != null
     && scope?.projectId != null
@@ -1610,7 +1641,12 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     }
     return next();
   };
-  const boundary = sensitiveOperation(method, requestPath, requestBodyRecord(req.body));
+  let boundary = sensitiveOperation(method, requestPath, requestBodyRecord(req.body));
+  // Model routing reads are a registry read (tools.read). A key that instead holds
+  // workflow.manage_model_routing reads them through the project-scoped check further down.
+  if (boundary && /^\/model-routing-rules(?:\/[^/]+)?$/.test(canonicalPolicyPath(requestPath))
+    && !permissionState.enabledCapabilities.has('tools.read')
+    && permissionState.enabledCapabilities.has('workflow.manage_model_routing')) boundary = null;
   if(method!=='GET'&&/^\/agents(?:\/[^/]+)?$/.test(requestPath)&&['system_role','session_key','tenant_id'].some(key=>key in requestBodyRecord(req.body))){res.status(403).json({code:'identity_configuration_denied',error:'Identity binding fields require an operator credential.'});return;}
   if (boundary) {
     if(boundary.requirements.includes('admin.cross_tenant')&&!identity.globalAdminAccess){res.status(403).json({code:'mcp_tenant_scope_denied',error:'Global tenant administration requires the cross-tenant capability and a super-admin key.'});return;}
@@ -2649,6 +2685,68 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
       reason: `Normal Agent HQ MCP keys can only preview or audit routing changes inside their assigned project or the active task's workflow.`,
       requiredCapability: 'workflow.edit_routing_config',
     });
+  }
+
+  // Model routing rules choose the model, provider, thinking level and run limits for a project's
+  // work. A scoped key may only touch rules that sit inside its assigned project, judged on the
+  // rule as stored and, for an update, on the rule as it will be once the update is applied.
+  // Rules scoped only by workflow type have no project: they apply across the tenant, so they
+  // stay with admin keys. Create and update also pass the delegation gate in proceed().
+  const modelRoutingMatch = canonicalPolicyPath(requestPath).match(/^\/model-routing-rules(?:\/(\d+))?$/);
+  if (modelRoutingMatch && ['GET', 'POST', 'PUT', 'DELETE'].includes(method)) {
+    const requiredCapability: AgentMcpCapabilityKey = 'workflow.manage_model_routing';
+    if (!await requireCapability(
+      requiredCapability,
+      `Model routing rule management is disabled for ${identity.agentSlug}.`,
+    )) return;
+    if (canonicalAgentProjectId == null) {
+      return deny({
+        reason: `${identity.agentSlug} does not have an assigned project for model routing rule management.`,
+        requiredCapability,
+      });
+    }
+
+    const ruleId = parsePositiveInt(modelRoutingMatch[1]);
+    if (ruleId == null ? !['GET', 'POST'].includes(method) : method === 'POST') {
+      return deny({ reason: `Unsupported model routing rule request.`, requiredCapability });
+    }
+    const existingScope = ruleId != null ? await getModelRoutingRuleScopeFromRuleId(db, ruleId, identity.tenantId) : null;
+    if (ruleId != null && existingScope == null) {
+      return deny({
+        reason: `Model routing rule #${ruleId} is outside the MCP key tenant or does not exist.`,
+        requiredCapability,
+      });
+    }
+
+    const scopeKeys = ['project_id', 'workflow_id', 'workflow_type'] as const;
+    const input = (method === 'GET' ? req.query : requestBodyRecord(req.body)) as Record<string, unknown>;
+    let resultingScope: RoutingRuleScopeContext | null = null;
+    if (ruleId == null) {
+      // Listing and creating: the request names the scope. Naming none would list or create
+      // outside any project, so it is refused rather than widened.
+      const named = firstPresent(input.project_id, input.workflow_id) !== undefined;
+      resultingScope = named ? await getRoutingRuleScopeFromRequest(db, input, identity.tenantId) : null;
+    } else if (method === 'PUT' && scopeKeys.some((key) => input[key] !== undefined)) {
+      // The route keeps every scope field the body leaves out and takes every one it sends,
+      // null included, so the rule after the update is the stored row overlaid with the body.
+      const stored = await db.get(
+        'SELECT project_id, workflow_id, workflow_type FROM story_point_model_routing WHERE id = ? AND tenant_id = ?',
+        ruleId,
+        identity.tenantId,
+      ) as Record<string, unknown> | undefined;
+      const merged = Object.fromEntries(scopeKeys.map((key) => [key, input[key] !== undefined ? input[key] : stored?.[key] ?? null]));
+      resultingScope = await getRoutingRuleScopeFromRequest(db, merged, identity.tenantId);
+    }
+
+    const scopesToAuthorize = [existingScope, resultingScope].filter((scope): scope is RoutingRuleScopeContext => scope != null);
+    if (scopesToAuthorize.length === 0
+      || scopesToAuthorize.some((scope) => !routingRuleScopeMatchesAssignedProject(scope, canonicalAgentProjectId))) {
+      return deny({
+        reason: `Normal Agent HQ MCP keys can only manage model routing rules inside the assigned project for ${identity.agentSlug}; name project_id or workflow_id.`,
+        requiredCapability,
+      });
+    }
+    return proceed();
   }
 
   // Replaying a task's path is a routing-graph analysis of that task, so it needs the
