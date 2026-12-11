@@ -94,6 +94,8 @@ disableRecurringTaskSeries: (id: number) =>
   apiFetch<RecurringTaskSeries>(`/api/v1/recurring-task-series/${id}/disable`, { method: 'POST', body: JSON.stringify({ changed_by: 'User' }) }),
 runRecurringTaskSeriesNow: (id: number) =>
   apiFetch<RecurringTaskRunNowResponse>(`/api/v1/recurring-task-series/${id}/run-now`, { method: 'POST', body: JSON.stringify({ changed_by: 'User' }) }),
+deleteRecurringTaskSeries: (id: number) =>
+  apiFetch<{ ok: true; deleted_id: number }>(`/api/v1/recurring-task-series/${id}`, { method: 'DELETE' }),
 getRecurringTaskSeriesHistory: (id: number, limit = 25) =>
   apiFetch<{ series_id: number; runs: RecurringTaskRun[] }>(`/api/v1/recurring-task-series/${id}/history?limit=${limit}`),
 cancelTask: (id: number) =>

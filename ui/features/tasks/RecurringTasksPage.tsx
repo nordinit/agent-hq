@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Settings2,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -521,6 +522,20 @@ export default function RecurringTasksPage() {
     }
   };
 
+  const deleteSeries = async (item: RecurringTaskSeries) => {
+    if (!window.confirm(`Delete "${item.title_template}"? It stops for good, and its run history and any gate requirements set for it alone are removed. Tasks it already created stay on the board. To pause it instead, disable it.`)) return;
+    setBusyId(item.id);
+    try {
+      await api.deleteRecurringTaskSeries(item.id);
+      if (historySeries?.id === item.id) setHistorySeries(null);
+      loadSeries();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const openHistory = (item: RecurringTaskSeries) => {
     setHistorySeries(item);
     setHistoryRuns([]);
@@ -577,7 +592,7 @@ export default function RecurringTasksPage() {
       )}
 
       <div className="min-h-0 overflow-hidden rounded-lg border border-slate-800 bg-slate-900">
-        <div className="hidden min-w-[1120px] grid-cols-[1.7fr_1fr_0.9fr_0.85fr_1.05fr_0.9fr_0.9fr_0.9fr_1fr] gap-3 border-b border-slate-800 bg-slate-950/60 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 lg:grid">
+        <div className="hidden min-w-[1120px] grid-cols-[1.7fr_1fr_0.9fr_0.85fr_1.05fr_0.9fr_0.9fr_0.9fr_1.15fr] gap-3 border-b border-slate-800 bg-slate-950/60 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 lg:grid">
           <div>Series</div>
           <div>Project / Workflow</div>
           <div>Task Type</div>
@@ -596,7 +611,7 @@ export default function RecurringTasksPage() {
           ) : (
             <div className="min-w-full divide-y divide-slate-800 lg:min-w-[1120px]">
               {series.map(item => (
-                <div key={item.id} className="grid gap-3 px-4 py-4 lg:grid-cols-[1.7fr_1fr_0.9fr_0.85fr_1.05fr_0.9fr_0.9fr_0.9fr_1fr] lg:items-center">
+                <div key={item.id} className="grid gap-3 px-4 py-4 lg:grid-cols-[1.7fr_1fr_0.9fr_0.85fr_1.05fr_0.9fr_0.9fr_0.9fr_1.15fr] lg:items-center">
                   <div className="min-w-0">
                     <button type="button" onClick={() => setModalForm(formFromSeries(item))} className="block max-w-full truncate text-left text-sm font-semibold text-white hover:text-amber-300">
                       {item.title_template}
@@ -643,6 +658,9 @@ export default function RecurringTasksPage() {
                     </button>
                     <button type="button" onClick={() => setModalForm(formFromSeries(item))} className="rounded-md border border-slate-600 p-2 text-slate-300 hover:border-slate-400 hover:text-white" title="Edit series">
                       <Settings2 className="h-4 w-4" />
+                    </button>
+                    <button type="button" onClick={() => deleteSeries(item)} disabled={busyId === item.id} className="rounded-md border border-slate-600 p-2 text-slate-300 hover:border-red-400 hover:text-red-300" title="Delete series" aria-label={`Delete ${item.title_template}`}>
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
