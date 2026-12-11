@@ -18,7 +18,7 @@ commit to it, and does not need to know it exists.
 - **Clean attribution**: changes made between runs (by a person or a script) get their own commit,
   so a run's commit holds only that run's changes.
 - The workspace itself never contains a `.git` folder, so nothing changes for the agent. Codex
-  keeps using the automatic Git-check skip for agent workspaces (caa03775).
+  keeps using the automatic Git-check skip for agent workspaces.
 
 ## What it does not do
 
@@ -39,11 +39,11 @@ directory owned by Agent HQ. Every Git call names it explicitly:
   or change the repository's exclude list or config;
 - task checkouts (`task-<id>/`) are never nested inside another repository, so no
   "am I inside a repo?" check can be fooled by a parent repository;
-- the setup tested on 2026-12-10 showed why this matters. With `.git` inside the workspace, a
-  `.gitignore` line `!.atlas-gh-token` overrode `.git/info/exclude` and the token was staged, and
-  an agent could run `git add -f` and commit by itself.
+- a test showed why this matters. With `.git` inside the workspace, a `.gitignore` line
+  `!.atlas-gh-token` overrode `.git/info/exclude` and the token file was staged, and an agent
+  could run `git add -f` and commit by itself.
 
-Limit: agents run as the same macOS user as the API. Codex in `workspace-write` cannot write
+Limit: agents run as the same OS user as the API. Codex in `workspace-write` cannot write
 outside its workspace, but an agent with full disk access (Codex `danger-full-access`, or a
 Claude Code run) could still find and write the history directory. For those, the commit-time
 checks in section 2 are the protection, not the folder's location.
@@ -55,7 +55,7 @@ checks in section 2 are the protection, not the folder's location.
   commit, "Workspace created".
 - Existing agents: an idempotent backfill (`agent-hq workspaces init-git`, also run at API start
   behind the setting) initializes each workspace and makes a first commit, "Workspace history
-  starts". 24 workspaces exist on the mac mini today.
+  starts".
 - Skip, and record why, when the folder is already a Git repository (an operator pointed
   `workspace_path` at a repo), is not a local folder (`EmptyWorkspaceProvider`, remote agents), or
   is outside the allowed workspace roots.
@@ -67,8 +67,8 @@ No file in the workspace decides what is committed. Agent HQ stages with
 
 - `--force` makes Git ignore any `.gitignore` in the workspace, so an agent cannot hide changes
   from the history;
-- the `:(exclude)` pathspecs come from Agent HQ's code on the command line. In the 2026-12-10
-  test, a workspace `.gitignore` that un-ignored the token file and ignored `notes.md` still
+- the `:(exclude)` pathspecs come from Agent HQ's code on the command line. In a test, a
+  workspace `.gitignore` that un-ignored the token file and ignored `notes.md` still
   produced a commit with `notes.md` and without the token.
 
 | Excluded | Why |
@@ -76,12 +76,12 @@ No file in the workspace decides what is committed. Agent HQ stages with
 | `.atlas-gh-token`, `.atlas-gh-identity.env` | GitHub token files that Agent HQ writes into every workspace (`lib/githubIdentity.ts`) |
 | `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `id_*` | likely credentials |
 | `.agent-hq-run-context.json`, `.agent-hq/`, `.agents/` | rewritten by Agent HQ every run (run context, skill sources, materialized skills) |
-| `task-*/`, `agent-hq-task-*/` | task checkouts, which are their own repositories (Kepler 1.9 GB, Rook 988 MB, Selene 912 MB) |
+| `task-*/`, `agent-hq-task-*/` | task checkouts, which are their own repositories and can run to gigabytes |
 | `node_modules/`, `.venv/`, `vendor/`, `__pycache__/` | dependencies |
 | any single file over 10 MB | added to the exclude list by path when found, with a note on the run |
 
-Before committing, the staged diff is scanned for token shapes (`crm_agent_`, `ghp_`, `github_pat_`,
-`sk-`, `xox`, PEM headers). A matching file is unstaged, excluded by path, and the run gets a
+Before committing, the staged diff is scanned for token shapes (`ghp_`, `github_pat_`, `sk-`,
+`xox`, PEM headers). A matching file is unstaged, excluded by path, and the run gets a
 warning. A credential must never enter history, because removing it means rewriting history.
 
 ### 4. Commit around each run
@@ -136,8 +136,8 @@ subfolder of a repository, and each should compare `--show-toplevel` with the fo
 
 ### 8. Setting and rollout
 
-One tenant setting, `workspaces.git_history`: on by default for new installs. On the mac mini it
-is turned on after the backfill has been checked on two agents.
+One tenant setting, `workspaces.git_history`: on by default for new installs. An existing install
+turns it on after the backfill has been checked on a couple of agents.
 
 ## Work and effort
 
@@ -152,8 +152,8 @@ Steps 1 and 2 give history and undo on the host. Steps 3 and 4 put it in the UI.
 
 ## Impact
 
-- **Lead gen:** low. James and Miles have 56 KB workspaces each. Their real work lives in the CRM
-  and in Agent HQ, which already keep history.
+- **Agents whose work lives in other systems** (a CRM, Agent HQ itself): low. Their workspaces
+  hold little more than notes, and those systems already keep history.
 - **Dev agents:** low to medium. Their code is already in task checkouts. This adds history for
   their notes and the files around the checkouts.
 - **Debugging and trust:** medium. "What did this run touch" becomes one click, and a bad run's
