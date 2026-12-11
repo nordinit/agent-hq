@@ -6,7 +6,7 @@ import ReactMarkdown from 'react-markdown';
 import { timeAgo } from '@/lib/date';
 import { dashboardComparisonIssue, formatDashboardValue, operationLabels, taskListDetail } from '@/lib/dashboardLayout';
 import { sortedMetricsGroups, metricsGroupLabel } from '@/lib/metricsViews';
-import { metricsExactValue } from '@/lib/metricsPresentation';
+import { metricsExactValue, metricsRecordCount } from '@/lib/metricsPresentation';
 import type { DashboardBlock, DashboardDocument, DashboardIcon } from '@/lib/dashboardTypes';
 import type { Scalar, MetricsCatalog, MetricsResult } from '@/lib/metricsTypes';
 import MetricsVisualization from '../metrics/MetricsVisualization';
@@ -37,7 +37,7 @@ function MetricBlock({ block, page, data, catalog, inspect }: Props & { block: E
   if (!state.result) return <div className={surface}><h3 className={styles.blockTitle}>{title}</h3><p className={styles.error} role="alert">{state.error || 'No result available.'}</p></div>;
   const result = state.result, precision = block.precision ?? 2;
   const override = binding.view?.from || binding.view?.to || binding.view?.timezone || Object.keys(binding.view?.scope ?? {}).some(key => key !== 'include_archived');
-  const caption = [result.denominator != null ? `${formatDashboardValue(result.numerator)} / ${formatDashboardValue(result.denominator)} eligible` : `${result.sample_count} contributing ${result.sample_count === 1 ? 'record' : 'records'}`,
+  const caption = [result.denominator != null ? `${formatDashboardValue(result.numerator)} of ${formatDashboardValue(result.denominator)}` : `Based on ${metricsRecordCount(result.sample_count, (result.definition ?? state.definition)?.grain)}`,
     !['percent', 'count', 'number', 'dimensionless'].includes(result.unit) ? result.unit : '', override ? 'Custom filters' : ''].filter(Boolean).join(' · ');
   const open = (group?: Scalar[]) => inspect({ bindingId: binding.id, title, group });
   const quality = <>{state.busy ? <span className={styles.muted} role="status">Refreshing…</span> : state.error ? <span className={styles.warning} role="alert">Refresh failed; showing previous result. {state.error}</span> : null}<Quality result={result}/></>;
@@ -118,7 +118,7 @@ export function DashboardDetails({ selected, data, page, catalog, close, resourc
   return <dialog ref={ref} className={`${styles.dialog} ${styles.drawer}`} onClose={close} aria-labelledby="dashboard-detail-title"><div className={styles.drawerHeader}><h2 id="dashboard-detail-title">{selected?.title}</h2><button autoFocus type="button" className={styles.button} onClick={close} aria-label="Close details"><X/></button></div>
     {selected?.operation ? <><p className={styles.description}>Operational statistics use the existing project-scoped run and task records. Run totals cover runs created in the last 24 hours; completed tasks use their recorded completion time.</p><div className={styles.filters}><Link className={styles.button} href={['agents', 'templates'].includes(selected.operation) ? '/agents' : '/settings/logs'}>Open {['agents', 'templates'].includes(selected.operation) ? 'agents' : 'execution logs'} <ArrowUpRight/></Link></div></> : state?.result ? <>
       <div className={styles.filters}><span>Exact value: {metricsExactValue(state.result.value)}</span>{binding && resource && <Link className={styles.button} href={`/metrics?tab=analyze&dashboard_id=${encodeURIComponent(resource.dashboardId)}&widget_id=${encodeURIComponent(binding.id)}${page.scope?.project_id ? `&project_id=${page.scope.project_id}` : ''}`}>Open in Analyze <ArrowUpRight/></Link>}</div>
-      {state.busy ? <p role="status">Refreshing calculation and contributing records…</p> : state.error ? <div><p className={styles.error}>{state.error}</p><button type="button" className={styles.button} onClick={() => void onRecover(state.result!.query_id, true).catch(() => {})}>Refresh calculation</button></div> :
+      {state.busy ? <p role="status">Recalculating…</p> : state.error ? <div><p className={styles.error}>{state.error}</p><button type="button" className={styles.button} onClick={() => void onRecover(state.result!.query_id, true).catch(() => {})}>Refresh calculation</button></div> :
         <MetricsResultCard key={`${state.result.query_id}:${JSON.stringify(selected?.group)}`} result={{ ...state.result, title: selected?.title }} catalog={catalog} display="table" initialGroup={selected?.group} showRecords onRecover={onRecover}/>}
     </> : <p className={styles.error}>{state?.error || 'This result is loading or no longer available. Refresh the dashboard to try again.'}</p>}
   </dialog>;

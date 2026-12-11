@@ -22,6 +22,6 @@ export default function MetricsScopeBar({ catalog, filters, onChange, hideGroupi
       {!hideGrouping && <Select label="Group results" value={filters.grouping} onChange={value => onChange({ ...filters, grouping: value })} options={[...(filters.grouping === '__saved__' ? [{ value: '__saved__', label: 'Saved report grouping' }] : []), { value: '', label: 'One result' }, { value: 'project_id', label: 'Project' }, { value: 'workflow_id', label: 'Workflow' }, { value: 'task_type', label: 'Task type' }, { value: 'agent_id', label: 'Agent (selected attribution)' }, { value: 'status', label: 'Current status' }, ...(catalog?.fields ?? []).filter(field => !field.retired && !['textarea', 'url'].includes(field.type ?? '') && !['project_id', 'workflow_id', 'task_type', 'agent_id', 'status'].includes(field.id)).map(field => ({ value: field.id, label: field.label }))]}/>}
     </div>
     <label className="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={scope.include_archived !== false} onChange={event => setScope({ include_archived: event.target.checked })}/> Include closed and archived workflows</label>
-    <p className="text-xs text-slate-500">These filters apply to every measurement and its contributing records. Saved reports retain their pinned definitions; filters only narrow their population.</p>
+    <p className="text-xs text-slate-500">These filters apply to every metric and the records it counts. Saved reports retain their pinned definitions; filters only narrow their population.</p>
   </div>;
 }

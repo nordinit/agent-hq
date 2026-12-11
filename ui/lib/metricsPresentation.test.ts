@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createMetricsRequestGuard, formatMetricsContribution, formatMetricsValue, parseMetricsDraft, metricsScopeQuery, metricsExactValue } from './metricsPresentation.ts';
+import { createMetricsRequestGuard, formatMetricsContribution, formatMetricsValue, parseMetricsDraft, metricsScopeQuery, metricsExactValue, metricsRecordCount, metricsRecordNoun } from './metricsPresentation.ts';
 
 test('ratio contributor rows show exact components, never treat numerator counts as percentages', () => {
   assert.equal(formatMetricsContribution({ value: 5, numerator: 5, denominator: 15 }, 'percent'), '5 / 15');
@@ -49,4 +49,13 @@ test('advanced drafts preserve supplied business semantics and reject non-object
 
 test('all scope parameters are encoded without dropping explicit false values', () => {
   assert.equal(metricsScopeQuery({ project_id: 2, workflow_type: 'review & ship', include_archived: false, workflow_id: undefined }), '?project_id=2&workflow_type=review+%26+ship&include_archived=false');
+});
+
+test('record counts name what the metric counts, with a generic fallback', () => {
+  assert.equal(metricsRecordCount(37, 'task'), '37 tasks');
+  assert.equal(metricsRecordCount(1, 'run'), '1 run');
+  assert.equal(metricsRecordCount(0, 'journey'), '0 journeys');
+  assert.equal(metricsRecordCount(5, 'runtime_execution'), '5 items');
+  assert.equal(metricsRecordCount(1, undefined), '1 item');
+  assert.equal(metricsRecordNoun('agent'), 'agents');
 });

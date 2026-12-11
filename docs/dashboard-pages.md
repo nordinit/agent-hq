@@ -1,6 +1,6 @@
 # Configurable dashboard pages
 
-The Dashboard route now uses the Operational Overview visual style with configurable pages. Choose Operational overview, an existing dashboard, or New dashboard. Select a number or comparison cell to inspect exact values, the breakdown, and retained contributing records.
+The Dashboard route now uses the Operational Overview visual style with configurable pages. Choose Operational overview, an existing dashboard, or New dashboard. Select a number or comparison cell to inspect exact values, the breakdown, and **What's counted**: the records behind the number, as of when it was calculated.
 
 ## Editing
 

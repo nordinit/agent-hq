@@ -3,7 +3,7 @@
 In Metrics → Explorer, enter an optional **Task title regex** and select
 **Ignore case in task titles** when needed. The pattern combines with the selected
 project, workflow, task type, and any other population filter. Clearing the pattern
-removes this extra filter. Preview and inspect contributing records before saving.
+removes this extra filter. Preview and check **What's counted** before saving.
 
 Examples (enter without JavaScript `/` delimiters):
 

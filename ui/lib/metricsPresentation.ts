@@ -21,6 +21,22 @@ export function formatMetricsValue(value: MetricsScalar | undefined, unit?: stri
   return unit && !['count', 'number', 'dimensionless'].includes(unit) ? `${formatted} ${unit}` : formatted;
 }
 
+const recordNouns: Record<string, [string, string]> = {
+  task: ['task', 'tasks'], run: ['run', 'runs'], event: ['event', 'events'], journey: ['journey', 'journeys'],
+  workflow: ['workflow', 'workflows'], project: ['project', 'projects'], agent: ['agent', 'agents'],
+};
+
+/** The plain name of what a metric counts ("tasks"); grains without one read as "items". */
+export function metricsRecordNoun(grain?: string, count = 2): string {
+  const [one, many] = recordNouns[grain ?? ''] ?? ['item', 'items'];
+  return count === 1 ? one : many;
+}
+
+/** "37 tasks", "1 run": how many records a result was calculated from. */
+export function metricsRecordCount(count: number, grain?: string): string {
+  return `${count} ${metricsRecordNoun(grain, count)}`;
+}
+
 export function metricsExactValue(value: MetricsScalar | undefined): string {
   return value == null ? 'No value' : typeof value === 'object' ? value.decimal : String(value);
 }

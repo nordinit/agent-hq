@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { formatMetricsValue, metricsExactValue } from '@/lib/metricsPresentation';
+import { formatMetricsValue, metricsExactValue, metricsRecordNoun } from '@/lib/metricsPresentation';
 import { sortedMetricsGroups, metricsGroupLabel, metricsNumber, metricsTimeSeries } from '@/lib/metricsViews';
 import type { Scalar, MetricsCatalog, MetricsDisplay, MetricsResult, MetricsView } from '@/lib/metricsTypes';
 import { inputClass } from './MetricsControls';
@@ -33,7 +33,7 @@ export default function MetricsVisualization({result,catalog,display='bar',sort=
     {display==='line'&&!timeChart&&<p className="text-sm text-amber-200">Select a time bucket and refresh to show a historical trend.</p>}
     <input aria-label="Find result group" placeholder="Find an agent or group…" className={`${inputClass} text-xs`} value={search} onChange={event=>setSearch(event.target.value)}/>
     {search&&<p className="text-xs text-slate-400">Showing {groups.length} of {result.groups.length} groups. The total includes all groups.</p>}
-    <div className="max-h-[460px] overflow-auto"><table className="w-full text-left text-xs"><thead className="text-slate-400"><tr><th className="py-2 pr-3">Group</th><th className="pr-3">Value</th><th>Samples</th>{display==='bar'&&<th className="w-1/3">Comparison</th>}</tr></thead><tbody className="divide-y divide-slate-700/40">{groups.map(group=>{
+    <div className="max-h-[460px] overflow-auto"><table className="w-full text-left text-xs"><thead className="text-slate-400"><tr><th className="py-2 pr-3">Group</th><th className="pr-3">Value</th><th className="capitalize">{metricsRecordNoun(result.definition?.grain)}</th>{display==='bar'&&<th className="w-1/3">Comparison</th>}</tr></thead><tbody className="divide-y divide-slate-700/40">{groups.map(group=>{
       const value=metricsNumber(group.value);const position=value===null?zero:(value-min)/span*100;
       return <tr key={JSON.stringify(group.key)}><td className="py-3 pr-3">{onSelectGroup?<button type="button" className="text-left text-amber-200 underline decoration-amber-400/30 underline-offset-4 hover:text-white" onClick={()=>onSelectGroup(group.key)}>{groupLabel(group)}</button>:groupLabel(group)}</td><td className="pr-3 font-mono text-white" title={`Exact: ${metricsExactValue(group.value)}`}>{formatMetricsValue(group.value,result.unit)}{group.denominator!=null&&<p className="mt-1 text-slate-500">{formatMetricsValue(group.numerator)} / {formatMetricsValue(group.denominator)}</p>}</td><td className="text-slate-400">{group.sample_count}</td>{display==='bar'&&<td><button type="button" aria-label={`Inspect ${groupLabel(group)}`} disabled={!onSelectGroup} onClick={()=>onSelectGroup?.(group.key)} className="relative block h-6 w-full"><span className="absolute h-full w-px bg-slate-500" style={{left:`${zero}%`}}/>{value!==null&&<span className={`absolute top-1 h-2 rounded ${value<0?'bg-sky-400':'bg-amber-400'}`} style={{left:`${Math.min(position,zero)}%`,width:`${Math.abs(position-zero)}%`}}/>}</button></td>}</tr>;
     })}</tbody></table></div>

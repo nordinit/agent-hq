@@ -175,7 +175,7 @@ Requirement rows can be blocking (`block`) or warning-only (`warn`). `required` 
 The starter Development workflow gates `completed_for_review` on `review_branch` and `review_commit`, and `qa_pass` on status `review` plus a `qa_verified_commit` that matches `review_commit`.
 
 ### 5.6 Metrics
-Configurable metrics (`/api/v1/metrics`): database triggers capture observations from canonical tables into an outbox inside the writer's transaction; versioned metric, profile, report, and dashboard definitions are evaluated against them, and every result keeps its contributing records. See [metrics-capture-inventory.md](metrics-capture-inventory.md), [metrics-analysis-and-dashboards.md](metrics-analysis-and-dashboards.md), and [dashboard-pages.md](dashboard-pages.md).
+Configurable metrics (`/api/v1/metrics`): database triggers capture observations from canonical tables into an outbox inside the writer's transaction; versioned metric, profile, report, and dashboard definitions are evaluated against them, and every result keeps the records it counted. See [metrics-capture-inventory.md](metrics-capture-inventory.md), [metrics-analysis-and-dashboards.md](metrics-analysis-and-dashboards.md), and [dashboard-pages.md](dashboard-pages.md).
 
 ### 5.7 Authentication
 Every `/api/v1` request carries the operator token or an agent MCP key; `/mcp` authenticates its own key or OAuth grant. See [SELF_HOSTING.md#authentication](SELF_HOSTING.md#authentication).
