@@ -9615,7 +9615,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_list_transition_requirements": {
-      "source_contract_digest": "5939ba3a036f14ff831a8a464fec3e338c61e356724a4bb78e106d0abff3bcf1",
+      "source_contract_digest": "9b13b0f52857ec6ae8badbbfd5bd83a750c81b1dfd04a16f4740870e8006d05a",
       "methods": [
         "GET"
       ],

@@ -35,7 +35,9 @@ describe('starter runtimes', () => {
 
   function logIn(variable: 'CLAUDE_CONFIG_DIR' | 'CODEX_HOME', file: string): void {
     const home = tempDir();
-    fs.writeFileSync(path.join(home, file), JSON.stringify({ placeholder: true }));
+    // Codex counts an auth.json as a login only when it holds a token, as the CLI writes it. The token is fake.
+    const login = variable === 'CODEX_HOME' ? { tokens: { access_token: 'test-access-token' } } : { placeholder: true };
+    fs.writeFileSync(path.join(home, file), JSON.stringify(login));
     process.env[variable] = home;
   }
 
