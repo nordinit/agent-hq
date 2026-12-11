@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { getDb } from '../../db/client';
 import { knownOperation } from '../access/operations';
+import { stable } from '../execution/authority';
 
 // These handlers resolve the tenant from the authenticated person. Global switches, host
 // files, provisioning, credential issuance and executable approvals use separate authority.
@@ -51,6 +52,43 @@ export const tenantDelegableCapabilities = new Set([
   'mcp_capability_policies.read',
 ]);
 
+// Agent fields a named operator may change. Runtime type, workspace path, session key, OS user,
+// GitHub identity and the gateway's auth header stay with the installation operator. Every
+// profile field here still holds the agent at Approvals until the installation operator approves.
+export const tenantEditableAgentFields = new Set([
+  'name', 'role', 'enabled', 'status', 'project_id', 'model', 'job_instructions', 'skill_names',
+  'preferred_provider', 'provider_connection_id', 'hooks_url',
+  'timeout_seconds', 'startup_grace_seconds', 'heartbeat_stale_seconds', 'runtime_config',
+]);
+
+// runtime_config keys a named operator may change. Every other key (binaries, working
+// directories, credential homes, sandbox, approval and permission settings, env, extra
+// arguments) decides what runs on the host and must stay as stored.
+export const tenantEditableRuntimeConfigKeys = new Set([
+  'model', 'effort', 'reasoningEffort', 'maxTurns', 'maxBudgetUsd', 'fastMode', 'systemPromptSuffix',
+]);
+
+function configObject(value: unknown): Record<string, unknown> | null {
+  let parsed = value;
+  if (typeof value === 'string') {
+    try { parsed = JSON.parse(value); } catch { return null; }
+  }
+  if (parsed == null) return {};
+  return typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+}
+
+/** True when `next` changes only the runtime_config keys a named operator may change. */
+export async function tenantRuntimeConfigEditAllowed(agentId: number, tenantId: number, next: unknown): Promise<boolean> {
+  if (next === undefined) return true;
+  const row = await getDb().get('SELECT runtime_config FROM agents WHERE id = ? AND tenant_id = ?', agentId, tenantId) as
+    { runtime_config: unknown } | undefined;
+  if (!row) return false;
+  const before = configObject(row.runtime_config), after = configObject(next);
+  if (!before || !after) return false;
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].every(key =>
+    tenantEditableRuntimeConfigKeys.has(key) || stable(before[key] ?? null) === stable(after[key] ?? null));
+}
+
 export async function tenantOperatorAllowed(req: Request): Promise<boolean> {
   if (!req.person?.tenant_operator) return false;
   const tenantId = req.person.tenant_id;
@@ -70,7 +108,8 @@ export async function tenantOperatorAllowed(req: Request): Promise<boolean> {
   }
   if (/^\/agents\/\d+$/.test(path) && req.method === 'DELETE') allowed = true;
   if (/^\/agents\/\d+$/.test(path) && req.method === 'PUT') {
-    allowed = Object.keys(body).every(key => ['name', 'role', 'enabled', 'project_id', 'model', 'job_instructions'].includes(key));
+    allowed = Object.keys(body).every(key => tenantEditableAgentFields.has(key))
+      && await tenantRuntimeConfigEditAllowed(Number(path.split('/')[2]), tenantId, body.runtime_config);
   }
   if (/^\/agents\/\d+\/mcp-permissions(?:\/preview)?$/.test(path) && ['POST','PUT'].includes(req.method)) allowed = true;
   if (/^\/instances\/\d+\/stop$/.test(path) && req.method === 'PUT') allowed = body.behavior === 'stop';

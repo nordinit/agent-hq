@@ -60,6 +60,7 @@ import { tableExists as sharedTableExists, columnExists as sharedColumnExists, t
 
 import { requireNumericId } from '../lib/routeParams';
 import { OperatorApproval } from '../domains/execution/operatorApproval';
+import { ExecutionDenied, requirePublishedProfile } from '../domains/execution/authority';
 import { DEFAULT_RUN_MAX_DURATION_SECONDS } from '../domains/runs/runLimits';
 
 const router = Router();
@@ -2074,9 +2075,21 @@ router.put('/:id', async (req: Request, res: Response) => {
     await approval.finish();
     const updated = await selectAgentWithProject(db, req.params.id, true) as Record<string, unknown>;
 
+    // Anyone else's edit (a named account, an MCP key) approves nothing, so tell the caller when
+    // the agent's runtime profile now waits at Approvals before it can launch again.
+    let heldForApproval = false;
+    if (!approval.active && agent.agent_kind !== 'external') {
+      try {
+        await requirePublishedProfile(db, Number(agent.id), 'agent_runtime', Number(agent.id));
+      } catch (error) {
+        if (!(error instanceof ExecutionDenied)) throw error;
+        heldForApproval = true;
+      }
+    }
+
     // Saving an agent never restarts a gateway. Dispatch or an explicitly authorized sync
     // materializes approved profiles.
-    return res.json(parseAgentRuntimeConfig(updated));
+    return res.json({ ...parseAgentRuntimeConfig(updated), ...(heldForApproval && { execution_held_for_approval: true }) });
   } catch (err) {
     return res.status(500).json({ error: String(err) });
   }

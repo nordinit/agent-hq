@@ -385,6 +385,33 @@ it('confines named operators to their assigned tenant across role changes and co
   expect(await db.value('SELECT access.person_can_work_task(?,1,1,11)',operator.id)).toBe(false);
 });
 
+it('lets named operators edit agent runtime settings but not what runs on the host', async () => {
+  const operator = await account('RuntimeEditor');
+  expect((await api('people/users/' + operator.id, 'PUT', { operation:'make_operator' })).status).toBe(200);
+  await db.run(`INSERT INTO provider_connections (tenant_id, provider_slug, auth_mode, runtime_type, external_ref, status)
+    VALUES (1, 'anthropic', 'subscription', 'claude-code', 'claude-code:default', 'connected')`);
+  await db.run(`UPDATE agents SET runtime_type='claude-code', preferred_provider='anthropic', runtime_config=? WHERE id=31`,
+    JSON.stringify({ workingDirectory: '/srv/agency', effort: 'medium', allowedTools: ['Read'] }));
+  const edit = (body: object) => api('agents/31', 'PUT', body, operator.token);
+
+  const saved = await edit({ timeout_seconds: 7200, hooks_url: 'https://gateway.example.org',
+    runtime_config: { workingDirectory: '/srv/agency', allowedTools: ['Read'], effort: 'high', maxTurns: 40 } });
+  expect(saved.status).toBe(200);
+  expect(saved.body).toMatchObject({ hooks_url: 'https://gateway.example.org', execution_held_for_approval: true,
+    runtime_config: expect.objectContaining({ effort: 'high', maxTurns: 40, workingDirectory: '/srv/agency' }) });
+
+  for (const body of [
+    { runtime_config: { workingDirectory: '/elsewhere', allowedTools: ['Read'], effort: 'high' } },
+    { runtime_config: { effort: 'high' } },
+    { runtime_config: { workingDirectory: '/srv/agency', allowedTools: ['Read', 'Bash'], effort: 'high' } },
+    { workspace_path: '/elsewhere' },
+    { runtime_type: 'codex' },
+    { hooks_auth_header: 'Bearer secret' },
+  ]) expect((await edit(body)).status).toBe(403);
+  expect(JSON.parse(await db.value('SELECT runtime_config FROM agents WHERE id=31') as string))
+    .toMatchObject({ workingDirectory: '/srv/agency', allowedTools: ['Read'] });
+});
+
 it('replaces the original activation link when a pending account becomes a tenant operator', async () => {
   const owner = await account('Inviter', true);
   const email = 'new-operator@example.org';

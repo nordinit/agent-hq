@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { HostedMcpCredentials } from '@/components/agents/HostedMcpCredentials';
 import { CodexRuntimeDetails } from '@/components/agents/CodexRuntimeDetails';
 import { chatFilterHref } from '@/lib/chatDeepLinkSelection';
+import { tenantOperatorAgentPayload } from '@/lib/tenantAgentEdit';
 import {
   ArrowLeft, Bot, Clock, Activity, FileText, Zap, CheckCircle, AlertCircle, Loader2,
   Link2, RefreshCw, Edit2, Save, X, Pencil, Trash2, Power, Settings, BookOpen,
@@ -69,6 +70,16 @@ interface EditFormState {
   timeout_seconds: string; // stored as string for the input
   startup_grace_seconds: string; // stored as string for the input; empty = use global default
   heartbeat_stale_seconds: string; // stored as string for the input; empty = use global default
+  hooks_url: string; // Remote Gateway URL; only OpenClaw uses it
+}
+
+/**
+ * Settings that decide what runs on the host: binaries, working directories, credential homes,
+ * sandbox and permission settings. A named (tenant) operator sees them greyed out; only the
+ * installation operator may change them, and the API refuses the edit.
+ */
+function HostSetting({ locked, children }: { locked?: boolean; children: React.ReactNode }) {
+  return <fieldset disabled={locked} className="contents [&_:disabled]:cursor-not-allowed [&_:disabled]:opacity-50">{children}</fieldset>;
 }
 
 const emptyClaudeRuntimeConfig: ClaudeCodeRuntimeConfig = {
@@ -235,6 +246,7 @@ function agentToForm(agent: Agent, providers: ProviderRecord[] = []): EditFormSt
     timeout_seconds: agent.timeout_seconds ? String(agent.timeout_seconds) : '86400',
     startup_grace_seconds: agent.startup_grace_seconds ? String(agent.startup_grace_seconds) : '',
     heartbeat_stale_seconds: agent.heartbeat_stale_seconds ? String(agent.heartbeat_stale_seconds) : '',
+    hooks_url: agent.hooks_url ?? '',
   };
 }
 
@@ -270,6 +282,9 @@ export default function AgentDetailPage() {
   const [editForm, setEditForm] = useState<EditFormState | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // The edit form's payload as it opened: a named operator sends only what changed from it.
+  const [editOpened, setEditOpened] = useState<Record<string, unknown> | null>(null);
+  const [approvalNotice, setApprovalNotice] = useState(false);
   const [localMlxOnline, setLocalMlxOnline] = useState<boolean | null>(null);
   const [providers, setProviders] = useState<ProviderRecord[]>([]);
   const [loadingConnections, setLoadingConnections] = useState(true);
@@ -365,7 +380,10 @@ export default function AgentDetailPage() {
   // ── Edit mode helpers ────────────────────────────────────────────────────────
 
   const enterEditMode = (a: Agent, availableProviders = providers) => {
-    setEditForm(agentToForm(a, availableProviders));
+    const form = agentToForm(a, availableProviders);
+    setEditForm(form);
+    setEditOpened(buildSavePayload(form));
+    setApprovalNotice(false);
     setSaveError(null);
     setEditMode(true);
     // Check local-mlx status
@@ -401,6 +419,7 @@ export default function AgentDetailPage() {
       timeout_seconds: form.timeout_seconds ? Number(form.timeout_seconds) : 86400,
       startup_grace_seconds: form.startup_grace_seconds ? Number(form.startup_grace_seconds) : null,
       heartbeat_stale_seconds: form.heartbeat_stale_seconds ? Number(form.heartbeat_stale_seconds) : null,
+      hooks_url: form.hooks_url.trim() || null,
     };
 
     if (form.runtime_type === 'claude-code') {
@@ -463,7 +482,13 @@ export default function AgentDetailPage() {
         && connection.provider_slug === editForm.preferred_provider
         && connection.status === 'connected'
       );
-      if (!editForm.preferred_provider || (!isProviderConnected(providers, editForm.preferred_provider) && !connectionAvailable)) {
+      // A runtime connection (Claude Code's anthropic sign-in) connects its provider too.
+      const providerConnectedByRuntime = providerConnections.some(connection =>
+        connection.runtime_type === editForm.runtime_type
+        && connection.provider_slug === editForm.preferred_provider
+        && connection.status === 'connected'
+      );
+      if (!editForm.preferred_provider || (!isProviderConnected(providers, editForm.preferred_provider) && !connectionAvailable && !providerConnectedByRuntime)) {
         setSaveError('Select a connected provider in Settings → Providers before saving this agent.');
         setSaving(false);
         return;
@@ -495,9 +520,11 @@ export default function AgentDetailPage() {
         }
       }
 
-      const payload = buildSavePayload(editForm);
-      const updated = await api.updateAgent(id, payload as Partial<Agent>);
+      const full = buildSavePayload(editForm);
+      const payload = tenantOperator ? tenantOperatorAgentPayload(full, editOpened ?? full, agent?.runtime_config) : full;
+      const updated = await api.updateAgent(id, payload as Partial<Agent>) as Agent & { execution_held_for_approval?: boolean };
       setAgent(updated);
+      setApprovalNotice(updated.execution_held_for_approval === true);
       setEditMode(false);
       setEditForm(null);
       router.replace(`/agents/${id}`);
@@ -767,10 +794,6 @@ export default function AgentDetailPage() {
 
   // ── Edit mode render ─────────────────────────────────────────────────────────
 
-  if (editMode && tenantOperator) return <div className="space-y-6">{identityHeader}<Card>
-    <AgentIdentityForm kind="managed" agent={agent} projects={[]} onCancel={cancelEdit}
-      onSave={updated => { setAgent(updated); cancelEdit(); }} />
-  </Card></div>;
   if (editMode && editForm) {
     const setF = (patch: Partial<EditFormState>) => setEditForm(f => f ? { ...f, ...patch } : f);
     const eligibleConnections = providerConnections.filter(connection => connection.runtime_type === editForm.runtime_type && connection.status === 'connected');
@@ -865,14 +888,14 @@ export default function AgentDetailPage() {
                 <span className="text-slate-400 text-xs mb-1 block">Preferred Provider</span>
                 <div className="relative">
                   <select
-                    className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 appearance-none pr-8"
+                    className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 appearance-none pr-8 disabled:cursor-not-allowed disabled:opacity-50"
                     value={editForm.preferred_provider}
                     onChange={e => {
                       const provider = e.target.value;
                       const connection = eligibleConnections.find(item => item.provider_slug === provider);
                       setF({ preferred_provider: provider, provider_connection_id: connection ? String(connection.id) : '', model: '' });
                     }}
-                    disabled={providerOptions.length === 0}
+                    disabled={providerOptions.length <= 1}
                   >
                     {providerOptions.length === 0 ? (
                       <option value="">No connected providers</option>
@@ -884,6 +907,9 @@ export default function AgentDetailPage() {
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
                 </div>
+                {providerOptions.length === 1 && (
+                  <p className="mt-1 text-xs text-slate-500">{RUNTIME_TYPE_OPTIONS.find(o => o.value === editForm.runtime_type)?.label ?? editForm.runtime_type} works only with this provider.</p>
+                )}
               </label>
               {matchingConnections.length > 0 ? (
                 <label className="block">
@@ -909,7 +935,9 @@ export default function AgentDetailPage() {
                         } });
                       }}
                     >
-                      {isProviderConnected(providers, editForm.preferred_provider) && <option value="">Provider default / API key</option>}
+                      {isProviderConnected(providers, editForm.preferred_provider)
+                        ? <option value="">Provider default / API key</option>
+                        : !agent.provider_connection_id && <option value="">Runtime&apos;s own sign-in</option>}
                       {matchingConnections.map(connection => <option key={connection.id} value={connection.id}>{connection.display_name}</option>)}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
@@ -1025,6 +1053,21 @@ export default function AgentDetailPage() {
             </div>
             <label className="block md:col-span-2">
               <span className="text-slate-400 text-xs mb-1 block">
+                Remote Gateway URL
+                <span className="text-slate-600 ml-1">(OpenClaw only)</span>
+              </span>
+              <input
+                type="url"
+                className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+                value={editForm.hooks_url}
+                onChange={e => setF({ hooks_url: e.target.value })}
+                disabled={editForm.runtime_type !== 'openclaw' && !editForm.hooks_url}
+                placeholder={editForm.runtime_type === 'openclaw' ? 'https://gateway.example.com' : 'Not used by this runtime'}
+              />
+              <p className="text-slate-600 text-xs mt-1">The OpenClaw gateway on another machine that runs this agent. Leave blank to use this machine&apos;s gateway.</p>
+            </label>
+            <label className="block md:col-span-2">
+              <span className="text-slate-400 text-xs mb-1 block">
                 Capabilities / Skills
                 <span className="text-slate-600 ml-1">(comma-separated skill names)</span>
               </span>
@@ -1054,10 +1097,14 @@ export default function AgentDetailPage() {
           {['openclaw', 'claude-code', 'codex', 'hermes'].includes(editForm.runtime_type) && (
             <details className="mt-4 border-t border-slate-700 pt-4">
               <summary className="cursor-pointer text-sm font-medium text-white">Advanced runtime settings</summary>
+              {tenantOperator && (
+                <p className="mt-3 text-xs text-slate-400">Greyed-out settings decide what runs on this machine. Only the installation operator can change them: sign in with the operator token.</p>
+              )}
               {/* OpenClaw adapter config — scoped to openclaw runtime */}
               {editForm.runtime_type === 'openclaw' && (
                 <div className="mt-4 p-4 bg-amber-950/20 border border-amber-500/20 rounded-lg">
                   <span className="text-xs font-semibold text-amber-300 uppercase tracking-wider block mb-3">OpenClaw Adapter Config</span>
+                  <HostSetting locked={tenantOperator}>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <label className="block">
                       <span className="text-slate-400 text-xs mb-1 block">Session Key *</span>
@@ -1078,6 +1125,7 @@ export default function AgentDetailPage() {
                       />
                     </label>
                   </div>
+                  </HostSetting>
                 </div>
               )}
 
@@ -1088,6 +1136,7 @@ export default function AgentDetailPage() {
                   <span className="text-xs font-semibold text-purple-300 uppercase tracking-wider">Claude Code Config</span>
                   {!editForm.raw_json_expanded && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <HostSetting locked={tenantOperator}>
                       <label className="block md:col-span-2">
                         <span className="text-slate-400 text-xs mb-1 block">Working Directory <span className="text-slate-600">(optional — leave blank)</span></span>
                         <input
@@ -1100,6 +1149,7 @@ export default function AgentDetailPage() {
                           Left blank, the agent falls back to its workspace above. A workflow&apos;s repo or task worktree takes precedence over both.
                         </p>
                       </label>
+                      </HostSetting>
                       <label className="block">
                         <span className="text-slate-400 text-xs mb-1 block">Model</span>
                         <input
@@ -1153,6 +1203,7 @@ export default function AgentDetailPage() {
                           placeholder="Additional instructions appended to the system prompt…"
                         />
                       </label>
+                      <HostSetting locked={tenantOperator}>
                       <label className="block md:col-span-2">
                         <span className="text-slate-400 text-xs mb-1 block">Allowed Tools <span className="text-slate-600">(comma-separated)</span></span>
                         <input
@@ -1200,12 +1251,14 @@ export default function AgentDetailPage() {
                           I understand this disables Claude Code permission checks and grants host-level tool access.
                         </label>
                       )}
+                      </HostSetting>
                     </div>
                   )}
                   <div className="border-t border-purple-500/10 pt-3">
                     <button
                       type="button"
-                      className="flex items-center gap-1.5 text-xs text-purple-400 hover:text-purple-300 transition-colors"
+                      disabled={tenantOperator}
+                      className="flex items-center gap-1.5 text-xs text-purple-400 hover:text-purple-300 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                       onClick={() => {
                         if (!editForm.raw_json_expanded) {
                           setF({ raw_json: claudeRuntimeConfigToJson(editForm.runtime_config as ClaudeCodeRuntimeConfig), raw_json_expanded: true });
@@ -1239,24 +1292,29 @@ export default function AgentDetailPage() {
                     const config = editForm.runtime_config as CodexRuntimeConfig;
                     return (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <HostSetting locked={tenantOperator}>
                         <label className="block">
                           <span className="text-slate-400 text-xs mb-1 block">Codex Binary</span>
                           <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.codexBin ?? 'codex'} onChange={e => setF({ runtime_config: { ...config, codexBin: e.target.value } })} />
                         </label>
+                        </HostSetting>
                         <label className="block">
                           <span className="text-slate-400 text-xs mb-1 block">Model Override <span className="text-slate-600">(optional)</span></span>
                           <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.model ?? ''} onChange={e => setF({ runtime_config: { ...config, model: e.target.value } })} placeholder="gpt-5.5" />
                         </label>
+                        <HostSetting locked={tenantOperator}>
                         <label className="block md:col-span-2">
                           <span className="text-slate-400 text-xs mb-1 block">Working Directory <span className="text-slate-600">(optional workflow fallback)</span></span>
                           <input className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-sky-500" value={config.workingDirectory ?? ''} onChange={e => setF({ runtime_config: { ...config, workingDirectory: e.target.value } })} />
                         </label>
+                        </HostSetting>
                         <label className="block">
                           <span className="text-slate-400 text-xs mb-1 block">Reasoning Effort</span>
                           <select className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" value={config.reasoningEffort ?? 'high'} onChange={e => setF({ runtime_config: { ...config, reasoningEffort: e.target.value as CodexRuntimeConfig['reasoningEffort'] } })}>
                             {CODEX_REASONING_EFFORT_OPTIONS.map(option => <option key={option} value={option}>{option}</option>)}
                           </select>
                         </label>
+                        <HostSetting locked={tenantOperator}>
                         <label className="block">
                           <span className="text-slate-400 text-xs mb-1 block">Approval Policy</span>
                           <select className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" value={config.approvalPolicy ?? 'never'} onChange={e => setF({ runtime_config: { ...config, approvalPolicy: e.target.value as CodexRuntimeConfig['approvalPolicy'] } })}>
@@ -1287,11 +1345,12 @@ export default function AgentDetailPage() {
                             <span><span className="font-semibold">I understand this disables the Codex filesystem sandbox.</span><br /><span className="text-xs text-red-300/80">The run can modify files outside its worktree. This confirmation is required and never enabled automatically.</span></span>
                           </label>
                         )}
+                        </HostSetting>
                       </div>
                     );
                   })()}
                   <div className="border-t border-sky-500/10 pt-3">
-                    <button type="button" className="flex items-center gap-1.5 text-xs text-sky-400 hover:text-sky-300" onClick={() => setF({ raw_json: !editForm.raw_json_expanded ? codexRuntimeConfigToJson(editForm.runtime_config as CodexRuntimeConfig) : editForm.raw_json, raw_json_expanded: !editForm.raw_json_expanded })}>
+                    <button type="button" disabled={tenantOperator} className="flex items-center gap-1.5 text-xs text-sky-400 hover:text-sky-300 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => setF({ raw_json: !editForm.raw_json_expanded ? codexRuntimeConfigToJson(editForm.runtime_config as CodexRuntimeConfig) : editForm.raw_json, raw_json_expanded: !editForm.raw_json_expanded })}>
                       <ChevronRight className={`w-3.5 h-3.5 transition-transform ${editForm.raw_json_expanded ? 'rotate-90' : ''}`} /> Raw JSON editor {editForm.raw_json_expanded ? '(collapse)' : '(advanced)'}
                     </button>
                     {editForm.raw_json_expanded && <textarea className="mt-2 w-full bg-slate-900 border border-sky-500/30 rounded-lg px-3 py-2 text-sky-200 text-xs font-mono min-h-[180px]" value={editForm.raw_json} onChange={e => setF({ raw_json: e.target.value })} spellCheck={false} />}
@@ -1306,6 +1365,7 @@ export default function AgentDetailPage() {
 
                   {!editForm.raw_json_expanded && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <HostSetting locked={tenantOperator}>
                       <label className="block">
                         <span className="text-slate-400 text-xs mb-1 block">Hermes Binary</span>
                         <input
@@ -1352,6 +1412,7 @@ export default function AgentDetailPage() {
                           placeholder="anthropic"
                         />
                       </label>
+                      </HostSetting>
                       <label className="block">
                         <span className="text-slate-400 text-xs mb-1 block">Hermes Model Override <span className="text-slate-600">(optional)</span></span>
                         <input
@@ -1373,6 +1434,7 @@ export default function AgentDetailPage() {
                           <option value="false">Off</option>
                         </select>
                       </label>
+                      <HostSetting locked={tenantOperator}>
                       <label className="block md:col-span-2">
                         <span className="text-slate-400 text-xs mb-1 block">Extra Args <span className="text-slate-600">(comma-separated, optional)</span></span>
                         <input
@@ -1396,13 +1458,15 @@ export default function AgentDetailPage() {
                           <span><span className="font-medium text-white">Pass session id</span><br /><span className="text-xs text-slate-500">Optional. Only meaningful if the runtime adapter is wired to consume Agent HQ session ids.</span></span>
                         </label>
                       </div>
+                      </HostSetting>
                     </div>
                   )}
 
                   <div className="border-t border-fuchsia-500/10 pt-3">
                     <button
                       type="button"
-                      className="flex items-center gap-1.5 text-xs text-fuchsia-400 hover:text-fuchsia-300 transition-colors"
+                      disabled={tenantOperator}
+                      className="flex items-center gap-1.5 text-xs text-fuchsia-400 hover:text-fuchsia-300 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                       onClick={() => {
                         if (!editForm.raw_json_expanded) {
                           setF({ raw_json: hermesRuntimeConfigToJson(editForm.runtime_config as HermesRuntimeConfig), raw_json_expanded: true });
@@ -1481,6 +1545,13 @@ export default function AgentDetailPage() {
       </div>
 
       <RuntimeRecoveryBanner recovery={agent.runtime_recovery} />
+      {approvalNotice && (
+        <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-4 text-sm text-amber-200">
+          Saved. {agent.name} now waits at{' '}
+          <Link href="/approvals" className="underline">Approvals</Link>
+          {' '}and won&apos;t start new runs until the installation operator approves the change (sign in with the operator token).
+        </div>
+      )}
       {(runtimeDiagnostic || runtimeDiagnosticError) && (
         <Card className={runtimeDiagnostic?.ok ? 'border-emerald-500/30' : 'border-red-500/30'}>
           <div className="flex items-center justify-between gap-3 mb-3">
