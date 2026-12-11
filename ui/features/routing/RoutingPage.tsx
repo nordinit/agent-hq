@@ -18,7 +18,7 @@ import TransitionRequirementsSection from '@/features/routing/sections/Transitio
 import TransitionsSection from '@/features/routing/sections/TransitionsSection';
 import WorkflowGraphSection from '@/features/routing/sections/WorkflowGraphSection';
 import { formatWorkflowTypeLabel } from '@/features/routing/workflowConfigShared';
-import { ChevronDown, GitBranch } from 'lucide-react';
+import { ChevronDown, GitBranch, Info } from 'lucide-react';
 
 const ROUTING_TABS = ['graph', 'rules', 'transitions', 'transition-reqs', 'external-events', 'agent-contract'] as const;
 type RoutingTab = typeof ROUTING_TABS[number];
@@ -144,6 +144,10 @@ export default function RoutingPage() {
   // runtime_failed is built in, so it is never in the catalog but can always be routed.
   const graphOutcomeKeys = [...new Set([...outcomeCatalog.resolved.map(outcome => outcome.outcome_key), RUNTIME_FAILED_OUTCOME])].sort();
 
+  const scopeHelp = activeTab === 'external-events'
+    ? 'Workflow event mappings are global or project-scoped. Select All Projects for global mappings, or choose a project for project-specific behavior. The workflow selector only drives workflow-aware status and outcome suggestions in the editor.'
+    : 'Default policy is managed at project + workflow type scope, with optional workflow overrides. Select All Projects for the global default, or choose a project and workflow type to manage project-scoped rules. Pick a workflow only when you need workflow-level exceptions on top.';
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -159,21 +163,25 @@ export default function RoutingPage() {
 
       {(workflowScopedTabs.includes(activeTab) || activeTab === 'external-events') && (
         <Card className={SCOPE_CARD_CLASS}>
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex items-center gap-2 lg:pb-3">
               <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-amber-300">
                 {activeTab === 'external-events' ? 'Project Scope' : 'Workflow Scope'}
               </p>
-              <p className="mt-1 text-base font-semibold text-white">
-                {activeTab === 'external-events'
-                  ? 'Workflow event mappings are global or project-scoped.'
-                  : 'Default policy is managed at project + workflow type scope, with optional workflow overrides.'}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {activeTab === 'external-events'
-                  ? 'Select All Projects for global workflow-event mappings, or choose a project for project-specific behavior. The workflow selector only drives workflow-aware status and outcome suggestions in the editor.'
-                  : 'Select All Projects for global/default routing context, or choose a project and workflow type to manage project-scoped rules. Pick a workflow only when you need workflow-level exceptions layered on top.'}
-              </p>
+              {/* The explanation lives behind the info icon so the scope bar stays one row tall. */}
+              <span
+                tabIndex={0}
+                aria-label={scopeHelp}
+                className="group relative inline-flex cursor-help text-slate-500 hover:text-slate-300 focus:text-slate-300 focus:outline-none"
+              >
+                <Info className="h-3.5 w-3.5" />
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute left-0 top-6 z-40 hidden w-80 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-left text-xs font-normal normal-case leading-snug tracking-normal text-slate-300 shadow-xl group-hover:block group-focus:block"
+                >
+                  {scopeHelp}
+                </span>
+              </span>
             </div>
             <div className="grid gap-3 sm:grid-cols-3 lg:min-w-[860px]">
               <div>
