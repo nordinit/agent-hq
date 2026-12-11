@@ -9,7 +9,7 @@
  * # Architecture
  *
  * Agent HQ owns the canonical skill records (the `skills` table) and the
- * assignment relationship (`agents.skill_names` / `job_templates.skill_names`).
+ * assignment relationship (`agents.skill_names`, plus the skills of the agent's teams).
  * Runtime artifacts — copied skill dirs, symlinks, runtime orientation files, prompt injections — are
  * **derived** and must be regenerated whenever the assignment changes.
  *

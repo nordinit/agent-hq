@@ -700,8 +700,9 @@ function validateRoutingRules(routingRules: ProvisionFullRequest['routing_rules'
 
 // GET /api/v1/agents
 // Supports optional ?project_id=N filter.
-// Each agent is enriched with project_id and project_name derived from their
-// most-recently-updated job template (primary job). Agents with no jobs get nulls.
+// Each agent carries its home project (agents.project_id, with project_name) and
+// project_ids, every project it belongs to (agent_project_memberships).
+// ?project_id lists the agents that are members of that project.
 router.get('/', async (req: Request, res: Response) => {
   try {
     const db = getDb();
@@ -1466,8 +1467,8 @@ router.delete('/:id/mcp-permissions', async (req: Request, res: Response) => {
   }
 });
 
-// GET /api/v1/agents/:id
-// Phase 4 (T#459): agents table has job-template columns; enrich with project_name + job_template_id
+// GET /api/v1/agents/:id/resolution — the agent's capability map: which teams, tools, MCP servers,
+// skills and MCP permissions it gets, and from where. ?workflow_id resolves it for that workflow.
 router.get('/:id/resolution', async (req: Request, res: Response) => {
   try {
     const db = getDb();
@@ -3011,7 +3012,7 @@ export function parseAgentRuntimeConfig(agent: Record<string, unknown>): Record<
   const raw = agent.runtime_config;
   const parsed = parseRuntimeConfigObject(raw) as AgentRuntimeConfigPayload;
 
-  // Phase 4 (T#459): parse skill_names JSON string from job_templates join
+  // agents.skill_names may arrive as a JSON string; return it as an array.
   let skillNames: string[] = [];
   const rawSkillNames = agent.skill_names;
   if (typeof rawSkillNames === 'string' && rawSkillNames) {

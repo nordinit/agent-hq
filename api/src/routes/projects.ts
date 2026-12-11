@@ -612,14 +612,15 @@ router.get('/:id/metrics', async (req: Request, res: Response) => {
   }
 });
 
-// GET /api/v1/projects/:id/jobs — list job templates for this project
+// GET /api/v1/projects/:id/jobs — list this project's agents, shaped as the legacy "jobs" list.
+// Job templates were merged into the agents table; the route keeps its name for old clients.
 router.get('/:id/jobs', async (req: Request, res: Response) => {
   try {
     const db = getDb();
     const tenantId = await resolveTenantIdFromRequest(db, req);
     if (!await projectExistsForTenant(db, req.params.id, tenantId)) return res.status(404).json({ error: 'Project not found' });
 
-    // Read from agents table — agents now have all job-template columns
+    // The agents table holds every column the old job templates had.
     const jobs = await db.all(`
       SELECT a.*, a.name as agent_name, a.session_key as agent_session_key,
              a.job_title as title, p.name as project_name

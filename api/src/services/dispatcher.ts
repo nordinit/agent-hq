@@ -190,9 +190,9 @@ interface JobRow {
   timeout_seconds: number;
   agent_session_key: string;
   agent_name: string;
-  /** Model override for this job (from agents.model). */
+  /** agents.model. A "job" is the agent row; job templates were merged into agents. */
   model?: string | null;
-  /** Agent-level model (aliased as agent_model for precedence fallback). */
+  /** agents.model again, selected as agent_model; always equal to `model`. */
   agent_model?: string | null;
   /** Runtime columns from agents table — used by resolveRuntime() */
   runtime_type?: string | null;
@@ -1280,9 +1280,10 @@ async function fireAgentRun(
 
   // Model precedence (highest wins):
   //   1. story_point_model_routing (provider-aware: preferred_provider > NULL-provider)
-  //   2. job_template.model
-  //   3. agent.model
-  //   4. gateway default (null → omit from payload)
+  //   2. agents.model (job.model and job.agent_model are both that column; a "job" is the agent row,
+  //      a name left over from job templates, which were merged into agents)
+  //   3. the runtime's own setting (runtime_config.model for Codex and Claude Code), then its default
+  //      (null → omit from payload)
   const preferredProvider = job.preferred_provider ?? null;
   const spModel = await resolveModelFromStoryPoints(db, storyPoints ?? null, preferredProvider, modelScope);
   const model = spModel?.model || job.model || job.agent_model || null;
