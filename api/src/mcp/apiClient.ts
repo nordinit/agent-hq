@@ -54,6 +54,13 @@ export interface AgentHqProjectFile {
   current_version: number;
   current_version_id: number | null;
   file_path?: string | null;
+  /** The folder the file sits in ('' = top level of its project or workflow folder). */
+  folder: string;
+  /** folder/name, unique within the project's or workflow's files (ignoring case). */
+  path: string;
+  workflow_id: number | null;
+  /** Set when an upload reused a name already in that folder and added a version instead. */
+  new_version?: boolean;
 }
 
 export interface AgentHqWorkflowFile extends AgentHqProjectFile {
@@ -61,6 +68,31 @@ export interface AgentHqWorkflowFile extends AgentHqProjectFile {
   project_id: number;
   workflow_id: number;
   scope: 'workflow';
+}
+
+export type AgentHqFileListOptions = { folder?: string; recursive?: boolean; path?: string };
+export type AgentHqFileMove = { name?: string; folder?: string; workflow_id?: number | null };
+
+function fileQuery(options: AgentHqFileListOptions = {}): string {
+  const qs = new URLSearchParams();
+  if (options.path !== undefined) qs.set('path', options.path);
+  if (options.folder !== undefined) qs.set('folder', options.folder);
+  if (options.recursive) qs.set('recursive', 'true');
+  return qs.toString() ? `?${qs.toString()}` : '';
+}
+
+/** "notes/q1/plan.md" as an upload: the folder part goes in the folder field. */
+function uploadForm(data: { filename: string; content_base64: string; mime_type?: string; uploaded_by?: string; folder?: string }): FormData {
+  const form = new FormData();
+  const bytes = Uint8Array.from(Buffer.from(data.content_base64, 'base64'));
+  const segments = data.filename.split('/').filter(Boolean);
+  const name = segments.pop() ?? data.filename;
+  const folder = [data.folder ?? '', ...segments].filter(Boolean).join('/');
+  form.append('file', new Blob([bytes], { type: data.mime_type ?? 'application/octet-stream' }), name);
+  form.append('name', name);
+  if (folder) form.append('folder', folder);
+  if (data.uploaded_by) form.append('uploaded_by', data.uploaded_by);
+  return form;
 }
 
 export interface AgentHqProjectFileVersion {
@@ -337,6 +369,10 @@ export function shapeProjectFile(value: unknown): AgentHqProjectFile {
     current_version: currentVersion,
     current_version_id: asNumber(row.current_version_id),
     file_path: asString(row.file_path),
+    folder: asString(row.folder) ?? '',
+    path: asString(row.path) ?? (asString(row.original_name) ?? ''),
+    workflow_id: asNumber(row.workflow_id),
+    ...(row.new_version === true ? { new_version: true } : {}),
   };
 }
 
@@ -661,8 +697,19 @@ export class AgentHqApiClient {
     return this.request<unknown>('DELETE', `/api/v1/projects/${id}${qs.toString() ? `?${qs.toString()}` : ''}`);
   }
 
-  listProjectFiles(projectId: number) {
-    return this.request<unknown[]>('GET', `/api/v1/projects/${projectId}/files`).then((rows) => rows.map(shapeProjectFile));
+  listProjectFiles(projectId: number, options: AgentHqFileListOptions = {}) {
+    return this.request<unknown[]>('GET', `/api/v1/projects/${projectId}/files${fileQuery(options)}`).then((rows) => rows.map(shapeProjectFile));
+  }
+
+  /** The file at folder/name in the project's own files. */
+  async findProjectFile(projectId: number, path: string) {
+    const [file] = await this.listProjectFiles(projectId, { path });
+    if (!file) throw new Error(`No project file at "${path}"`);
+    return file;
+  }
+
+  moveProjectFile(projectId: number, fileId: number, move: AgentHqFileMove) {
+    return this.request<unknown>('PATCH', `/api/v1/projects/${projectId}/files/${fileId}`, move).then(shapeProjectFile);
   }
 
   getProjectFile(projectId: number, fileId: number) {
@@ -690,12 +737,9 @@ export class AgentHqApiClient {
     content_base64: string;
     mime_type?: string;
     uploaded_by?: string;
+    folder?: string;
   }) {
-    const form = new FormData();
-    const bytes = Uint8Array.from(Buffer.from(data.content_base64, 'base64'));
-    form.append('file', new Blob([bytes], { type: data.mime_type ?? 'application/octet-stream' }), data.filename);
-    if (data.uploaded_by) form.append('uploaded_by', data.uploaded_by);
-    return this.requestMultipart<unknown>('POST', `/api/v1/projects/${projectId}/files`, form).then(shapeProjectFile);
+    return this.requestMultipart<unknown>('POST', `/api/v1/projects/${projectId}/files`, uploadForm(data)).then(shapeProjectFile);
   }
 
   replaceProjectFile(projectId: number, fileId: number, data: {
@@ -715,8 +759,19 @@ export class AgentHqApiClient {
     return this.request<unknown>('DELETE', `/api/v1/projects/${projectId}/files/${fileId}`);
   }
 
-  listWorkflowFiles(projectId: number, workflowId: number) {
-    return this.request<unknown[]>('GET', `/api/v1/projects/${projectId}/workflows/${workflowId}/files`).then((rows) => rows.map(shapeWorkflowFile));
+  listWorkflowFiles(projectId: number, workflowId: number, options: AgentHqFileListOptions = {}) {
+    return this.request<unknown[]>('GET', `/api/v1/projects/${projectId}/workflows/${workflowId}/files${fileQuery(options)}`).then((rows) => rows.map(shapeWorkflowFile));
+  }
+
+  /** The file at folder/name in the workflow's folder. */
+  async findWorkflowFile(projectId: number, workflowId: number, path: string) {
+    const [file] = await this.listWorkflowFiles(projectId, workflowId, { path });
+    if (!file) throw new Error(`No workflow file at "${path}"`);
+    return file;
+  }
+
+  moveWorkflowFile(projectId: number, workflowId: number, fileId: number, move: AgentHqFileMove) {
+    return this.request<unknown>('PATCH', `/api/v1/projects/${projectId}/workflows/${workflowId}/files/${fileId}`, move).then(shapeProjectFile);
   }
 
   getWorkflowFile(projectId: number, workflowId: number, fileId: number) {
@@ -744,12 +799,9 @@ export class AgentHqApiClient {
     content_base64: string;
     mime_type?: string;
     uploaded_by?: string;
+    folder?: string;
   }) {
-    const form = new FormData();
-    const bytes = Uint8Array.from(Buffer.from(data.content_base64, 'base64'));
-    form.append('file', new Blob([bytes], { type: data.mime_type ?? 'application/octet-stream' }), data.filename);
-    if (data.uploaded_by) form.append('uploaded_by', data.uploaded_by);
-    return this.requestMultipart<unknown>('POST', `/api/v1/projects/${projectId}/workflows/${workflowId}/files`, form).then(shapeWorkflowFile);
+    return this.requestMultipart<unknown>('POST', `/api/v1/projects/${projectId}/workflows/${workflowId}/files`, uploadForm(data)).then(shapeWorkflowFile);
   }
 
   replaceWorkflowFile(projectId: number, workflowId: number, fileId: number, data: {

@@ -538,3 +538,50 @@ it('gives owners agent contract CRUD and role holders the contracts their grant 
   expect(body(await api('people/agent-contracts/market', 'PUT', { content: 'Market contract' }))).toMatchObject({ updated_by: 'operator' });
   expect(body(await api('people/agent-contracts/sales', 'DELETE'))).toMatchObject({ deleted: true, source: 'default' });
 });
+it('lets workflow members organize their workflow folder but not move files out of it', async () => {
+  const uploads = fs.mkdtempSync(path.join(os.tmpdir(), 'people-files-'));
+  const saved = [process.env.AGENT_HQ_PROJECT_UPLOADS_DIR, process.env.AGENT_HQ_WORKFLOW_UPLOADS_DIR];
+  process.env.AGENT_HQ_PROJECT_UPLOADS_DIR = path.join(uploads, 'projects');
+  process.env.AGENT_HQ_WORKFLOW_UPLOADS_DIR = path.join(uploads, 'workflows');
+  try {
+    const member = await account('FolderMember'),
+      lead = await account('FolderLead');
+    const role = await api('people/roles', 'POST', { name: 'Files', permissions: ['files.upload', 'files.delete'] });
+    expect((await api('people/assignments', 'POST', { role_id: role.body.id, person_id: member.id, workflow_id: 11 })).status).toBe(200);
+    expect((await api('people/assignments', 'POST', { role_id: role.body.id, person_id: lead.id, project_id: 1 })).status).toBe(200);
+    const send = async (url: string, method: string, token: string, body: FormData) => {
+      const res = await fetch(base + '/api/v1/people/' + url, { method, headers: { authorization: 'Bearer ' + token }, body });
+      return { status: res.status, body: await res.json() as { id: number; path: string; current_version: number } };
+    };
+    const form = (content: string) => {
+      const data = new FormData();
+      data.append('file', new Blob([content]), 'brief.md');
+      data.append('folder', 'Specs');
+      return data;
+    };
+    const uploaded = await send('files/workflows/1/11', 'POST', member.token, form('one'));
+    expect(uploaded).toMatchObject({ status: 201, body: { path: 'Specs/brief.md' } });
+    const id = uploaded.body.id;
+    expect((await send('files/workflows/1/11/' + id, 'PUT', member.token, form('two'))).body.current_version).toBe(2);
+
+    const mine = (url: string, method: string, body?: object) => api('people/files/workflows/1/11' + url, method, body, member.token);
+    expect((await mine('/' + id, 'PATCH', { name: 'brief-final.md' })).status).toBe(200);
+    expect((await mine('/folders', 'POST', { path: 'Archive' })).status).toBe(201);
+    expect((await mine('/' + id, 'PATCH', { workflow_id: null })).status).toBe(403);
+    expect((await mine('/' + id, 'PATCH', { workflow_id: 12 })).status).toBe(403);
+    expect((await mine('/' + id, 'PATCH', { workflow_id: 13 })).status).toBe(404);
+
+    // A project-wide grant covers the project's own files and every workflow folder.
+    expect((await api('people/files/workflows/1/11/' + id, 'PATCH', { workflow_id: 12 }, lead.token)).status).toBe(200);
+    expect((await api('people/files/workflows/1/12/' + id, 'PATCH', { workflow_id: null }, lead.token)).status).toBe(200);
+    expect((await api('people/files/projects/1/folders', 'GET', undefined, lead.token)).body).toMatchObject({
+      workflows: [expect.objectContaining({ id: 12 }), expect.objectContaining({ id: 11 })],
+    });
+  } finally {
+    process.env.AGENT_HQ_PROJECT_UPLOADS_DIR = saved[0];
+    process.env.AGENT_HQ_WORKFLOW_UPLOADS_DIR = saved[1];
+    if (saved[0] == null) delete process.env.AGENT_HQ_PROJECT_UPLOADS_DIR;
+    if (saved[1] == null) delete process.env.AGENT_HQ_WORKFLOW_UPLOADS_DIR;
+    fs.rmSync(uploads, { recursive: true, force: true });
+  }
+});

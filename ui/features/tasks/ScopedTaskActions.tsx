@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AssigneePicker } from './AssigneePicker';
+import ProjectFiles from '@/components/ProjectFiles';
 import { button, call, input, panel } from '@/features/people/model';
 export interface Workflow {
   id: number;
@@ -36,71 +37,6 @@ interface Work {
   agents: { id: number; name: string }[];
   runs: { id: number; task_id: number; status: string }[];
 }
-function Files({ base, permissions, label }: { base: string; permissions: string[]; label: string }) {
-  const [files, setFiles] = useState<{ id: number; original_name: string }[]>([]),
-    [err, setError] = useState('');
-  const load = useCallback(
-    () =>
-      call<typeof files>(base)
-        .then(setFiles)
-        .catch((e) => {
-          setFiles([]);
-          setError(e.message);
-        }),
-    [base],
-  );
-  useEffect(() => {
-    void load();
-  }, [load]);
-  async function upload(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    try {
-      const res = await fetch('/api/v1/people/' + base, { method: 'POST', body: new FormData(form) });
-      if (!res.ok) throw new Error((await res.json()).error);
-      form.reset();
-      setError('');
-      await load();
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-  return (
-    <section className={panel}>
-      <h3 className="font-semibold">{label}</h3>
-      {err && <p role="alert">{err}</p>}
-      {files.map((f) => (
-        <div key={f.id} className="flex justify-between">
-          <a className="text-amber-300 underline" href={'/api/v1/people/' + base + '/' + f.id + '/download'}>
-            {f.original_name}
-          </a>
-          {permissions.includes('files.delete') && (
-            <button
-              onClick={async () => {
-                if (!confirm('Delete ' + f.original_name + '?')) return;
-                try {
-                  await call(base + '/' + f.id, 'DELETE');
-                  await load();
-                } catch (e) {
-                  setError(String(e));
-                }
-              }}
-            >
-              Delete
-            </button>
-          )}
-        </div>
-      ))}
-      {permissions.includes('files.upload') && (
-        <form onSubmit={upload}>
-          <input aria-label={'Upload to ' + label} required type="file" name="file" />
-          <button className={button}>Upload</button>
-        </form>
-      )}
-    </section>
-  );
-}
-
 export function ScopedTaskActions({
   workflow,
   project,
@@ -347,21 +283,19 @@ export function ScopedTaskActions({
             : 'No runs recorded.'}
         </section>
       )}
-      {project && workflow && allowed('files.read') && (
-        <Files
-          key={'w' + workflow.id}
-          base={'files/workflows/' + project.id + '/' + workflow.id}
-          permissions={workflow.permissions}
-          label="Workflow files"
-        />
-      )}
-      {project?.permissions.includes('files.read') && (
-        <Files
-          key={'p' + project.id}
-          base={'files/projects/' + project.id}
-          permissions={project.permissions}
-          label="Project files"
-        />
+      {project && (allowed('files.read') || project.permissions.includes('files.read')) && (
+        // One folder tree: the whole project when the role covers it, else just this workflow's folder.
+        <section className={panel}>
+          <h3 className="font-semibold">Files</h3>
+          <ProjectFiles
+            key={project.id + ':' + (workflow?.id ?? 0)}
+            projectId={project.id}
+            workflowId={workflow && allowed('files.read') ? workflow.id : undefined}
+            scope={project.permissions.includes('files.read') ? 'project' : 'workflow'}
+            startInWorkflow
+            person={{ permissions: (area) => (area != null && area === workflow?.id ? workflow.permissions : project.permissions) }}
+          />
+        </section>
       )}
     </section>
   );

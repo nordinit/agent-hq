@@ -2360,7 +2360,7 @@
       "canonical_path": "/api/v1/people/agent-contracts",
       "aliases": [],
       "source": "api/src/routes/people.ts",
-      "line": 1109,
+      "line": 1116,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -2372,7 +2372,7 @@
       "canonical_path": "/api/v1/people/agent-contracts/:key",
       "aliases": [],
       "source": "api/src/routes/people.ts",
-      "line": 1156,
+      "line": 1163,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -2384,7 +2384,7 @@
       "canonical_path": "/api/v1/people/agent-contracts/:key",
       "aliases": [],
       "source": "api/src/routes/people.ts",
-      "line": 1135,
+      "line": 1142,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -2396,7 +2396,7 @@
       "canonical_path": "/api/v1/people/agent-contracts/:key",
       "aliases": [],
       "source": "api/src/routes/people.ts",
-      "line": 1144,
+      "line": 1151,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -2503,10 +2503,12 @@
       "path": "/api/v1/people/files/projects/:id",
       "canonical_path": "/api/v1/projects/:id/files",
       "aliases": [
-        "/api/v1/people/files/projects/:id"
+        "/api/v1/people/files/projects/:id",
+        "/api/v1/people/files/workflows/:projectId/:workflowId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 147,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 131,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -2517,10 +2519,12 @@
       "path": "/api/v1/people/files/projects/:id",
       "canonical_path": "/api/v1/projects/:id/files",
       "aliases": [
-        "/api/v1/people/files/projects/:id"
+        "/api/v1/people/files/projects/:id",
+        "/api/v1/people/files/workflows/:projectId/:workflowId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 168,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 205,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -2531,10 +2535,12 @@
       "path": "/api/v1/people/files/projects/:id/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 346,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 336,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -2545,10 +2551,28 @@
       "path": "/api/v1/people/files/projects/:id/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 222,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 227,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/people/files/projects/:id/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 305,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -2559,10 +2583,12 @@
       "path": "/api/v1/people/files/projects/:id/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 287,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 281,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -2573,10 +2599,12 @@
       "path": "/api/v1/people/files/projects/:id/:fileId/download",
       "canonical_path": "/api/v1/projects/:id/files/:fileId/download",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId/download"
+        "/api/v1/people/files/projects/:id/:fileId/download",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 238,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 240,
       "public": false,
       "compatibility": true,
       "retired": false,
@@ -2587,112 +2615,272 @@
       "path": "/api/v1/people/files/projects/:id/:fileId/versions",
       "canonical_path": "/api/v1/projects/:id/files/:fileId/versions",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId/versions"
+        "/api/v1/people/files/projects/:id/:fileId/versions",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 263,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 255,
       "public": false,
       "compatibility": true,
       "retired": false,
       "deprecation_replacement": "/api/v1/projects/:id/files/:fileId/versions"
     },
     {
+      "method": "DELETE",
+      "path": "/api/v1/people/files/projects/:id/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 190,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/projects/:id/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 148,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/people/files/projects/:id/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 176,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/files/projects/:id/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 163,
+      "public": false,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
       "method": "GET",
       "path": "/api/v1/people/files/workflows/:projectId/:workflowId",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
+      "canonical_path": "/api/v1/projects/:id/files",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId"
+        "/api/v1/people/files/projects/:id",
+        "/api/v1/people/files/workflows/:projectId/:workflowId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 169,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 131,
       "public": false,
       "compatibility": true,
       "retired": false,
-      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files"
+      "deprecation_replacement": "/api/v1/projects/:id/files"
     },
     {
       "method": "POST",
       "path": "/api/v1/people/files/workflows/:projectId/:workflowId",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
+      "canonical_path": "/api/v1/projects/:id/files",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId"
+        "/api/v1/people/files/projects/:id",
+        "/api/v1/people/files/workflows/:projectId/:workflowId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 189,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 205,
       "public": false,
       "compatibility": true,
       "retired": false,
-      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files"
+      "deprecation_replacement": "/api/v1/projects/:id/files"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 337,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 336,
       "public": false,
       "compatibility": true,
       "retired": false,
-      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
     },
     {
       "method": "GET",
       "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 234,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 227,
       "public": false,
       "compatibility": true,
       "retired": false,
-      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 305,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
     },
     {
       "method": "PUT",
       "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 287,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 281,
       "public": false,
       "compatibility": true,
       "retired": false,
-      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
     },
     {
       "method": "GET",
       "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId/download",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download"
+        "/api/v1/people/files/projects/:id/:fileId/download",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 248,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 240,
       "public": false,
       "compatibility": true,
       "retired": false,
-      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download"
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId/download"
     },
     {
       "method": "GET",
       "path": "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId/versions",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions"
+        "/api/v1/people/files/projects/:id/:fileId/versions",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 265,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 255,
       "public": false,
       "compatibility": true,
       "retired": false,
-      "deprecation_replacement": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions"
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId/versions"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 190,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 148,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 176,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 163,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
     },
     {
       "method": "POST",
@@ -3023,10 +3211,12 @@
       "path": "/api/v1/projects/:id/files",
       "canonical_path": "/api/v1/projects/:id/files",
       "aliases": [
-        "/api/v1/people/files/projects/:id"
+        "/api/v1/people/files/projects/:id",
+        "/api/v1/people/files/workflows/:projectId/:workflowId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 147,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 131,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -3037,10 +3227,12 @@
       "path": "/api/v1/projects/:id/files",
       "canonical_path": "/api/v1/projects/:id/files",
       "aliases": [
-        "/api/v1/people/files/projects/:id"
+        "/api/v1/people/files/projects/:id",
+        "/api/v1/people/files/workflows/:projectId/:workflowId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 168,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 205,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -3051,10 +3243,12 @@
       "path": "/api/v1/projects/:id/files/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 346,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 336,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -3065,11 +3259,29 @@
       "path": "/api/v1/projects/:id/files/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 222,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 227,
       "public": true,
+      "compatibility": false,
+      "retired": false,
+      "deprecation_replacement": null
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:id/files/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 305,
+      "public": false,
       "compatibility": false,
       "retired": false,
       "deprecation_replacement": null
@@ -3079,10 +3291,12 @@
       "path": "/api/v1/projects/:id/files/:fileId",
       "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 287,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 281,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -3093,10 +3307,12 @@
       "path": "/api/v1/projects/:id/files/:fileId/download",
       "canonical_path": "/api/v1/projects/:id/files/:fileId/download",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId/download"
+        "/api/v1/people/files/projects/:id/:fileId/download",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 238,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 240,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -3107,14 +3323,80 @@
       "path": "/api/v1/projects/:id/files/:fileId/versions",
       "canonical_path": "/api/v1/projects/:id/files/:fileId/versions",
       "aliases": [
-        "/api/v1/people/files/projects/:id/:fileId/versions"
+        "/api/v1/people/files/projects/:id/:fileId/versions",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions"
       ],
-      "source": "api/src/routes/project-files.ts",
-      "line": 263,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 255,
       "public": true,
       "compatibility": false,
       "retired": false,
       "deprecation_replacement": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:id/files/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 190,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:id/files/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 148,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:id/files/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 176,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:id/files/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 163,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
     },
     {
       "method": "GET",
@@ -3155,100 +3437,194 @@
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
+      "canonical_path": "/api/v1/projects/:id/files",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId"
+        "/api/v1/people/files/projects/:id",
+        "/api/v1/people/files/workflows/:projectId/:workflowId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 169,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 131,
       "public": true,
-      "compatibility": false,
+      "compatibility": true,
       "retired": false,
-      "deprecation_replacement": null
+      "deprecation_replacement": "/api/v1/projects/:id/files"
     },
     {
       "method": "POST",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files",
+      "canonical_path": "/api/v1/projects/:id/files",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId"
+        "/api/v1/people/files/projects/:id",
+        "/api/v1/people/files/workflows/:projectId/:workflowId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 189,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 205,
       "public": true,
-      "compatibility": false,
+      "compatibility": true,
       "retired": false,
-      "deprecation_replacement": null
+      "deprecation_replacement": "/api/v1/projects/:id/files"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 337,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 336,
       "public": true,
-      "compatibility": false,
+      "compatibility": true,
       "retired": false,
-      "deprecation_replacement": null
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 234,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 227,
       "public": true,
-      "compatibility": false,
+      "compatibility": true,
       "retired": false,
-      "deprecation_replacement": null
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
+      "aliases": [
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 305,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
     },
     {
       "method": "PUT",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId"
+        "/api/v1/people/files/projects/:id/:fileId",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 287,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 281,
       "public": true,
-      "compatibility": false,
+      "compatibility": true,
       "retired": false,
-      "deprecation_replacement": null
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId/download",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download"
+        "/api/v1/people/files/projects/:id/:fileId/download",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/download",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/download"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 248,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 240,
       "public": true,
-      "compatibility": false,
+      "compatibility": true,
       "retired": false,
-      "deprecation_replacement": null
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId/download"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions",
-      "canonical_path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions",
+      "canonical_path": "/api/v1/projects/:id/files/:fileId/versions",
       "aliases": [
-        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions"
+        "/api/v1/people/files/projects/:id/:fileId/versions",
+        "/api/v1/people/files/workflows/:projectId/:workflowId/:fileId/versions",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId/versions"
       ],
-      "source": "api/src/routes/workflow-files.ts",
-      "line": 265,
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 255,
       "public": true,
-      "compatibility": false,
+      "compatibility": true,
       "retired": false,
-      "deprecation_replacement": null
+      "deprecation_replacement": "/api/v1/projects/:id/files/:fileId/versions"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 190,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 148,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 176,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/folders",
+      "canonical_path": "/api/v1/people/files/projects/:id/folders",
+      "aliases": [
+        "/api/v1/people/files/workflows/:projectId/:workflowId/folders",
+        "/api/v1/projects/:id/files/folders",
+        "/api/v1/projects/:projectId/workflows/:workflowId/files/folders"
+      ],
+      "source": "api/src/routes/projectFileRoutes.ts",
+      "line": 163,
+      "public": false,
+      "compatibility": true,
+      "retired": false,
+      "deprecation_replacement": "/api/v1/people/files/projects/:id/folders"
     },
     {
       "method": "GET",
@@ -8409,7 +8785,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_download_project_file": {
-      "source_contract_digest": "28ba464911e99fe23be515245a24245750d9b28155cbfc7c5549669fa2e3d0ad",
+      "source_contract_digest": "87f14d2bc149dcc031ae35347ded2931a2580befd8f142b810496cb97dae90bb",
       "methods": [
         "GET"
       ],
@@ -8422,7 +8798,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_download_workflow_file": {
-      "source_contract_digest": "83e3f633ee3ab208a1a240c6285aa2456b9f3b45b86c25253a31e5ea2b5287a7",
+      "source_contract_digest": "1c7d9e1f4c82ec3814aec644bec4786df45890119e48dd6c7c8a8c85642c824d",
       "methods": [
         "GET"
       ],
@@ -8750,11 +9126,15 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_get_project_file": {
-      "source_contract_digest": "40524997db4790c38fccb2817bc21220251e24e5e370b6ec9bc93186049776a6",
+      "source_contract_digest": "5177698643e9fe25fb27e6350ff7bfc06e0f1ffbe90b999e5af539a5028be9f7",
       "methods": [
         "GET"
       ],
       "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/projects/:id/files"
+        },
         {
           "method": "GET",
           "path": "/api/v1/projects/:id/files/:fileId"
@@ -9036,11 +9416,15 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_get_workflow_file": {
-      "source_contract_digest": "dc036b4309f76e290b1decd0ab7f574a9eb185a0e7d24e875261367db8c59441",
+      "source_contract_digest": "d07d04abe3cc81c4034e0862f757cf7eb2132f78e80415ca341b2ad0e215923f",
       "methods": [
         "GET"
       ],
       "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/projects/:projectId/workflows/:workflowId/files"
+        },
         {
           "method": "GET",
           "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
@@ -9493,7 +9877,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_list_project_files": {
-      "source_contract_digest": "e93d85bff79cc7a197c0e2455501a8a731d0dc921ab43fd2a277d13520549ec7",
+      "source_contract_digest": "02ca812a2e0872ace2e98dddd32e53c713ddc053e2dc709de93b711086fc798d",
       "methods": [
         "GET"
       ],
@@ -9727,7 +10111,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_list_workflow_files": {
-      "source_contract_digest": "5e43ed920c3cc00af1fa5b54f545218f09fc29ac7034205162de1ae78f9ba545",
+      "source_contract_digest": "199531d15ef14577847f0c4ae29343c671e22b9577ad13d954dc6e9ee02e2842",
       "methods": [
         "GET"
       ],
@@ -9842,6 +10226,19 @@
       ],
       "mapping": "source_client_methods"
     },
+    "agent_hq_move_project_file": {
+      "source_contract_digest": "eab4fa681a99582841f4bd336c81d7fefe58d4de9d0549d7f33ceb36f29814f3",
+      "methods": [
+        "PATCH"
+      ],
+      "operations": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/projects/:id/files/:fileId"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
     "agent_hq_move_task": {
       "source_contract_digest": "080755d0a9f591d5122737c02661f19bdc37e12a5fe2d9f27ce8b875e90ca095",
       "methods": [
@@ -9861,6 +10258,19 @@
         {
           "method": "POST",
           "path": "/api/v1/tasks/:id/outcome"
+        }
+      ],
+      "mapping": "source_client_methods"
+    },
+    "agent_hq_move_workflow_file": {
+      "source_contract_digest": "799be8f776de32597f2f27c518c98c11e77fed5fcac55272872598b413bf6c03",
+      "methods": [
+        "PATCH"
+      ],
+      "operations": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/projects/:projectId/workflows/:workflowId/files/:fileId"
         }
       ],
       "mapping": "source_client_methods"
@@ -10800,7 +11210,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_upload_project_file": {
-      "source_contract_digest": "3659491d679930d88159ef13607a753c75193dc69ff821fd41029ef95f4d3709",
+      "source_contract_digest": "e4a0401178fb97884f9f77e25fcb25380344f93b5e24dd92d941225b949e0bde",
       "methods": [
         "POST"
       ],
@@ -10813,7 +11223,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_upload_workflow_file": {
-      "source_contract_digest": "0b73ec96a5ed2115869c90af94ad4346d40798c7f49163f340473e630c279c6e",
+      "source_contract_digest": "5f8f8c70577433b17ee531b6fc151a59cb62d8117e1e5dbf9c89e5b08f901ced",
       "methods": [
         "POST"
       ],

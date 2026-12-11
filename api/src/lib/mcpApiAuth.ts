@@ -2244,10 +2244,18 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     });
   }
 
-  const projectFileMatch = requestPath.match(/^\/projects\/(\d+)\/files(?:\/(\d+)(?:\/(?:download|versions))?)?$/);
-  if (projectFileMatch && ['GET', 'POST', 'PUT', 'DELETE'].includes(method)) {
+  // A file move names the area it goes to: another workflow's folder, which must be one the key
+  // may manage, or (null) the project's own files.
+  const moveTargetWorkflow = (): number | null | undefined => {
+    const body = req.body as { workflow_id?: unknown } | undefined;
+    if (method !== 'PATCH' || !body || typeof body !== 'object' || !('workflow_id' in body)) return undefined;
+    return body.workflow_id == null ? null : Number(body.workflow_id);
+  };
+
+  const projectFileMatch = requestPath.match(/^\/projects\/(\d+)\/files(?:\/(?:(folders)|(\d+)(?:\/(?:download|versions))?))?$/);
+  if (projectFileMatch && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const projectId = Number(projectFileMatch[1]);
-    if (!projectFileMatch[2] && (method === 'GET' || method === 'POST')
+    if (!projectFileMatch[2] && !projectFileMatch[3] && (method === 'GET' || method === 'POST')
       && projectId === canonicalAgentProjectId
       && permissionState.enabledCapabilities.has('projects.list_upload_assigned_files')) {
       return proceed();
@@ -2256,22 +2264,27 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
       'projects.manage_active_files',
       `Project file access is disabled for ${identity.agentSlug}.`,
     )) return;
-    if (scopedProjectIds.has(projectId)) return proceed();
+    const target = moveTargetWorkflow();
+    if (scopedProjectIds.has(projectId) && (target == null || scopedWorkflowIds.has(target))) return proceed();
     return deny({
-      reason: `Normal Agent HQ MCP keys can only manage files for the project attached to their active dispatched task.`,
+      reason: target != null
+        ? `Normal Agent HQ MCP keys can only move files into the workflow attached to their active dispatched task.`
+        : `Normal Agent HQ MCP keys can only manage files for the project attached to their active dispatched task.`,
       requiredCapability: 'projects.manage_active_files',
     });
   }
 
-  const workflowFileMatch = requestPath.match(/^\/projects\/(\d+)\/workflows\/(\d+)\/files(?:\/(\d+)(?:\/(?:download|versions))?)?$/);
-  if (workflowFileMatch && ['GET', 'POST', 'PUT', 'DELETE'].includes(method)) {
+  const workflowFileMatch = requestPath.match(/^\/projects\/(\d+)\/workflows\/(\d+)\/files(?:\/(?:folders|\d+(?:\/(?:download|versions))?))?$/);
+  if (workflowFileMatch && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const projectId = Number(workflowFileMatch[1]);
     const workflowId = Number(workflowFileMatch[2]);
     if (!await requireCapability(
       'projects.manage_active_files',
       `Workflow file access is disabled for ${identity.agentSlug}.`,
     )) return;
-    if (scopedProjectIds.has(projectId) && scopedWorkflowIds.has(workflowId)) return proceed();
+    const target = moveTargetWorkflow();
+    if (scopedProjectIds.has(projectId) && scopedWorkflowIds.has(workflowId)
+      && (target == null || scopedWorkflowIds.has(target))) return proceed();
     return deny({
       reason: `Normal Agent HQ MCP keys can only manage workflow files for the project and workflow attached to their active dispatched task.`,
       requiredCapability: 'projects.manage_active_files',

@@ -19,6 +19,7 @@ import { authenticateTestApiRequest, operatorFetch as fetch } from './testApiAut
 import { handleJsonRequestErrors } from './jsonRequestErrors';
 import { getDefaultTenantId, resolveTenantIdFromRequest } from './tenantContext';
 import projectFilesRouter from '../routes/project-files';
+import workflowFilesRouter from '../routes/workflow-files';
 
 const ORIGINAL_MCP_API_KEY = process.env.AGENT_HQ_MCP_API_KEY;
 const ORIGINAL_MCP_API_KEY_AGENT_ID = process.env.AGENT_HQ_MCP_API_KEY_AGENT_ID;
@@ -166,6 +167,7 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
     app.get('/api/v1/agents/:id/docs', (req, res) => res.json({ ok: true, agent_id: Number(req.params.id) }));
     app.post('/api/v1/mcp-servers', (_req, res) => res.status(201).json({ ok: true }));
     app.use('/api/v1/projects/:id/files', projectFilesRouter);
+    app.use('/api/v1/projects/:projectId/workflows/:workflowId/files', workflowFilesRouter);
     app.get('/api/v1/workflows/workflow-metadata', async (req, res) => res.json({
       ok: true,
       tenant_id: await resolveTenantIdFromRequest(getDb(), req),
@@ -2638,9 +2640,34 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
       ['GET', '/projects/87/files'], ['POST', '/projects/87/files'], ['GET', '/projects/99/files'],
       ['GET', '/projects/86/workflows/42/files'], ['GET', `/projects/86/files/${id}/download`],
       ['PUT', `/projects/86/files/${id}`], ['DELETE', `/projects/86/files/${id}`],
+      ['GET', '/projects/86/files/folders'], ['POST', '/projects/86/files/folders'],
+      ['PATCH', `/projects/86/files/${id}`],
     ]) {
       expect((await request(method, path)).status).toBe(403);
     }
+  });
+
+  it('lets a dispatched key move files only into the workflow of its own task', async () => {
+    const send = (method: string, path: string, body?: unknown) => fetch(`${baseUrl}/api/v1${path}`, {
+      method,
+      headers: authHeaders(normalKey),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const form = new FormData();
+    form.set('file', new Blob(['plan']), 'plan.md');
+    form.set('folder', 'Specs');
+    const upload = await fetch(`${baseUrl}/api/v1/projects/86/files`, { method: 'POST', headers: { 'x-api-key': normalKey }, body: form });
+    expect(upload.status).toBe(201);
+    const { id } = await upload.json() as { id: number };
+
+    expect((await send('GET', '/projects/86/files/folders')).status).toBe(200);
+    expect((await send('POST', '/projects/86/files/folders', { path: 'Drafts' })).status).toBe(201);
+    expect((await send('PATCH', `/projects/86/files/${id}`, { workflow_id: 45 })).status).toBe(403);
+    expect((await send('PATCH', `/projects/86/files/${id}`, { workflow_id: 42 })).status).toBe(200);
+    expect((await send('GET', '/projects/86/workflows/42/files/folders')).status).toBe(200);
+    expect((await send('GET', '/projects/86/workflows/45/files/folders')).status).toBe(403);
+    expect((await send('PATCH', `/projects/86/workflows/42/files/${id}`, { workflow_id: 45 })).status).toBe(403);
+    expect((await send('PATCH', `/projects/86/workflows/42/files/${id}`, { workflow_id: null, folder: 'Drafts' })).status).toBe(200);
   });
 
   it('enforces explicit capability denies even for otherwise scoped routes', async () => {

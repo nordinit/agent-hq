@@ -13,6 +13,8 @@ const projectFile: ProjectFile = {
   id: 42,
   filename: 'project-42/spec-v2.md',
   original_name: 'spec.md',
+  folder: '',
+  path: 'spec.md',
   mime_type: 'text/markdown',
   size_bytes: 16,
   created_at: '2026-06-05T18:00:00.000',

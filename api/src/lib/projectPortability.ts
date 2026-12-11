@@ -8,6 +8,7 @@ import { type Db } from "../db/adapter/types";
 import { tableExists as sharedTableExists, columnExists as sharedColumnExists, tableColumns as sharedTableColumns, indexExists as sharedIndexExists } from "../db/introspection";
 import { resolveUploadsRoot } from '../config';
 import { exportMetrics, importMetrics } from '../domains/metrics/portability';
+import { ensureFolders, joinPath, normalizeFolder, normalizeName, type FileArea } from '../domains/files/projectFileStore';
 import { getMetricsCatalog } from '../domains/metrics/catalog';
 import { DEFAULT_RUN_MAX_DURATION_SECONDS } from '../domains/runs/runLimits';
 
@@ -273,8 +274,12 @@ export interface ProjectManifest {
     mime_type: string;
     size_bytes: number;
     uploaded_by: string;
+    /** The folder in the project's files ('' or absent: top level). */
+    folder?: string;
     payload_base64?: string;
   }>;
+  /** Every folder of the project's own files, so empty ones travel too. */
+  folders?: string[];
 }
 
 export async function exportProjectManifest(db: Db, projectId: number, includeFiles: boolean): Promise<{ manifest: ProjectManifest; warnings: ProjectImportWarning[] }> {
@@ -332,7 +337,8 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
   }
   // Statuses travel with their workflow type above; a workflow has none of its own.
 
-  const files = (await selectRows(db, 'project_files', 'WHERE project_id = ?', [projectId], 'original_name ASC, id ASC')).map((file) => {
+  // The project's own files; workflow folders stay with their workflows.
+  const files = (await selectRows(db, 'project_files', 'WHERE project_id = ? AND workflow_id IS NULL', [projectId], 'folder ASC, original_name ASC, id ASC')).map((file) => {
     const entry: ProjectManifest['files'][number] = {
       ref: `file:${file.id}`,
       filename: String(file.filename ?? ''),
@@ -340,6 +346,7 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
       mime_type: String(file.mime_type ?? 'application/octet-stream'),
       size_bytes: Number(file.size_bytes ?? 0),
       uploaded_by: String(file.uploaded_by ?? 'import'),
+      ...(file.folder ? { folder: String(file.folder) } : {}),
     };
     if (includeFiles) {
       const filePath = String(file.file_path ?? '');
@@ -378,6 +385,8 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
     if(needed.length)for(const row of await selectRows(db,'external_event_mappings','WHERE tenant_id=? AND project_id IS NULL AND id=ANY(?::bigint[])',[tenantId,needed]))
       routing.external_event_mappings.push({...replaceRefs(row,workflowIdToRef,agentIdToRef),source_mapping_id:Number(row.id)});
   }
+  const folders = (await selectRows(db, 'project_folders', 'WHERE project_id = ? AND workflow_id IS NULL', [projectId], 'path ASC'))
+    .map((folder) => String(folder.path));
   const manifest = sortStable({
     schema_version: PROJECT_MANIFEST_SCHEMA_VERSION,
     project: portableProject(project),
@@ -386,6 +395,7 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
     routing,
     recurring_task_templates,
     files,
+    ...(folders.length ? { folders } : {}),
     ...(workflowTypes.length?{workflow_types:workflowTypes}:{}),
     ...(telemetry?{telemetry}:{}),
   }) as ProjectManifest;
@@ -714,20 +724,45 @@ export async function importProjectManifest(
     if (options.importFiles) {
       const dir = path.join(getProjectUploadsBase(), String(projectId));
       fs.mkdirSync(dir, { recursive: true });
-      for (const file of manifest.files ?? []) {
+      const area: FileArea = { tenantId: Number(options.tenantId ?? 0), projectId, workflowId: null };
+      const actor = options.actor ?? 'import';
+      const folderOf = (raw: unknown): string => {
+        try { return normalizeFolder(raw, area); } catch { return ''; }
+      };
+      for (const folder of manifest.folders ?? []) {
+        const normalized = folderOf(folder);
+        if (normalized) await ensureFolders(db, area, normalized, actor);
+      }
+      for (const [index, file] of (manifest.files ?? []).entries()) {
         if (!file.payload_base64) continue;
         const safeBase = path.basename(file.original_name || file.filename).replace(/[^a-zA-Z0-9_.-]/g, '_');
-        const filename = `import-${projectId}-${safeBase}`;
+        const filename = `import-${projectId}-${index}-${safeBase}`;
         const filePath = path.join(dir, filename);
         fs.writeFileSync(filePath, Buffer.from(file.payload_base64, 'base64'));
+        const folder = await ensureFolders(db, area, folderOf(file.folder), actor);
+        let wanted: string;
+        try { wanted = normalizeName(file.original_name || file.filename); } catch { wanted = safeBase || filename; }
+        // Names are unique per folder; an older manifest may repeat one.
+        let name = wanted;
+        for (let copy = 2; await db.get(
+          'SELECT 1 FROM project_files WHERE project_id = ? AND workflow_id IS NULL AND lower(folder) = lower(?::text) AND lower(original_name) = lower(?::text)',
+          projectId, folder, name,
+        ); copy++) {
+          const dot = wanted.lastIndexOf('.');
+          name = dot > 0 ? `${wanted.slice(0, dot)} (${copy})${wanted.slice(dot)}` : `${wanted} (${copy})`;
+        }
+        if (name !== wanted) {
+          preview.warnings.push({ code: 'renamed_file', severity: 'warning', section: 'files', ref: file.ref, message: `${joinPath(folder, wanted)} was imported as ${name}: that name was already taken.` });
+        }
         await insertDynamic(db, 'project_files', {
                     project_id: projectId,
+                    folder,
                     filename,
-                    original_name: file.original_name || filename,
+                    original_name: name,
                     mime_type: file.mime_type || 'application/octet-stream',
                     size_bytes: fs.statSync(filePath).size,
                     file_path: filePath,
-                    uploaded_by: options.actor ?? 'import',
+                    uploaded_by: actor,
                   });
       }
     }

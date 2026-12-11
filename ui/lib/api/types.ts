@@ -835,8 +835,15 @@ export interface ProjectFile {
   id: number;
   tenant_id?: number;
   project_id?: number;
-  workflow_id?: number;
+  /** Set when the file is in a workflow's folder of the project. */
+  workflow_id?: number | null;
   scope?: 'project' | 'workflow';
+  /** The folder the file sits in; '' is the top level. */
+  folder: string;
+  /** folder/name */
+  path: string;
+  /** An upload whose name was taken in that folder became a new version of that file. */
+  new_version?: boolean;
   filename: string;
   original_name: string;
   mime_type: string;

@@ -1064,10 +1064,11 @@ peopleRouter.post(
 );
 
 const fileGate = (req: Request, res: Response, next: NextFunction) => {
+  // Uploading, replacing, renaming, moving and creating folders all count as upload.
   const action =
     req.method === 'GET'
       ? 'files.read'
-      : req.method === 'POST'
+      : ['POST', 'PUT', 'PATCH'].includes(req.method)
         ? 'files.upload'
         : req.method === 'DELETE'
           ? 'files.delete'
@@ -1086,6 +1087,12 @@ const fileGate = (req: Request, res: Response, next: NextFunction) => {
         req.params.workflowId,
       );
       requireAction(a, action, s);
+      // A move to another workflow's folder, or to the project's own files, needs upload there too.
+      const body = req.body as { workflow_id?: unknown } | undefined;
+      if (req.method === 'PATCH' && body && typeof body === 'object' && 'workflow_id' in body) {
+        const target = await resolveScope(db, a.tenantId, s.project_id, body.workflow_id ?? null);
+        requireAction(a, 'files.upload', target);
+      }
       if (req.method !== 'GET') await audit(db, a.tenantId, a.person, 'files.authorize', { action, ...s });
       next();
     })
