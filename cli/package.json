@@ -1,6 +1,6 @@
 {
   "name": "@nordinit/agent-hq",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "CLI launcher for Agent HQ — task management for AI agent teams",
   "license": "MIT",
   "bin": {

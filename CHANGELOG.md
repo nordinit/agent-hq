@@ -9,7 +9,61 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
+**Back up your database before upgrading from 0.2.0.** Starting 0.2.1 applies migrations 64–71
+before the API serves (the `agent-hq-migrate` step in Docker, `db:install` in a native install),
+and there is no way back to 0.2.0 afterwards. They add people, roles, tenant operators, external
+agents, shared project memberships and permission reviews. Migration 65 turns existing agents with
+the role "Remote MCP client", or "Service login" with no workspace, into external identities.
+
+### Added
+
+- **Named accounts, roles and the People page.** Invite people with an email login, give them
+  roles you configure, scoped to a project or a workflow, and manage them in **Settings → People**
+  or through the People API and MCP tools. Signed-in people share the operator's navigation and see
+  the projects and workflows their roles cover.
+- **Tasks for people.** A routing rule can send a workflow task to a person instead of an agent. It
+  shows on the shared board and their dashboards, and they move it on from there.
+- **Tenant operators.** A named account can administer its tenant: projects, workflows, tasks,
+  routing, teams, people, Workspaces and Chat. Host execution approvals, runtime provisioning and
+  installation settings stay with the installation operator (the token sign-in).
+- **External agents and shared project memberships.** An agent can be an identity for a client
+  that connects over MCP (OAuth or an API key) without a runtime Agent HQ runs, and an agent can
+  belong to several projects.
+- **Permission reviews.** A call an agent was refused can be reviewed on **Approvals** and its
+  permission granted; agent permission policies are versioned. Approvals also flags assigned tools
+  and MCP servers an agent can't execute, approves assigned MCP servers in place, and opens
+  `tools.execute` reviews from the agent grid. Agent details has a focused MCP permission editor.
+- **Getting Started tours** walk a new operator through approvals and a first task run, and an
+  Advanced track covers routing, permissions, context publishing and run diagnostics.
+- **Recurring Tasks can delete a series** from its actions. Tasks it already created stay on the
+  board; disable a series to pause it instead.
+- **Blank tenants.** A tenant can start empty (with the core capabilities). Deleting a tenant
+  removes its dispatch history and keeps its execution audit records.
+- Scoped services can list and upload the project files assigned to them.
+- The **All projects** task board shows custom workflow columns.
+
 ### Changed
+
+- **Tenant operators edit an agent's runtime settings.** The Edit Agent form now offers them the
+  provider, runtime credential, model, effort, max turns and budget, timeouts, skills and Remote
+  Gateway URL. Settings that decide what runs on the host (binaries, working directories,
+  credential homes, sandbox and permission settings, raw runtime JSON) stay with the installation
+  operator, greyed out in the form and refused by the API. Such an edit waits on **Approvals**
+  until the installation operator approves it, and the page says so.
+- **Model Routing** offers only the selected project's workflow types, and a rule can name the
+  provider of a runtime connection, such as `anthropic` for Claude Code agents.
+- **Runs record the thinking level they get from the agent's own setting**, not only one set by a
+  model-routing rule.
+- **Agent editing is reorganized:** runtime settings are grouped, the provider is greyed out when
+  the runtime allows only one, and the Remote Gateway URL is in the form (OpenClaw only). The light
+  theme has more contrast.
+- **Metrics say what they count.** Dashboard cards read "Based on 37 tasks" and ratios "12 of 40";
+  the details panel is "What's counted", with an All / Counted / Left out filter.
+- Codex profiles are registered in Settings, and assigning an agent reuses a registered profile's
+  directory.
+- The MCP docs describe Streamable HTTP as the way to connect to Agent HQ.
 
 - **Approvals lists blocked operations apart from permissions to review.** A call Agent HQ refused
   because it fell outside an agent's access has nothing to approve, so it now has its own "Blocked
@@ -22,6 +76,11 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Fixed
 
+- **Routed tasks use the agent's saved runtime credential.** A task dispatched through a routing
+  rule started without the agent's provider connection, so a Codex agent could run under the
+  wrong profile.
+- **Claude Code agents without a runtime connection can be saved again.** Edit Agent refused them
+  with "Select a connected provider", because their provider comes from the runtime's own sign-in.
 - **Agents can read the gate requirements of the task they are working on without naming its
   workflow and project.** `agent_hq_list_transition_requirements` takes a `task_id`, and an agent key
   that names the task, only its workflow type, or one of the two ids now gets the active task's
@@ -100,5 +159,6 @@ migration from the preview database.
   each waiting change next to the approved setup and approve it.
 - Updated the locked versions of `cross-spawn` and `ws` to address dependency advisories. CI audits the API and UI lockfiles on each run.
 
-[Unreleased]: https://github.com/nordinit/agent-hq/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/nordinit/agent-hq/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.1
 [0.2.0]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.0

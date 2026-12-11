@@ -76,6 +76,13 @@ if (( ${#pending[@]} )); then
   done
 fi
 
+# Point :latest at this release, so a plain `docker pull` gets it. The CLI pins its own version,
+# and the npm check above refuses a release older than the current one.
+for component in api ui; do
+  repo="nordinit/agent-hq-$component"
+  docker buildx imagetools create --tag "$repo:latest" "$repo:$version"
+done
+
 # The images and Git tag must exist before a maintainer can approve the CLI.
 if [[ -z $existing ]]; then
   npm stage publish "$package" --access public --tag latest --provenance
