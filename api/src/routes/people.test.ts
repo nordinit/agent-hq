@@ -496,6 +496,14 @@ it('gives owners agent contract CRUD and role holders the contracts their grant 
 
   // The installation operator and named owners: every type in the tenant, with CRUD.
   expect(await keys()).toEqual(['intake:edit', 'market:edit', 'sales:edit']);
+  // Each type lists the projects using or owning it, for the page's project filter.
+  await db.exec(`UPDATE workflows SET workflow_type='sales' WHERE id=11; UPDATE workflows SET workflow_type='intake' WHERE id=12;
+    INSERT INTO projects(id,tenant_id,name,archived_at) VALUES(4,1,'Old',now()); INSERT INTO workflows(id,tenant_id,project_id,name,workflow_type) VALUES(14,1,4,'Old sales','sales')`);
+  const listing = (await api('people/agent-contracts', 'GET', undefined, owner.token)).body as unknown as {
+    workflow_types: { key: string; project_ids: number[] }[]; projects: { id: number; name: string }[];
+  };
+  expect(Object.fromEntries(listing.workflow_types.map((t) => [t.key, t.project_ids]))).toEqual({ intake: [1], market: [2], sales: [1] });
+  expect(listing.projects).toEqual([{ id: 1, name: 'Agency' }, { id: 2, name: 'Market' }]);
   expect(await keys(owner.token)).toEqual(['intake:edit', 'market:edit', 'sales:edit']);
   const saved = await api('people/agent-contracts/sales', 'PUT', { content: 'Owner contract {{taskId}}' }, owner.token);
   expect(saved.status).toBe(200);
@@ -526,6 +534,9 @@ it('gives owners agent contract CRUD and role holders the contracts their grant 
   const editRole = await api('people/roles', 'POST', { name: 'Contract editor', permissions: ['contracts.edit'] });
   expect((await api('people/assignments', 'POST', { role_id: editRole.body.id, person_id: editor.id, project_id: 1 })).status).toBe(200);
   expect(await keys(editor.token)).toEqual(['intake:edit']);
+  expect((await api('people/agent-contracts', 'GET', undefined, editor.token)).body).toMatchObject({
+    workflow_types: [expect.objectContaining({ key: 'intake', project_ids: [1] })], projects: [{ id: 1, name: 'Agency' }],
+  });
   expect((await api('people/agent-contracts/sales', 'GET', undefined, editor.token)).status).toBe(403);
   expect((await api('people/agent-contracts/market', 'PUT', { content: 'nope' }, editor.token)).status).toBe(403);
   expect(body(await api('people/agent-contracts/intake', 'GET', undefined, editor.token))).toMatchObject({ source: 'default', can_edit: true });

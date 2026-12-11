@@ -1126,17 +1126,38 @@ peopleRouter.get(
       FROM workflow_types t WHERE t.tenant_id = ? ORDER BY t.name, t.key`,
       a.tenantId,
     );
-    res.json({
-      workflow_types: types
-        .filter((t) => can(a.owner, a.grants, 'contracts.read', contractScope(t)))
-        .map((t) => ({
-          key: t.key,
-          name: t.name,
-          project_id: t.project_id,
-          has_contract: !!t.has_contract,
-          can_edit: can(a.owner, a.grants, 'contracts.edit', contractScope(t)),
-        })),
-    });
+    // For the page's project filter: the active projects whose workflows use each type, plus the
+    // project that owns it, limited to projects the person's contract grants reach.
+    const projects = await db.all<{ id: number; name: string }>(
+      `SELECT id, name FROM projects WHERE tenant_id = ? AND archived_at IS NULL ORDER BY name, id`,
+      a.tenantId,
+    );
+    const visibleProject = new Set(
+      projects.filter((p) => can(a.owner, a.grants, 'contracts.read', { project_id: p.id, workflow_id: null })).map((p) => p.id),
+    );
+    const usedIn = new Map<string, Set<number>>();
+    for (const use of await db.all<{ workflow_type: string; project_id: number }>(
+      `SELECT DISTINCT w.workflow_type, w.project_id FROM workflows w JOIN projects p ON p.id = w.project_id
+      WHERE p.tenant_id = ? AND p.archived_at IS NULL`,
+      a.tenantId,
+    )) {
+      if (!usedIn.has(use.workflow_type)) usedIn.set(use.workflow_type, new Set());
+      usedIn.get(use.workflow_type)!.add(Number(use.project_id));
+    }
+    const workflowTypes = types
+      .filter((t) => can(a.owner, a.grants, 'contracts.read', contractScope(t)))
+      .map((t) => ({
+        key: t.key,
+        name: t.name,
+        project_id: t.project_id,
+        project_ids: [...new Set([...(t.project_id == null ? [] : [Number(t.project_id)]), ...(usedIn.get(t.key) ?? [])])]
+          .filter((id) => visibleProject.has(id))
+          .sort((x, y) => x - y),
+        has_contract: !!t.has_contract,
+        can_edit: can(a.owner, a.grants, 'contracts.edit', contractScope(t)),
+      }));
+    const listed = new Set(workflowTypes.flatMap((t) => t.project_ids));
+    res.json({ workflow_types: workflowTypes, projects: projects.filter((p) => listed.has(p.id)) });
   }),
 );
 peopleRouter.get(

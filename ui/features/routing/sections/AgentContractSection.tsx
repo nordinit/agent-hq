@@ -1,12 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { useProjectFilterPreference } from '@/lib/projectFilterPreference';
 import { AlertTriangle, Check, RefreshCw, RotateCcw, Save } from 'lucide-react';
 import type { ContractPlaceholderDefinition } from '../workflowConfigShared';
 
-type ContractType = { key: string; name: string; project_id: number | null; has_contract: boolean; can_edit: boolean };
+// project_ids: the projects whose workflows use the type, plus the project that owns it.
+type ContractType = { key: string; name: string; project_id: number | null; project_ids?: number[]; has_contract: boolean; can_edit: boolean };
+type ContractProject = { id: number; name: string };
 type Contract = {
   workflow_type: string;
   content: string;
@@ -24,7 +27,15 @@ const base = '/api/v1/people/agent-contracts';
 
 export default function AgentContractSection() {
   const [workflowTypes, setWorkflowTypes] = useState<ContractType[]>([]);
+  const [projects, setProjects] = useState<ContractProject[]>([]);
+  const validProjectIds = useMemo(() => projects.map(project => project.id), [projects]);
+  const [projectId, setProjectId] = useProjectFilterPreference({ validProjectIds });
   const [selectedWorkflowType, setSelectedWorkflowType] = useState('');
+  // With a project chosen, only the workflow types that project uses or owns.
+  const visibleTypes = useMemo(
+    () => (projectId === null ? workflowTypes : workflowTypes.filter(type => type.project_ids?.includes(projectId))),
+    [workflowTypes, projectId],
+  );
   const [contract, setContract] = useState<Contract | null>(null);
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
@@ -38,16 +49,21 @@ export default function AgentContractSection() {
   };
 
   const loadTypes = () =>
-    apiFetch<{ workflow_types: ContractType[] }>(base)
+    apiFetch<{ workflow_types: ContractType[]; projects?: ContractProject[] }>(base)
       .then(data => {
         setWorkflowTypes(data.workflow_types);
-        setSelectedWorkflowType(current =>
-          data.workflow_types.some(type => type.key === current) ? current : (data.workflow_types[0]?.key ?? ''));
+        setProjects(data.projects ?? []);
         if (data.workflow_types.length === 0) setLoading(false);
       })
       .catch(e => { showToast('error', `Failed to load workflow types: ${e}`); setLoading(false); });
 
   useEffect(() => { void loadTypes(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep the selected type among those the project filter shows.
+  useEffect(() => {
+    if (visibleTypes.some(type => type.key === selectedWorkflowType)) return;
+    setSelectedWorkflowType(visibleTypes[0]?.key ?? '');
+  }, [visibleTypes, selectedWorkflowType]);
 
   const show = (data: Contract) => {
     setContract(data);
@@ -55,14 +71,19 @@ export default function AgentContractSection() {
   };
 
   useEffect(() => {
-    if (!selectedWorkflowType) return;
+    if (!selectedWorkflowType) {
+      setContract(null);
+      setContent('');
+      if (workflowTypes.length > 0) setLoading(false);
+      return;
+    }
     setLoading(true);
     setConfirmRevert(false);
     apiFetch<Contract>(`${base}/${encodeURIComponent(selectedWorkflowType)}`)
       .then(show)
       .catch(e => showToast('error', `Failed to load: ${e}`))
       .finally(() => setLoading(false));
-  }, [selectedWorkflowType]);
+  }, [selectedWorkflowType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const write = async (method: 'PUT' | 'DELETE') => {
     setSaving(true);
@@ -134,13 +155,26 @@ export default function AgentContractSection() {
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm text-slate-300">
+          Project
+          <select
+            value={projectId ?? ''}
+            onChange={e => setProjectId(e.target.value ? Number(e.target.value) : null)}
+            className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          >
+            <option value="">All projects</option>
+            {projects.map(project => (
+              <option key={project.id} value={project.id}>{project.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-slate-300">
           Workflow type
           <select
             value={selectedWorkflowType}
             onChange={e => setSelectedWorkflowType(e.target.value)}
             className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           >
-            {workflowTypes.map(type => (
+            {visibleTypes.map(type => (
               <option key={type.key} value={type.key}>
                 {type.name}{type.has_contract ? '' : ' (default)'}
               </option>
@@ -161,6 +195,9 @@ export default function AgentContractSection() {
 
       {!loading && workflowTypes.length === 0 && (
         <p className="text-sm text-slate-400">No workflow types you can view.</p>
+      )}
+      {!loading && workflowTypes.length > 0 && visibleTypes.length === 0 && (
+        <p className="text-sm text-slate-400">No workflow in this project uses a workflow type you can view.</p>
       )}
 
       {loading ? (
