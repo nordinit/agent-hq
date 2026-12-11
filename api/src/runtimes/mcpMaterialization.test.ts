@@ -23,12 +23,14 @@ import { readRunIdentityFile } from '../lib/agentRunIdentity';
 // These materialization fixtures explicitly approve their source definitions. Denial,
 // revocation and immutable-source behavior are exercised against the real broker separately.
 import {createExecutableDraft,publishExecutable,bindExecutable} from '../domains/execution/authority';
+import {grantAgentMcpCapabilities} from '../lib/mcpApiAuth';
 async function approveMcpFixtureDefinitions() {
   if(!registryFixtureReady)return;
   const db=getDb();
   const rows=await db.all<{agent_id:number;mcp_server_id:number;tenant_id:number}>(`SELECT a.agent_id,a.mcp_server_id,x.tenant_id FROM agent_mcp_assignments a JOIN agents x ON x.id=a.agent_id JOIN mcp_servers s ON s.id=a.mcp_server_id WHERE a.enabled=1 AND s.enabled=1 AND s.tenant_id=x.tenant_id`);
   for(const row of rows) {
-    for(const capability of ['host.execute','tools.execute'])await db.run('INSERT INTO agent_mcp_capability_policies(agent_id,capability_key,enabled) VALUES(?,?,1) ON CONFLICT(agent_id,capability_key) DO UPDATE SET enabled=1',row.agent_id,capability);
+    // Through the versioned permission policy, as executionFixtures does: launch checks read its grants.
+    await grantAgentMcpCapabilities(db,row.agent_id,['host.execute','tools.execute'],'test-fixture');
     const revision=await createExecutableDraft(db,row.tenant_id,'mcp_server',row.mcp_server_id,'test-fixture');
     await publishExecutable(db,row.tenant_id,String(revision!.id),String(revision!.digest),'test-fixture');
     await bindExecutable(db,row.tenant_id,'agent',row.agent_id,String(revision!.id),'test-fixture');

@@ -12,6 +12,8 @@ const RAW_DRIVER_FIXTURES = [OPENCLAW_AUTH_STORE_TEST, OPENCLAW_DEVICE_IDENTITY_
 const POSTGRES_DDL_FIXTURES = new Set([
   path.join(TEST_ROOT, 'db', 'adapter', 'adapter.postgres.test.ts'),
   path.join(TEST_ROOT, 'db', 'pg', 'migrationVerification.test.ts'),
+  // Replays migration 65 on the full schema: it drops only the two columns that migration adds.
+  path.join(TEST_ROOT, 'db', 'externalAgentMigration.test.ts'),
 ]);
 
 function withoutCaptureFaultInjection(body: string): string {
