@@ -14,7 +14,8 @@ import { useScopedSession } from '@/components/AppShell';
 import { call } from '@/features/people/model';
 import { useRouter } from 'next/navigation';
 
-type WorkflowCardData = Pick<Workflow, 'id' | 'project_id' | 'project_name' | 'name' | 'status' | 'goal' | 'started_at' | 'ended_at' | 'length_kind' | 'length_value' | 'task_count' | 'tasks_done' | 'total_story_points' | 'done_story_points' | 'remaining_story_points'>;
+type WorkflowCardData = Pick<Workflow, 'id' | 'project_id' | 'project_name' | 'name' | 'status' | 'goal' | 'started_at' | 'ended_at' | 'length_kind' | 'length_value' | 'task_count' | 'tasks_done' | 'total_story_points' | 'done_story_points' | 'remaining_story_points'>
+  & { workflow_type: string; workflow_type_name?: string | null };
 type ProjectChoice = Pick<Project, 'id' | 'name'>;
 
 const STATUS_BADGE: Record<Workflow['status'], string> = {
@@ -33,6 +34,8 @@ export default function WorkflowsPage() {
   const [projects, setProjects] = useState<ProjectChoice[]>([]);
   const validProjectIds = useMemo(() => projects.map(project => project.id), [projects]);
   const [filterProject, setFilterProject] = useProjectFilterPreference({ validProjectIds });
+  const [filterType, setFilterType] = useState<string>('all');
+  const [typeNames, setTypeNames] = useState<Record<string, string>>({});
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +50,7 @@ export default function WorkflowsPage() {
       api.getWorkflows(filterProject ?? undefined, false),
       api.getWorkflows(filterProject ?? undefined, true),
       api.getProjects(),
+      api.getWorkflowTypes().then(types => setTypeNames(Object.fromEntries(types.map(type => [type.key, type.name])))),
     ]);
     request
       .then(([active, all, p]) => {
@@ -78,15 +82,33 @@ export default function WorkflowsPage() {
     return ordered.filter(status => statuses.has(status));
   }, [activeWorkflows, closedWorkflows]);
 
-  const visibleActiveWorkflows = useMemo(() => {
-    if (filterStatus === 'all') return activeWorkflows;
-    return activeWorkflows.filter(workflow => workflow.status === filterStatus);
-  }, [activeWorkflows, filterStatus]);
+  // Workflow types used by the workflows of the selected project (or of every project).
+  const workflowTypeOptions = useMemo(() => {
+    const keys = [...new Set([...activeWorkflows, ...closedWorkflows].map(workflow => workflow.workflow_type).filter(Boolean))];
+    const label = (key: string) => typeNames[key]
+      ?? [...activeWorkflows, ...closedWorkflows].find(workflow => workflow.workflow_type === key)?.workflow_type_name
+      ?? key;
+    return keys.map(key => ({ key, name: label(key) })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [activeWorkflows, closedWorkflows, typeNames]);
 
-  const visibleClosedWorkflows = useMemo(() => {
-    if (filterStatus === 'all') return closedWorkflows;
-    return closedWorkflows.filter(workflow => workflow.status === filterStatus);
-  }, [closedWorkflows, filterStatus]);
+  // A type that the newly selected project doesn't use would hide every workflow.
+  useEffect(() => {
+    if (!loading && filterType !== 'all' && !workflowTypeOptions.some(type => type.key === filterType)) setFilterType('all');
+  }, [loading, filterType, workflowTypeOptions]);
+
+  const matches = (workflow: WorkflowCardData) =>
+    (filterType === 'all' || workflow.workflow_type === filterType)
+    && (filterStatus === 'all' || workflow.status === filterStatus);
+
+  const visibleActiveWorkflows = useMemo(
+    () => activeWorkflows.filter(matches),
+    [activeWorkflows, filterType, filterStatus], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const visibleClosedWorkflows = useMemo(
+    () => closedWorkflows.filter(matches),
+    [closedWorkflows, filterType, filterStatus], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   // Group by project (visible active/planning/paused/etc workflows)
   const grouped = visibleActiveWorkflows.reduce<Record<string, WorkflowCardData[]>>((acc, s) => {
@@ -197,7 +219,7 @@ export default function WorkflowsPage() {
           <h1 className="text-2xl font-bold text-white">Workflows</h1>
           <p className="text-slate-400 text-sm mt-1">{activeWorkflows.length} active workflow{activeWorkflows.length !== 1 ? 's' : ''}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {/* Project filter */}
           <div className="relative">
             <select
@@ -207,6 +229,20 @@ export default function WorkflowsPage() {
             >
               <option value="">All Projects</option>
               {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <ChevronDown className="absolute right-2 top-2.5 w-4 h-4 text-slate-400 pointer-events-none" />
+          </div>
+
+          {/* Workflow type filter, scoped by the project filter */}
+          <div className="relative">
+            <select
+              className="appearance-none bg-slate-800 border border-slate-600 rounded-lg pl-3 pr-8 py-2 text-white text-sm focus:outline-none focus:border-amber-400"
+              value={filterType}
+              onChange={e => setFilterType(e.target.value)}
+              aria-label="Workflow type"
+            >
+              <option value="all">All Workflow Types</option>
+              {workflowTypeOptions.map(type => <option key={type.key} value={type.key}>{type.name}</option>)}
             </select>
             <ChevronDown className="absolute right-2 top-2.5 w-4 h-4 text-slate-400 pointer-events-none" />
           </div>

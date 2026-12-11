@@ -853,9 +853,11 @@ peopleRouter.get(
       'SELECT id,name FROM projects WHERE tenant_id=? AND archived_at IS NULL ORDER BY name',
       a.tenantId,
     );
-    const workflows = await db.all<{ id: number; project_id: number; name: string; status: string }>(
-      `SELECT w.id,w.project_id,w.name,w.status
-    FROM workflows w JOIN projects p ON p.id=w.project_id AND p.tenant_id=w.tenant_id WHERE w.tenant_id=? AND p.archived_at IS NULL ORDER BY w.name`,
+    const workflows = await db.all<{ id: number; project_id: number; name: string; status: string; workflow_type: string; workflow_type_name: string | null }>(
+      `SELECT w.id,w.project_id,w.name,w.status,w.workflow_type,wt.name AS workflow_type_name
+    FROM workflows w JOIN projects p ON p.id=w.project_id AND p.tenant_id=w.tenant_id
+    LEFT JOIN workflow_types wt ON wt.tenant_id=w.tenant_id AND wt.key=w.workflow_type
+    WHERE w.tenant_id=? AND p.archived_at IS NULL ORDER BY w.name`,
       a.tenantId,
     );
     const effective = (scope: Scope) =>
