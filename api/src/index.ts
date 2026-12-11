@@ -10,6 +10,7 @@ import { corsOptionsDelegate, parseAllowedOrigins, rejectCrossOriginRequests } f
 import { getDb } from './db/client';
 import { recordInboundAgentActivity } from './domains/runs/agentActivity';
 import { verifyStartupSchema } from './db/startupVerifier';
+import { importContractFilesOnce } from './services/contracts';
 import tasksRouter from './routes/tasks';
 import routingRouter from './routes/routing';
 import dispatchRouter from './routes/dispatch';
@@ -592,6 +593,13 @@ async function startServer(): Promise<void> {
   // migration ledger has been verified, otherwise a stale process gets a window to mutate data
   // before the asynchronous verification failure terminates it.
   await verifyStartupSchema();
+  // One-time copy of the agent contract files into their workflow types (migration 72).
+  try {
+    const imported = await importContractFilesOnce(getDb());
+    if (imported > 0) console.log(`[contracts] Imported ${imported} agent contract file(s) into their workflow types`);
+  } catch (err) {
+    console.error('[contracts] Agent contract import failed; types keep their default contracts and the import retries next start:', err);
+  }
   assertOpenClawMaintenanceOwner();
   // Analytics workers never dispatch agents or mutate workflow status. Capture
   // stays active even when operational automation is disabled.

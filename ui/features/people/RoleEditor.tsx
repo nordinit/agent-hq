@@ -28,6 +28,7 @@ export default function RoleEditor({
         ? ['work.read']
         : []),
       ...(selected.some((k) => ['files.upload', 'files.delete'].includes(k)) ? ['files.read'] : []),
+      ...(selected.includes('contracts.edit') ? ['contracts.read'] : []),
     ]),
   ].sort();
   const affected = d.grants.filter((g) => g.role_id === role?.id);

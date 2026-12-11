@@ -25,6 +25,7 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
         '/tasks',
         '/settings/people',
         '/settings/display',
+        '/agent-contracts',
       ].includes(path) ||
       /^\/(projects|workflows)(\/\d+)?$/.test(path) ||
       path.startsWith('/api/v1/')

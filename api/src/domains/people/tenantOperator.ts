@@ -21,7 +21,7 @@ const tenantResources = [
   /^\/agents\/\d+\/(?:projects\/\d+|routing-config|resolution|teams|effective-capabilities|instances|tools|mcp-servers)(?:\/\d+)?$/,
   /^\/(?:routing\/)?(?:model-routing|model-routes|story-point-routing|model-routing-rules)(?:\/\d+)?$/,
   /^\/(?:assignment-rules|routing-rules)(?:\/\d+)?$/,
-  /^\/routing\/(?:rules|assignment-rules|config|statuses|transitions|transition-requirements|transition-requirement-fields|graph|trace|audit|preview|workflow-event-mappings|external-event-mappings)(?:\/[\w-]+)?$/,
+  /^\/routing\/(?:rules|assignment-rules|config|statuses|transitions|transition-requirements|transition-requirement-fields|graph|trace|audit|preview|workflow-event-mappings|external-event-mappings|agent-contract)(?:\/[\w-]+)?$/,
   /^\/metrics\/(?:catalog|metrics|profiles|reports|dashboards|bindings|snapshots|queries|coverage|settings|backfills|definitions|export|import)(?:\/[\w-]+)*$/,
   /^\/(?:skills(?:\/[\w-]+(?:\/file\/[\w./-]+)?)?|tools(?:\/\d+)?|mcp-servers(?:\/\d+)?)$/,
 ];

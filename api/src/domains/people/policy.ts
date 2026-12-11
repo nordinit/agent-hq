@@ -12,6 +12,8 @@ export const permissions = {
   'files.upload': 'Upload files',
   'files.delete': 'Delete files',
   'runs.read': 'View run history',
+  'contracts.read': 'View agent contracts',
+  'contracts.edit': 'Create, edit and delete agent contracts',
   'people.manage': 'Rename, enable, disable and delete ordinary accounts',
   'people.invite': 'Invite workspace members',
   'roles.manage': 'Manage workspace role definitions',
@@ -24,6 +26,7 @@ export function checkedPermissions(input: unknown): Permission[] {
   const keys = new Set<Permission>(input);
   if ([...keys].some((k) => !adminPermissions.includes(k))) keys.add('work.read');
   if (keys.has('files.upload') || keys.has('files.delete')) keys.add('files.read');
+  if (keys.has('contracts.edit')) keys.add('contracts.read');
   return [...keys].sort();
 }
 export interface Scope {

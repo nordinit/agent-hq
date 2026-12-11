@@ -5,7 +5,7 @@ import Sidebar from './Sidebar';
 import MainContent from './MainContent';
 import { call } from '@/features/people/model';
 
-type Session = { id: number | null; name: string; manage: boolean; work: boolean; owner: boolean; tenant_operator: boolean };
+type Session = { id: number | null; name: string; manage: boolean; work: boolean; owner: boolean; tenant_operator: boolean; contracts?: 'read' | 'edit' | null };
 const PersonalSession = createContext<Session | null>(null);
 export const useNamedSession = () => useContext(PersonalSession);
 export function useScopedSession() {

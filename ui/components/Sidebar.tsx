@@ -27,6 +27,7 @@ import {
   LogOut,
   MoreHorizontal,
   X,
+  ScrollText,
 } from 'lucide-react';
 import { openGettingStartedChooser } from '@/lib/gettingStarted';
 import { isTenantOperatorPage } from '@/lib/tenantOperatorPages';
@@ -44,6 +45,7 @@ const navItems = [
   { href: '/workflow-definitions', label: 'Workflow Definitions', icon: Workflow },
   { href: '/routing', label: 'Task Routing', icon: GitBranch },
   { href: '/model-routing', label: 'Model Routing', icon: Cpu },
+  { href: '/agent-contracts', label: 'Agent Contracts', icon: ScrollText },
   { href: '/metrics', label: 'Metrics', icon: BarChart3 },
   { href: '/context', label: 'Context', icon: Layers },
   { href: '/capabilities', label: 'Capabilities', icon: BookOpen },
@@ -67,6 +69,7 @@ const mobileOverflowNavItems = [
   { href: '/workflow-definitions', label: 'Workflow Definitions', description: 'Workflow templates and outcomes', icon: Workflow },
   { href: '/routing', label: 'Task Routing', description: 'Dispatch rules, transitions, and contracts', icon: GitBranch },
   { href: '/model-routing', label: 'Model Routing', description: 'Provider and model policy', icon: Cpu },
+  { href: '/agent-contracts', label: 'Agent Contracts', description: 'What dispatched agents are told, per workflow type', icon: ScrollText },
   { href: '/metrics', label: 'Metrics', description: 'Runtime metrics and visibility', icon: BarChart3 },
   { href: '/context', label: 'Context', description: 'What agents are given, and edits to it', icon: Layers },
   { href: '/capabilities', label: 'Capabilities', description: 'Skills, tools, and MCP servers', icon: BookOpen },
@@ -86,10 +89,11 @@ function isNavItemActive(pathname: string, href: string) {
       : pathname.startsWith(href);
 }
 
-type NavigationViewer = {name: string; manage: boolean; work: boolean; owner: boolean; tenant_operator: boolean};
+type NavigationViewer = {name: string; manage: boolean; work: boolean; owner: boolean; tenant_operator: boolean; contracts?: 'read' | 'edit' | null};
 
 function canOpen(href: string, person?: NavigationViewer | null) {
   if (!person || href === '/' || href === '/settings') return true;
+  if (href === '/agent-contracts') return Boolean(person.contracts);
   if (person.tenant_operator) return isTenantOperatorPage(href);
   return person.work && ['/tasks', '/projects', '/workflows'].includes(href);
 }
@@ -104,7 +108,10 @@ function NavigationLink({ person, href, children, title, ...props }: Omit<Compon
 }
 
 export default function Sidebar({ person }: { person?: NavigationViewer | null }) {
-  const visible = (item: { href: string }) => person?.owner || canOpen(item.href, person);
+  // Operators edit contracts under Task Routing; the separate page is for people without it.
+  const visible = (item: { href: string }) => item.href === '/agent-contracts'
+    ? Boolean(person && !person.tenant_operator && person.contracts)
+    : person?.owner || canOpen(item.href, person);
   const desktopLinks = navItems.filter(visible);
   const mobileLinks = mobilePrimaryNavItems.filter(visible);
   const overflowLinks = mobileOverflowNavItems.filter(visible);

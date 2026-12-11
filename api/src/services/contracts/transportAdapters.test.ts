@@ -182,6 +182,20 @@ describe('dispatch contract template renderer', () => {
     expect(contract).toContain('qa_verified_commit');
   });
 
+  it('uses the contract stored on the task tenant\'s workflow type', async () => {
+    const db = await createGateDb();
+    await db.run(`INSERT INTO tenants (id, name, slug, is_default) VALUES (2, 'Other', 'other', 0) ON CONFLICT DO NOTHING`);
+    await db.run(`INSERT INTO workflow_types (tenant_id, key, name, description, is_system) VALUES (1, 'generic', 'Generic', '', 0), (2, 'generic', 'Generic', '', 0)
+      ON CONFLICT (tenant_id, key) DO NOTHING`);
+    await db.run(`INSERT INTO tasks (id, tenant_id, project_id, workflow_id, title) VALUES (369, 1, 1, 1, 'Contract task')`);
+    await db.run(`INSERT INTO workflow_type_contracts (workflow_type_id, tenant_id, content, updated_by)
+      SELECT id, tenant_id, 'Tenant ' || tenant_id || ' contract for task {{taskId}}', 'test' FROM workflow_types WHERE key = 'generic'`);
+
+    const contract = await buildContractInstructions(buildContext({ workflowType: 'generic', workflowId: 1, db }));
+    expect(contract).toContain('Tenant 1 contract for task 369');
+    expect(contract).not.toContain('Tenant 2');
+  });
+
   it('requires implementation dev deployment in the real dev template', async () => {
     reloadWithContractRoot(repoContractRoot);
     const contract = await buildContractInstructions(buildContext({

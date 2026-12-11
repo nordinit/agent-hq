@@ -478,3 +478,63 @@ it('opens only tenant-owned agent files and conversations with the named login',
     fs.rmSync(parent, {recursive:true,force:true});
   }
 });
+it('gives owners agent contract CRUD and role holders the contracts their grant covers', async () => {
+  await db.exec(`INSERT INTO workflow_types(tenant_id,key,name,project_id,is_system) VALUES
+    (1,'sales','Sales',NULL,0),(1,'intake','Intake',1,0),(1,'market','Market',2,0),(2,'sales','Private sales',NULL,0)`);
+  const owner = await account('ContractOwner', true),
+    reader = await account('ContractReader'),
+    editor = await account('ContractEditor'),
+    worker = await account('Worker');
+  const keys = async (token?: string) => {
+    const res = await api('people/agent-contracts', 'GET', undefined, token);
+    return res.status === 200
+      ? (res.body as unknown as { workflow_types: { key: string; can_edit: boolean }[] }).workflow_types
+          .map((t) => t.key + (t.can_edit ? ':edit' : ':read')).sort()
+      : res.status;
+  };
+  const body = (res: { body: unknown }) => res.body as { content: string; source: string; can_edit: boolean; deleted?: boolean; updated_by: string };
+
+  // The installation operator and named owners: every type in the tenant, with CRUD.
+  expect(await keys()).toEqual(['intake:edit', 'market:edit', 'sales:edit']);
+  expect(await keys(owner.token)).toEqual(['intake:edit', 'market:edit', 'sales:edit']);
+  const saved = await api('people/agent-contracts/sales', 'PUT', { content: 'Owner contract {{taskId}}' }, owner.token);
+  expect(saved.status).toBe(200);
+  expect(body(saved)).toMatchObject({ content: 'Owner contract {{taskId}}', source: 'workflow_type', updated_by: 'user:' + owner.id });
+  expect((await api('people/agent-contracts/sales', 'PUT', { content: 7 }, owner.token)).status).toBe(400);
+  expect((await api('people/agent-contracts/missing', 'GET', undefined, owner.token)).status).toBe(404);
+  expect(await db.value("SELECT count(*) FROM people_audit WHERE action='agent_contract.save'")).toBe(1);
+  expect((await api('people/me', 'GET', undefined, owner.token)).body).toMatchObject({ contracts: 'edit' });
+
+  // The other tenant's type with the same key is untouched.
+  expect(await db.value(`SELECT count(*) FROM workflow_type_contracts c JOIN workflow_types t ON t.id=c.workflow_type_id WHERE t.tenant_id=2`)).toBe(0);
+
+  // No contract permission: no list, no reads, no sidebar entry.
+  expect(await keys(worker.token)).toBe(403);
+  expect((await api('people/agent-contracts/sales', 'GET', undefined, worker.token)).status).toBe(403);
+  expect((await api('people/me', 'GET', undefined, worker.token)).body).toMatchObject({ contracts: null });
+
+  // A workspace reader sees every type and may not write.
+  const readRole = await api('people/roles', 'POST', { name: 'Contract reader', permissions: ['contracts.read'] });
+  expect((await api('people/assignments', 'POST', { role_id: readRole.body.id, person_id: reader.id })).status).toBe(200);
+  expect(await keys(reader.token)).toEqual(['intake:read', 'market:read', 'sales:read']);
+  expect(body(await api('people/agent-contracts/sales', 'GET', undefined, reader.token))).toMatchObject({ content: 'Owner contract {{taskId}}', can_edit: false });
+  expect((await api('people/agent-contracts/sales', 'PUT', { content: 'nope' }, reader.token)).status).toBe(403);
+  expect((await api('people/agent-contracts/sales', 'DELETE', undefined, reader.token)).status).toBe(403);
+  expect((await api('people/me', 'GET', undefined, reader.token)).body).toMatchObject({ contracts: 'read' });
+
+  // An editor granted on project 1 reaches only that project's type; edit implies read.
+  const editRole = await api('people/roles', 'POST', { name: 'Contract editor', permissions: ['contracts.edit'] });
+  expect((await api('people/assignments', 'POST', { role_id: editRole.body.id, person_id: editor.id, project_id: 1 })).status).toBe(200);
+  expect(await keys(editor.token)).toEqual(['intake:edit']);
+  expect((await api('people/agent-contracts/sales', 'GET', undefined, editor.token)).status).toBe(403);
+  expect((await api('people/agent-contracts/market', 'PUT', { content: 'nope' }, editor.token)).status).toBe(403);
+  expect(body(await api('people/agent-contracts/intake', 'GET', undefined, editor.token))).toMatchObject({ source: 'default', can_edit: true });
+  expect((await api('people/agent-contracts/intake', 'PUT', { content: 'Intake contract' }, editor.token)).status).toBe(200);
+  const reverted = await api('people/agent-contracts/intake', 'DELETE', undefined, editor.token);
+  expect(body(reverted)).toMatchObject({ deleted: true, source: 'default' });
+  expect(body(await api('people/agent-contracts/intake', 'DELETE', undefined, editor.token))).toMatchObject({ deleted: false });
+
+  // The operator token edits and reverts too, recorded as the operator.
+  expect(body(await api('people/agent-contracts/market', 'PUT', { content: 'Market contract' }))).toMatchObject({ updated_by: 'operator' });
+  expect(body(await api('people/agent-contracts/sales', 'DELETE'))).toMatchObject({ deleted: true, source: 'default' });
+});

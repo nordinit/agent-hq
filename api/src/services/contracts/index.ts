@@ -31,8 +31,18 @@ export {
 
 export {
   getAgentContractRoot,
+  getShippedContractRoot,
   getWorkflowTypeContractPath,
   normalizeContractTemplateKey,
   readWorkflowTypeContractTemplate,
-  writeWorkflowTypeContractTemplate,
 } from './templateStore';
+export {
+  deleteWorkflowTypeContract,
+  findWorkflowType,
+  importContractFilesOnce,
+  readContractContent,
+  resolveWorkflowTypeContract,
+  saveWorkflowTypeContract,
+  type ResolvedWorkflowTypeContract,
+  type WorkflowTypeRef,
+} from './workflowTypeContracts';

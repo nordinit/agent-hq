@@ -3,87 +3,120 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { AlertTriangle, Check, RefreshCw, Save } from 'lucide-react';
+import { AlertTriangle, Check, RefreshCw, RotateCcw, Save } from 'lucide-react';
 import type { ContractPlaceholderDefinition } from '../workflowConfigShared';
 
+type ContractType = { key: string; name: string; project_id: number | null; has_contract: boolean; can_edit: boolean };
+type Contract = {
+  workflow_type: string;
+  content: string;
+  source: 'workflow_type' | 'default';
+  inherited_from: string | null;
+  updated_at: string | null;
+  updated_by: string | null;
+  can_edit: boolean;
+  placeholder_definitions?: ContractPlaceholderDefinition[];
+};
+
+// One contract per workflow type, stored on the type. The people endpoints serve the installation
+// operator, tenant operators and anyone whose role grants agent contract access.
+const base = '/api/v1/people/agent-contracts';
+
 export default function AgentContractSection() {
-  const [workflowTypes, setWorkflowTypes] = useState<Array<{ key: string; name: string }>>([]);
-  const [selectedWorkflowType, setSelectedWorkflowType] = useState('generic');
+  const [workflowTypes, setWorkflowTypes] = useState<ContractType[]>([]);
+  const [selectedWorkflowType, setSelectedWorkflowType] = useState('');
+  const [contract, setContract] = useState<Contract | null>(null);
   const [content, setContent] = useState('');
-  const [placeholderDefinitions, setPlaceholderDefinitions] = useState<ContractPlaceholderDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [confirmRevert, setConfirmRevert] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [inheritedFrom, setInheritedFrom] = useState<string | null>(null);
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 4000);
   };
 
-  useEffect(() => {
-    apiFetch<{ workflow_types?: Array<{ key: string; name: string }> }>('/api/v1/workflows/config')
+  const loadTypes = () =>
+    apiFetch<{ workflow_types: ContractType[] }>(base)
       .then(data => {
-        const types = data.workflow_types ?? [];
-        setWorkflowTypes(types.map(type => ({ key: type.key, name: type.name })));
-        if (types.length > 0 && !types.some(type => type.key === selectedWorkflowType)) {
-          setSelectedWorkflowType(types[0]?.key ?? 'generic');
-        }
+        setWorkflowTypes(data.workflow_types);
+        setSelectedWorkflowType(current =>
+          data.workflow_types.some(type => type.key === current) ? current : (data.workflow_types[0]?.key ?? ''));
+        if (data.workflow_types.length === 0) setLoading(false);
       })
-      .catch(e => showToast('error', `Failed to load workflow types: ${e}`));
-  }, []);
+      .catch(e => { showToast('error', `Failed to load workflow types: ${e}`); setLoading(false); });
+
+  useEffect(() => { void loadTypes(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const show = (data: Contract) => {
+    setContract(data);
+    setContent(data.content ?? '');
+  };
 
   useEffect(() => {
+    if (!selectedWorkflowType) return;
     setLoading(true);
-    apiFetch<{ content: string; inherited_from?: string | null; placeholder_definitions?: ContractPlaceholderDefinition[] }>(`/api/v1/routing/agent-contract?workflow_type=${encodeURIComponent(selectedWorkflowType)}`)
-      .then(data => {
-        setContent(data.content ?? '');
-        setInheritedFrom(data.inherited_from ?? null);
-        setPlaceholderDefinitions(data.placeholder_definitions ?? []);
-      })
+    setConfirmRevert(false);
+    apiFetch<Contract>(`${base}/${encodeURIComponent(selectedWorkflowType)}`)
+      .then(show)
       .catch(e => showToast('error', `Failed to load: ${e}`))
       .finally(() => setLoading(false));
   }, [selectedWorkflowType]);
 
-  const handleSave = async () => {
+  const write = async (method: 'PUT' | 'DELETE') => {
     setSaving(true);
     try {
-      const res = await fetch('/api/v1/routing/agent-contract', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workflow_type: selectedWorkflowType, content }),
+      const data = await apiFetch<Contract>(`${base}/${encodeURIComponent(selectedWorkflowType)}`, {
+        method,
+        ...(method === 'PUT' ? { body: JSON.stringify({ content }) } : {}),
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: res.statusText }));
-        throw new Error(err.error ?? res.statusText);
-      }
-      setInheritedFrom(null);
-      showToast('success', `Agent contract saved for ${selectedWorkflowType}.`);
+      show(data);
+      void loadTypes();
+      showToast('success', method === 'PUT'
+        ? `Agent contract saved for ${selectedWorkflowType}.`
+        : `${selectedWorkflowType} uses the default contract again.`);
     } catch (e) {
-      showToast('error', `Save failed: ${e}`);
+      showToast('error', `${method === 'PUT' ? 'Save' : 'Revert'} failed: ${e}`);
     } finally {
       setSaving(false);
+      setConfirmRevert(false);
     }
   };
 
+  const canEdit = contract?.can_edit ?? false;
+  const placeholderDefinitions = contract?.placeholder_definitions ?? [];
+  const typeName = (key: string) => workflowTypes.find(type => type.key === key)?.name ?? key;
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-white">Agent Dispatch Contract</h2>
           <p className="text-slate-400 text-sm mt-0.5">
-            One plain text contract template per workflow type, injected into dispatched agent runs. Supports{' '}
+            One plain text contract per workflow type, injected into dispatched agent runs. Supports{' '}
             <code className="text-amber-300 text-xs bg-slate-800 px-1 py-0.5 rounded">{'{{placeholder}}'}</code> syntax.
           </p>
         </div>
-        <Button onClick={handleSave} disabled={saving || loading} size="sm">
-          {saving ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Save className="w-3.5 h-3.5" />
-          )}
-          {saving ? 'Saving…' : 'Save'}
-        </Button>
+        {canEdit && (
+          <div className="flex items-center gap-2">
+            {contract?.source === 'workflow_type' && (
+              <Button
+                variant={confirmRevert ? 'danger' : 'ghost'}
+                size="sm"
+                disabled={saving || loading}
+                onClick={() => (confirmRevert ? void write('DELETE') : setConfirmRevert(true))}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {confirmRevert ? 'Confirm: use default' : 'Use default'}
+              </Button>
+            )}
+            <Button onClick={() => void write('PUT')} disabled={saving || loading || !selectedWorkflowType} size="sm">
+              {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              {saving ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        )}
       </div>
 
       {toast && (
@@ -108,30 +141,42 @@ export default function AgentContractSection() {
             className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
           >
             {workflowTypes.map(type => (
-              <option key={type.key} value={type.key}>{type.name}</option>
+              <option key={type.key} value={type.key}>
+                {type.name}{type.has_contract ? '' : ' (default)'}
+              </option>
             ))}
           </select>
         </label>
-        {inheritedFrom && (
+        {contract && (
           <p className="text-xs text-slate-400">
-            Using fallback template from <code className="text-amber-300">{inheritedFrom}</code> until this workflow type is saved explicitly.
+            {contract.source === 'workflow_type'
+              ? <>{typeName(contract.workflow_type)} has its own contract{contract.updated_at ? <> · saved {new Date(contract.updated_at).toLocaleString()}</> : null}{contract.updated_by ? <> by <code className="text-amber-300">{contract.updated_by}</code></> : null}</>
+              : contract.inherited_from
+                ? <>Using the default <code className="text-amber-300">{contract.inherited_from}</code> contract until you save one for this workflow type.</>
+                : <>Using the default contract for this workflow type until you save one of its own.</>}
+            {!canEdit && ' · View only'}
           </p>
         )}
       </div>
+
+      {!loading && workflowTypes.length === 0 && (
+        <p className="text-sm text-slate-400">No workflow types you can view.</p>
+      )}
 
       {loading ? (
         <div className="flex items-center justify-center h-48">
           <div className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
         </div>
-      ) : (
+      ) : selectedWorkflowType ? (
         <textarea
           value={content}
+          readOnly={!canEdit}
           onChange={e => setContent(e.target.value)}
           className="w-full h-[520px] bg-slate-900 border border-slate-700 rounded-xl p-4 text-sm text-slate-200 font-mono resize-y focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500/50"
           spellCheck={false}
           placeholder="Paste or edit the agent dispatch contract here…"
         />
-      )}
+      ) : null}
 
       <div className="bg-slate-800/50 border border-slate-700/50 rounded-lg p-3 space-y-3">
         <div>

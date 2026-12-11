@@ -10,10 +10,17 @@ export interface LoadedContractTemplate {
   inheritedFrom: string | null;
 }
 
+/** The templates shipped with the code. */
+export function getShippedContractRoot(): string {
+  return path.resolve(path.join(__dirname, '../../../../agent-contracts'));
+}
+
+/**
+ * The installation's default templates: AGENT_CONTRACT_ROOT, or the shipped ones. A workflow
+ * type uses these only while it has no contract of its own (see workflowTypeContracts.ts).
+ */
 export function getAgentContractRoot(): string {
-  return path.resolve(
-    process.env.AGENT_CONTRACT_ROOT ?? path.join(__dirname, '../../../../agent-contracts'),
-  );
+  return path.resolve(process.env.AGENT_CONTRACT_ROOT ?? getShippedContractRoot());
 }
 
 export function normalizeContractTemplateKey(raw: string | null | undefined, fallback = 'generic'): string {
@@ -21,25 +28,25 @@ export function normalizeContractTemplateKey(raw: string | null | undefined, fal
   return normalized.length > 0 ? normalized : fallback;
 }
 
-export function getWorkflowTypeContractPath(workflowTypeKey: string): string {
-  return path.join(getAgentContractRoot(), `${normalizeContractTemplateKey(workflowTypeKey)}.md`);
+export function getWorkflowTypeContractPath(workflowTypeKey: string, root = getAgentContractRoot()): string {
+  return path.join(root, `${normalizeContractTemplateKey(workflowTypeKey)}.md`);
 }
 
-export function writeWorkflowTypeContractTemplate(workflowTypeKey: string, content: string): string {
-  const targetPath = getWorkflowTypeContractPath(workflowTypeKey);
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.writeFileSync(targetPath, content, 'utf-8');
-  return targetPath;
-}
-
-export function readWorkflowTypeContractTemplate(workflowTypeKey: string | null | undefined): LoadedContractTemplate {
+/**
+ * The default template for a workflow type key: its own file, else generic.md. Contracts are
+ * edited as workflow-type rows now; nothing writes these files any more.
+ */
+export function readWorkflowTypeContractTemplate(
+  workflowTypeKey: string | null | undefined,
+  root = getAgentContractRoot(),
+): LoadedContractTemplate {
   const normalizedWorkflowType = normalizeContractTemplateKey(workflowTypeKey);
-  const directPath = getWorkflowTypeContractPath(normalizedWorkflowType);
+  const directPath = getWorkflowTypeContractPath(normalizedWorkflowType, root);
   if (fs.existsSync(directPath)) {
     return { content: fs.readFileSync(directPath, 'utf-8'), path: directPath, inheritedFrom: null };
   }
 
-  const genericPath = getWorkflowTypeContractPath('generic');
+  const genericPath = getWorkflowTypeContractPath('generic', root);
   if (normalizedWorkflowType !== 'generic' && fs.existsSync(genericPath)) {
     return {
       content: fs.readFileSync(genericPath, 'utf-8'),

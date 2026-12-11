@@ -2,10 +2,10 @@ import type { Db } from '../../db/adapter/types';
 import { getAgentHqBaseUrl } from '../../lib/agentHqBaseUrl';
 import {
   normalizeContractTemplateKey,
-  readWorkflowTypeContractTemplate,
   renderLoadedContractTemplate,
   splitRenderedContract,
 } from './templateStore';
+import { resolveWorkflowTypeContract } from './workflowTypeContracts';
 import {
   PIPELINE_STAGES,
   resolveEvidenceRequirements,
@@ -146,7 +146,7 @@ export interface RenderedContractInstructions {
   runIdentifiers: string;
   /** Normalized workflow-type key the template was looked up under. */
   templateKey: string;
-  /** Absolute path on disk, or `builtin:<name>` for a fallback template. */
+  /** Absolute path of a default template on disk, or `workflow_type:<key>` for the type's own contract. */
   templatePath: string;
   /** Set when the requested key had no template and a broader one was used. */
   inheritedFrom: string | null;
@@ -165,7 +165,11 @@ export async function buildContractInstructionsDetailed(
       workflowType: ctx.workflowType,
       db: ctx.db,
     });
-  const template = readWorkflowTypeContractTemplate(ctx.workflowType);
+  // Workflow type keys are unique per tenant, so the task's tenant decides whose contract this is.
+  const tenant = ctx.db
+    ? await ctx.db.get<{ tenant_id: number | null }>('SELECT tenant_id FROM tasks WHERE id = ?', ctx.taskId)
+    : undefined;
+  const template = await resolveWorkflowTypeContract(ctx.db, tenant?.tenant_id ?? null, ctx.workflowType);
   const rendered = renderLoadedContractTemplate(template, await buildTemplateValues(ctx, workflow));
   const split = splitRenderedContract(rendered);
   return {

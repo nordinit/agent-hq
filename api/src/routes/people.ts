@@ -8,6 +8,15 @@ import {
   resolveWorkflowTaskTransition,
 } from '../domains/routing/policy/statuses';
 import { updateWorkflow } from '../domains/workflows/admin';
+import {
+  deleteWorkflowTypeContract,
+  findWorkflowType,
+  readContractContent,
+  resolveWorkflowTypeContract,
+  saveWorkflowTypeContract,
+  type WorkflowTypeRef,
+} from '../services/contracts';
+import { agentContractResponse } from '../services/contracts/response';
 import { createTaskRecord, createTaskNoteRecord, updateTaskRecord } from '../domains/tasks/writeModel';
 import workflowFiles from './workflow-files';
 import projectFiles from './project-files';
@@ -180,6 +189,9 @@ peopleRouter.get(
       owner: a.owner,
       tenant_id: a.tenantId,
       work: a.owner || a.grants.some(g => g.permissions.includes('work.read')),
+      contracts: a.owner || a.grants.some((g) => g.permissions.includes('contracts.edit'))
+        ? 'edit'
+        : a.grants.some((g) => g.permissions.includes('contracts.read')) ? 'read' : null,
       manage:
         a.owner ||
         a.grants.some((g) => g.delegable || g.permissions.some((p) => adminPermissions.includes(p))),
@@ -1079,6 +1091,79 @@ const fileGate = (req: Request, res: Response, next: NextFunction) => {
     })
     .catch(next);
 };
+// Agent contracts, one per workflow type. A type owned by a project is covered by grants on that
+// project; a tenant-wide type only by workspace grants. Workflow-scoped grants cover no type.
+const contractScope = (type: { project_id: number | null }): Scope => ({ project_id: type.project_id, workflow_id: null });
+async function contractType(db: Db, a: Access, key: string, action: Permission): Promise<WorkflowTypeRef> {
+  const type = await findWorkflowType(db, a.tenantId, key);
+  if (!type) fail(404, 'Workflow type not found');
+  requireAction(a, action, contractScope(type!));
+  return type!;
+}
+async function contractBody(db: Db, a: Access, type: WorkflowTypeRef) {
+  return {
+    ...agentContractResponse(type, await resolveWorkflowTypeContract(db, type.tenant_id, type.key)),
+    can_edit: can(a.owner, a.grants, 'contracts.edit', contractScope(type)),
+  };
+}
+peopleRouter.get(
+  '/agent-contracts',
+  safe(async (req, res) => {
+    const db = getDb();
+    const a = await access(db, req);
+    if (!a.owner && !a.grants.some((g) => g.permissions.includes('contracts.read')))
+      fail(403, 'This action is outside your permissions');
+    const types = await db.all<{ key: string; name: string; project_id: number | null; has_contract: boolean }>(
+      `SELECT t.key, t.name, t.project_id,
+        EXISTS (SELECT 1 FROM workflow_type_contracts c WHERE c.workflow_type_id = t.id) AS has_contract
+      FROM workflow_types t WHERE t.tenant_id = ? ORDER BY t.name, t.key`,
+      a.tenantId,
+    );
+    res.json({
+      workflow_types: types
+        .filter((t) => can(a.owner, a.grants, 'contracts.read', contractScope(t)))
+        .map((t) => ({
+          key: t.key,
+          name: t.name,
+          project_id: t.project_id,
+          has_contract: !!t.has_contract,
+          can_edit: can(a.owner, a.grants, 'contracts.edit', contractScope(t)),
+        })),
+    });
+  }),
+);
+peopleRouter.get(
+  '/agent-contracts/:key',
+  safe(async (req, res) => {
+    const db = getDb();
+    const a = await access(db, req);
+    const type = await contractType(db, a, req.params.key, 'contracts.read');
+    res.json(await contractBody(db, a, type));
+  }),
+);
+peopleRouter.put(
+  '/agent-contracts/:key',
+  safe(async (req, res) => {
+    const db = getDb();
+    const a = await access(db, req);
+    const type = await contractType(db, a, req.params.key, 'contracts.edit');
+    const content = readContractContent(req.body?.content);
+    await saveWorkflowTypeContract(db, type, content, a.person ? 'user:' + a.person.id : 'operator');
+    await audit(db, a.tenantId, a.person, 'agent_contract.save', { workflow_type: type.key, characters: content.length });
+    res.json(await contractBody(db, a, type));
+  }),
+);
+peopleRouter.delete(
+  '/agent-contracts/:key',
+  safe(async (req, res) => {
+    const db = getDb();
+    const a = await access(db, req);
+    const type = await contractType(db, a, req.params.key, 'contracts.edit');
+    const deleted = await deleteWorkflowTypeContract(db, type);
+    if (deleted) await audit(db, a.tenantId, a.person, 'agent_contract.delete', { workflow_type: type.key });
+    res.json({ ...(await contractBody(db, a, type)), deleted });
+  }),
+);
 peopleRouter.use('/files/projects/:id', fileGate, projectFiles);
 peopleRouter.use('/files/workflows/:projectId/:workflowId', fileGate, workflowFiles);
 peopleRouter.use(peopleError);

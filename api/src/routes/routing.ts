@@ -2,12 +2,13 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../db/client';
 import { type Db } from '../db/adapter/types';
 import {
-  CONTRACT_PLACEHOLDER_DEFINITIONS,
-  getAvailableContractPlaceholders,
-  normalizeContractTemplateKey,
-  readWorkflowTypeContractTemplate,
-  writeWorkflowTypeContractTemplate,
+  deleteWorkflowTypeContract,
+  findWorkflowType,
+  readContractContent,
+  resolveWorkflowTypeContract,
+  saveWorkflowTypeContract,
 } from '../services/contracts';
+import { agentContractResponse } from '../services/contracts/response';
 import { VALID_TASK_TYPES } from '../lib/taskTypes';
 import {
   getAllowedTaskTypesForWorkflowType,
@@ -724,56 +725,54 @@ router.delete('/transition-requirements/:id', async (req: Request, res: Response
 // AGENT CONTRACTS — editable workflow-type dispatch SOP templates
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// __dirname at runtime = api/dist/routes → 3 levels up = repo root.
-// Resolve lazily so tests and process managers can set env after import.
-function normalizeWorkflowTypeKey(raw: unknown): string {
-  return normalizeContractTemplateKey(typeof raw === 'string' ? raw : null);
+// One agent dispatch contract per workflow type, stored on the type for the request's tenant.
+// Named people without tenant operator access use /people/agent-contracts instead.
+async function contractWorkflowType(req: Request, raw: unknown) {
+  const db = getDb();
+  const tenantId = await resolveTenantIdFromRequest(db, req);
+  const type = await findWorkflowType(db, tenantId, raw);
+  if (!type) throw Object.assign(new Error(`Unknown workflow type "${typeof raw === 'string' && raw.trim() ? raw.trim() : 'generic'}"`), { status: 404 });
+  return { db, type };
 }
 
-async function ensureWorkflowTypeExists(db: ReturnType<typeof getDb>, workflowTypeKey: string): Promise<void> {
-  const row = await db.get(`SELECT key FROM workflow_types WHERE key = ? LIMIT 1`, workflowTypeKey) as { key: string } | undefined;
-  if (!row) throw new Error(`Unknown workflow type "${workflowTypeKey}"`);
+function contractError(res: Response, err: unknown) {
+  const message = err instanceof Error ? err.message : String(err);
+  const status = typeof (err as { status?: unknown })?.status === 'number'
+    ? Number((err as { status: number }).status)
+    : message.startsWith('No contract template found') ? 404 : 500;
+  res.status(status).json({ error: message });
 }
 
-// GET /agent-contract — read the contract file for a workflow type
+// GET /agent-contract — the contract a workflow type's runs get
 router.get('/agent-contract', async (req: Request, res: Response) => {
   try {
-    const db = getDb();
-    const workflowTypeKey = normalizeWorkflowTypeKey(req.query.workflow_type ?? req.query.workflow_type_key);
-    await ensureWorkflowTypeExists(db, workflowTypeKey);
-    const contract = readWorkflowTypeContractTemplate(workflowTypeKey);
-    res.json({
-      workflow_type: workflowTypeKey,
-      content: contract.content,
-      path: contract.path,
-      inherited_from: contract.inheritedFrom,
-      placeholders: getAvailableContractPlaceholders(),
-      placeholder_definitions: CONTRACT_PLACEHOLDER_DEFINITIONS,
-      format: 'plain_text_v1',
-    });
+    const { db, type } = await contractWorkflowType(req, req.query.workflow_type ?? req.query.workflow_type_key);
+    res.json(agentContractResponse(type, await resolveWorkflowTypeContract(db, type.tenant_id, type.key)));
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const status = message.startsWith('Unknown workflow type') ? 404 : message.startsWith('No contract template found') ? 404 : 500;
-    res.status(status).json({ error: message });
+    contractError(res, err);
   }
 });
 
-// PUT /agent-contract — write the contract file for a workflow type
+// PUT /agent-contract — give a workflow type its own contract
 router.put('/agent-contract', async (req: Request, res: Response) => {
   try {
-    const db = getDb();
-    const workflowTypeKey = normalizeWorkflowTypeKey(req.body?.workflow_type ?? req.body?.workflow_type_key);
-    await ensureWorkflowTypeExists(db, workflowTypeKey);
-    const { content } = req.body;
-    if (typeof content !== 'string') {
-      return res.status(400).json({ error: '`content` (string) is required' });
-    }
-    const targetPath = writeWorkflowTypeContractTemplate(workflowTypeKey, content);
-    res.json({ ok: true, workflow_type: workflowTypeKey, path: targetPath });
+    const { db, type } = await contractWorkflowType(req, req.body?.workflow_type ?? req.body?.workflow_type_key);
+    const content = readContractContent(req.body?.content);
+    await saveWorkflowTypeContract(db, type, content, requestAuditActor(req).actor);
+    res.json({ ok: true, ...agentContractResponse(type, await resolveWorkflowTypeContract(db, type.tenant_id, type.key)) });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const status = message.startsWith('Unknown workflow type') ? 404 : 500;
-    res.status(status).json({ error: message });
+    contractError(res, err);
+  }
+});
+
+// DELETE /agent-contract — remove a workflow type's own contract; its runs go back to the default
+router.delete('/agent-contract', async (req: Request, res: Response) => {
+  try {
+    const { db, type } = await contractWorkflowType(req, req.query.workflow_type ?? req.query.workflow_type_key);
+    const deleted = await deleteWorkflowTypeContract(db, type);
+    res.json({ ok: true, deleted, ...agentContractResponse(type, await resolveWorkflowTypeContract(db, type.tenant_id, type.key)) });
+  } catch (err) {
+    contractError(res, err);
   }
 });
 
