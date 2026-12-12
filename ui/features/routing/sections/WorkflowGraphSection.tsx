@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { graphFindings } from '@/lib/workflowGraphFindings';
 import { metricsScopeQuery } from '@/lib/metricsPresentation';
 import { api, type Agent, type HistoricalTrace, type HypotheticalTrace, type WorkflowGraph, type WorkflowGraphEdge, type WorkflowGraphNode } from '@/lib/api';
 import { Card } from '@/components/ui/card';
@@ -38,6 +39,7 @@ import {
   Lock,
   RefreshCw,
   Bot,
+  User,
   Ban,
   Zap,
   History,
@@ -47,6 +49,7 @@ import {
 } from 'lucide-react';
 
 const LINT_LABELS: Record<string, string> = {
+  runtime_failed_unrouted: 'Automatic retry',
   unreachable_status: 'Unreachable',
   dead_end_status: 'Dead end',
   unassigned_status: 'No agent assigned',
@@ -201,9 +204,12 @@ export default function WorkflowGraphSection({
     [edgesById],
   );
 
+  const { findings, problemNodes, problemEdges } = useMemo(() => graphFindings(graph), [graph]);
   const arcHasProblem = useCallback(
-    (arc: LayoutArc): boolean => arcEdges(arc).some(edge => edge.lint.length > 0),
-    [arcEdges],
+    (arc: LayoutArc): boolean => arcEdges(arc).some(edge =>
+      problemEdges.has(edge.id) || (edge.mapping_id != null && problemEdges.has('e' + edge.mapping_id)),
+    ),
+    [arcEdges, problemEdges],
   );
 
   if (!workflowType) {
@@ -597,7 +603,7 @@ export default function WorkflowGraphSection({
       )}
 
       {/* Graph-level findings that are not anchored to a node or arc */}
-      {graph.lint.filter(f => !f.node && f.edge === undefined).map((finding, index) => (
+      {findings.filter(f => !f.node && f.edge === undefined).map((finding, index) => (
         <div
           key={`${finding.code}-${index}`}
           className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${SEVERITY_STYLES[finding.severity]?.chip ?? SEVERITY_STYLES.info.chip}`}
@@ -714,7 +720,7 @@ export default function WorkflowGraphSection({
               {layout.nodes.map(layoutNode => {
                 const node = nodesById.get(layoutNode.id);
                 if (!node) return null;
-                const hasProblem = node.lint.length > 0;
+                const hasProblem = problemNodes.has(node.id);
                 const dimmed = showOnlyProblems && !hasProblem;
                 const isSelected = selection?.kind === 'node' && selection.id === node.id;
                 const badgeClass = COLOR_BADGE_CLASSES[node.color] ?? COLOR_BADGE_CLASSES.slate;
@@ -816,7 +822,8 @@ export default function WorkflowGraphSection({
                               >
                                 {ruleDisabled
                                   ? <PowerOff className="h-3 w-3 shrink-0" />
-                                  : (assignment.person_id || assignment.agent_enabled) ? <Bot className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
+                                  : assignment.person_id ? <User className="h-3 w-3" />
+                                  : assignment.agent_enabled ? <Bot className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
                                 <span className="min-w-0 truncate">{assignment.person_name ?? assignment.agent_name ?? `agent ${assignment.agent_id ?? '?'}`}</span>
                                 {ruleDisabled && <span className="shrink-0 uppercase tracking-wide text-[9px] text-slate-500">off</span>}
                               </span>
@@ -1019,7 +1026,7 @@ export default function WorkflowGraphSection({
           ) : selectedNode ? (
             <NodeInspector
               node={selectedNode}
-              findings={graph.lint.filter(f => f.node === selectedNode.id)}
+              findings={findings.filter(f => f.node === selectedNode.id)}
               graph={graph}
               onAddTransition={(from, to) => setSelection({ kind: 'compose', draft: emptyDraft(from, to) })}
               onEditAssignment={(assignment) => setSelection({
@@ -1044,13 +1051,13 @@ export default function WorkflowGraphSection({
           ) : (
             <div className="space-y-3">
               <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Findings</p>
-              {graph.lint.length === 0 ? (
+              {findings.length === 0 ? (
                 <p className="text-sm text-slate-500">
                   Nothing to report. Select a status or transition to inspect it.
                 </p>
               ) : (
                 <ul className="max-h-[calc(100vh-16rem)] space-y-2 overflow-y-auto pr-1">
-                  {graph.lint.map((finding, index) => (
+                  {findings.map((finding, index) => (
                     <li
                       key={`${finding.code}-${index}`}
                       className="cursor-pointer rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 transition-colors hover:border-slate-600"

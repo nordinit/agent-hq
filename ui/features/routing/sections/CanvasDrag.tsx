@@ -223,7 +223,7 @@ export function AgentChip({
       } ${isDragging ? 'opacity-40' : 'cursor-grab active:cursor-grabbing'}`}
       title={enabled ? `Drag ${agentName} onto a status to assign it` : `${agentName} is disabled`}
     >
-      <span className="truncate font-medium">{agentName}</span>
+      <span className="max-w-[65%] shrink-0 truncate font-medium">{agentName}</span>
       {subtitle && <span className="ml-auto truncate text-slate-500">{subtitle}</span>}
     </button>
   );
