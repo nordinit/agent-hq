@@ -14,9 +14,12 @@ import os from 'node:os';
 import path from 'node:path';
 import artifactsRouter from './artifacts';
 import chatRouter from './chat';
+import projectFilesRouter from './project-files';
 import projectsRouter from './projects';
 import teamsRouter from './teams';
 import tasksRouter from './tasks';
+import workflowFilesRouter from './workflow-files';
+import manifest from '../domains/access/operations.generated.json';
 import { peopleRouter, publicAccountRouter } from './people';
 import { AgentHqApiClient } from '../mcp/apiClient';
 import { registerPeopleTools } from '../mcp/domains/people';
@@ -37,6 +40,8 @@ beforeEach(async () => {
   app.use('/api/v1', authenticateTestApiRequest());
   app.use('/api/v1', authorizeMcpApiRequestIfPresent);
   app.use('/api/v1/people', peopleRouter);
+  app.use('/api/v1/projects/:id/files', projectFilesRouter);
+  app.use('/api/v1/projects/:projectId/workflows/:workflowId/files', workflowFilesRouter);
   app.use('/api/v1/projects', projectsRouter);
   app.use('/api/v1/artifacts', artifactsRouter);
   app.use('/api/v1/chat', chatRouter);
@@ -594,5 +599,24 @@ it('lets workflow members organize their workflow folder but not move files out 
     if (saved[0] == null) delete process.env.AGENT_HQ_PROJECT_UPLOADS_DIR;
     if (saved[1] == null) delete process.env.AGENT_HQ_WORKFLOW_UPLOADS_DIR;
     fs.rmSync(uploads, { recursive: true, force: true });
+  }
+});
+it('opens every project file and folder route to the tenant operator, in their own tenant only', async () => {
+  const operator = await account('FilesOperator');
+  expect((await api('people/users/' + operator.id, 'PUT', { operation: 'make_operator' })).status).toBe(200);
+  const mine = (url: string, method = 'GET', body?: object) => api(url, method, body, operator.token);
+
+  expect((await mine('projects/1/files/folders', 'POST', { path: 'Specs' })).status).toBe(201);
+  expect((await mine('projects/1/files/folders')).body).toMatchObject({ folders: [{ path: 'Specs' }] });
+  expect((await mine('projects/1/workflows/11/files/folders')).status).toBe(200);
+  expect((await mine('projects/3/files/folders')).status).toBe(404);
+
+  // Each registered file route, so one added later cannot miss the operator's path rules.
+  const routes = manifest.operations.filter(route => /^\/api\/v1\/projects\/.*\/files(?:\/|$)/.test(route.path));
+  expect(routes.length).toBeGreaterThanOrEqual(24);
+  for (const route of routes) {
+    const url = route.path.replace('/api/v1/', '').replace(/:(?:id|projectId)\b/, '1').replace(':workflowId', '11').replace(':fileId', '999');
+    const { status } = await mine(url, route.method, ['GET', 'DELETE'].includes(route.method) ? undefined : {});
+    expect([route.method, url, status]).not.toEqual([route.method, url, 403]);
   }
 });

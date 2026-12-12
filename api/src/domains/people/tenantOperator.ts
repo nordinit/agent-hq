@@ -10,7 +10,7 @@ const tenantResources = [
   /^\/chat\/(?:config|canonical-session\/\d+|sessions(?:\/\d+\/messages)?|agents\/\d+\/(?:send|runtime-transcript|chat-session\/rotate)|instances\/\d+\/(?:send|abort)|attachments(?:\/\d+\/download)?)$/,
   /^\/sessions\/import\/instance\/\d+$/,
   /^\/projects(?:\/\d+(?:\/(?:archive|unarchive|cascade-check|context|jobs|metrics|audit))?)?$/,
-  /^\/projects\/\d+(?:\/workflows\/\d+)?\/files(?:\/\d+(?:\/(?:versions|download))?)?$/,
+  /^\/projects\/\d+(?:\/workflows\/\d+)?\/files(?:\/(?:folders|\d+(?:\/(?:versions|download))?))?$/,
   /^\/workflows(?:\/\d+(?:\/(?:close|complete|metrics|jobs(?:\/\d+)?|team(?:\/apply)?))?)?$/,
   /^\/(?:workflows|workflow-definitions)\/(?:config|workflow-metadata|types(?:\/[\w-]+)*)$/,
   /^\/(?:workflow-types|task-field-definitions|task-field-schemas)(?:\/[\w-]+)*$/,
