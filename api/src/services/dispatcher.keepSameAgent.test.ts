@@ -58,6 +58,7 @@ jest.mock('./repoWorkspaceDependencies', () => ({ prepareRepoWorkspaceDependenci
 import { resolveRuntime } from '../runtimes';
 import type { AgentRuntime } from '../runtimes';
 import { runDispatcher } from './dispatcher';
+import { timestampFromEpochMs } from '../lib/timestamps';
 import { reconcileAssignedAgents } from '../scheduler/reconciler';
 import { startRunInstance } from '../domains/runs/callbacks';
 import { writeTaskStatusChange } from '../domains/tasks/history';
@@ -149,6 +150,87 @@ beforeEach(async () => {
 });
 
 afterEach(async () => { await teardownTestDb(); });
+
+describe('dispatch during a provider cooldown', () => {
+  const retryAt = timestampFromEpochMs(Date.now() + 3_600_000);
+
+  async function failAgent(agentId: number, retryNotBefore: string | null, code = 'provider_limit', taskId = OTHER_TASK) {
+    const response = JSON.stringify({ runtimeEnd: { metadata: { retry_not_before: retryNotBefore } } });
+    await db.run(`INSERT INTO job_instances (tenant_id, agent_id, status, task_id, failure_code, response)
+      VALUES (1, ?, 'failed', ?, ?, ?)`, agentId, taskId, code, response);
+  }
+
+  async function expectDispatchTo(agentId: number) {
+    expect(await runDispatcher(db, 86)).toMatchObject({ dispatched: 1, errors: [] });
+    expect(await dispatchedAgentIds()).toEqual([agentId]);
+    const instanceId = await db.value<number>('SELECT id FROM job_instances WHERE task_id = ?', TASK);
+    if (!instanceId) throw new Error('Missing dispatched instance');
+    await waitForRuntimeResponse(db, instanceId);
+  }
+
+  it('skips a higher-priority agent limited on another task', async () => {
+    await failAgent(DEV_TWO, retryAt);
+    await expectDispatchTo(DEV_ONE);
+  });
+
+  it('retries the same task on the fallback once its own backoff expires', async () => {
+    await failAgent(DEV_TWO, retryAt, 'provider_limit', TASK);
+    await db.run('UPDATE tasks SET assigned_agent_id = ?, retry_count = 5, dispatched_at = ? WHERE id = ?',
+      DEV_TWO, timestampFromEpochMs(Date.now()), TASK);
+    expect(await runDispatcher(db, 86)).toMatchObject({ dispatched: 0, errors: [] });
+    await db.run('UPDATE tasks SET dispatched_at = ? WHERE id = ?', timestampFromEpochMs(Date.now() - 601_000), TASK);
+    expect(await runDispatcher(db, 86)).toMatchObject({ dispatched: 1, errors: [] });
+    expect(await dispatchedAgentIds()).toEqual([DEV_TWO, DEV_ONE]);
+    const instanceId = await db.value<number>('SELECT active_instance_id FROM tasks WHERE id = ?', TASK);
+    if (!instanceId) throw new Error('Missing fallback instance');
+    await waitForRuntimeResponse(db, instanceId);
+  });
+
+  it('waits when all agents are limited and restores priority after the reset', async () => {
+    await failAgent(DEV_TWO, retryAt);
+    await failAgent(DEV_ONE, retryAt);
+    expect(await runDispatcher(db, 86)).toMatchObject({ dispatched: 0, errors: [] });
+    expect(await dispatchedAgentIds()).toEqual([]);
+    expect(await db.value('SELECT retry_count FROM tasks WHERE id = ?', TASK)).toBe(0);
+    const now = Date.now;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + 3_601_000);
+    try {
+      await expectDispatchTo(DEV_TWO);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('respects a required owner even when another agent is available', async () => {
+    await setKeepSameAgent(true);
+    await recordTaskStatusOwner(db, { taskId: TASK, status: 'ready', agentId: DEV_TWO, source: 'dispatch' });
+    await failAgent(DEV_TWO, retryAt);
+    expect(await runDispatcher(db, 86)).toMatchObject({ dispatched: 0, errors: [] });
+    expect(await dispatchedAgentIds()).toEqual([]);
+  });
+
+  it('uses only the latest run to decide whether an agent is limited', async () => {
+    await failAgent(DEV_TWO, retryAt);
+    await db.run(`INSERT INTO job_instances (tenant_id, agent_id, status, task_id)
+      VALUES (1, ?, 'done', ?)`, DEV_TWO, OTHER_TASK);
+    await expectDispatchTo(DEV_TWO);
+  });
+
+  it('ignores a malformed response from a prior run', async () => {
+    await failAgent(DEV_TWO, retryAt);
+    await db.run("UPDATE job_instances SET response = 'invalid json' WHERE agent_id = ?", DEV_TWO);
+    await expectDispatchTo(DEV_TWO);
+  });
+
+  it.each<[string, string | null, string]>([
+    ['missing time', null, 'provider_limit'],
+    ['invalid time', 'invalid', 'provider_limit'],
+    ['unrelated failure', retryAt, 'runtime_error'],
+  ])('retains normal routing for %s', async (_, time, code) => {
+    await failAgent(DEV_TWO, time, code);
+    await expectDispatchTo(DEV_TWO);
+  });
+});
 
 describe('dispatch with Keep same agent', () => {
   it('records the agent a launched run went to as the owner of that status', async () => {

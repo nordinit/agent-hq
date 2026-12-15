@@ -302,14 +302,28 @@ async function getAgentRoutingConfig(db: Db, agentId: number): Promise<Dispatche
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-async function hasActiveInstance(db: Db, agentId: number): Promise<boolean> {
-  const row = await db.get(`
-    SELECT COUNT(*) as n
-    FROM job_instances
-    WHERE agent_id = ?
-      AND status IN ('queued', 'dispatched', 'running')
-  `, agentId) as { n: number };
-  return row.n > 0;
+// Check the latest run across tasks. A later success supersedes an earlier limit.
+// Only quota failures count, since unrelated errors can carry informational reset times.
+async function isAgentUnavailable(db: Db, agentId: number): Promise<boolean> {
+  const row = await db.get<{ busy: boolean; limit_response: string | null }>(`
+    SELECT EXISTS (
+      SELECT 1 FROM job_instances
+      WHERE agent_id = ? AND status IN ('queued', 'dispatched', 'running')
+    ) AS busy, (
+      SELECT CASE WHEN status = 'failed' AND failure_code = 'provider_limit' THEN response END
+      FROM job_instances WHERE agent_id = ?
+      ORDER BY id DESC LIMIT 1
+    ) AS limit_response
+  `, agentId, agentId);
+  if (row?.busy) return true;
+  if (!row?.limit_response) return false;
+  try {
+    const retryAt = JSON.parse(row.limit_response)?.runtimeEnd?.metadata?.retry_not_before;
+    return typeof retryAt === 'string' && (parseTimestamp(retryAt)?.getTime() ?? 0) > Date.now();
+  } catch {
+    // A legacy non-JSON response provides no usable reset time.
+    return false;
+  }
 }
 
 async function hasTaskLiveInstance(db: Db, taskId: number): Promise<boolean> {
@@ -1710,7 +1724,7 @@ async function claimTaskDispatch(db: Db, job: JobRow, task: CandidateTask, routi
       const recovery = await getAgentMcpRecovery(db, job.agent_id);
       if (recovery) { await attachRecoveryTask(db, recovery, task.id); return null; }
     }
-    if (await hasActiveInstance(db, job.agent_id) || await hasTaskLiveInstance(db, task.id)) return null;
+    if (await isAgentUnavailable(db, job.agent_id) || await hasTaskLiveInstance(db, task.id)) return null;
     // Recheck pause, retry cooldown, workflow and dependency gates on the locked
     // task. The earlier list response is only a routing candidate snapshot.
     if (!(await getAllDispatchableTasks(db, task.project_id, false)).some(row => row.id === task.id)) return null;
@@ -2245,7 +2259,7 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
       const { candidates: rules, owner: requiredOwner } = await applyKeepSameAgent(db, task, matchingRules);
 
       let dispatched = false;
-      let requiredOwnerBusy = false;
+      let requiredOwnerUnavailable = false;
       // The highest-priority candidate that was not approved to start this task. It is recorded
       // only if no candidate starts it, so a fallback start leaves no "can't start" hold or note.
       let refusal: LaunchRefusal | null = null;
@@ -2257,9 +2271,9 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
           }
           continue;
         }
-        // Skip if this rule's job agent already has an active run
-        if (await hasActiveInstance(db, rule.agent_id)) {
-          if (requiredOwner) requiredOwnerBusy = true;
+        // Busy and provider-limited agents yield to the next eligible rule.
+        if (await isAgentUnavailable(db, rule.agent_id)) {
+          if (requiredOwner) requiredOwnerUnavailable = true;
           continue;
         }
 
@@ -2344,7 +2358,7 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
       if (!dispatched && refusal) {
         await recordLaunchHold(db, { taskId: task.id, agentId: refusal.agentId, kind: refusal.kind, resourceId: refusal.resourceId, error: refusal.error });
       }
-      if (!dispatched && requiredOwner && requiredOwnerBusy) {
+      if (!dispatched && requiredOwner && requiredOwnerUnavailable) {
         await noteWaitingForStatusOwner(db, task, requiredOwner);
       }
       if (!dispatched) result.skipped++;

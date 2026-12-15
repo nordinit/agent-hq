@@ -234,6 +234,8 @@ Legacy/internal compatibility: older databases may still retain `agents.job_titl
 ### 7.2 job_instances
 Concrete runs. Key fields: id, agent_id, task_id, status, session_key, dispatched_at, started_at, completed_at, run_id, task_outcome, token_total, effective_model, payload_sent, response, error, abort_*, runtime_abort_target, worktree_path. `runtime_executions` and `runtime_checkpoints` hold the durable execution record for local CLI runs; `dispatch_context_bundles` keeps the context each run was given.
 
+If an agent's latest run failed with `failure_code = 'provider_limit'`, the dispatcher skips that agent across tasks until `response.runtimeEnd.metadata.retry_not_before` (UTC). Missing or invalid reset times leave routing unchanged. Once the task's own retry delay has elapsed, the dispatcher tries the next eligible agent in priority order. If no candidate is available or **Keep same agent** requires the limited owner, the task waits without recording another failed run. Normal priority resumes at the reset time.
+
 ### 7.3 tasks
 Key fields: id, title, description, status, priority, agent_id, project_id, workflow_id, task_type, story_points, active_instance_id, retry_count, max_retries, routing_reason, review_owner_agent_id, custom_fields_json. Lifecycle/release evidence such as review branch/commit/url, QA verified commit/tested URL, deploy commit/target/timestamp, and live verification metadata is canonical in `custom_fields_json` and exposed through task `custom_fields`.
 
