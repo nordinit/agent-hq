@@ -1,16 +1,11 @@
 'use client';
 
-import type { CustomFieldDefinition, WorkflowTypeOutcome, TaskFieldSchema, TaskRelationshipTypeConfig } from '@/lib/api';
+import type { WorkflowTypeOutcome, TaskFieldSchema, TaskRelationshipTypeConfig } from '@/lib/api';
 import { RUNTIME_FAILED_OUTCOME } from '@/lib/systemOutcomes';
 
 export type Notice = { type: 'success' | 'error'; message: string } | null;
 export type WorkflowDefinitionTab = 'overview' | 'task-statuses' | 'task-fields' | 'relationship-types' | 'outcomes' | 'metrics';
 export type WorkflowTypeForm = { key: string; name: string; description: string; keep_same_agent: boolean };
-export type FieldSchemaForm = { id?: number; task_type: string; fields: CustomFieldDefinition[] };
-export type SchemaEditorPlacement =
-  | { kind: 'default' }
-  | { kind: 'new-task-type' }
-  | { kind: 'task-type'; schemaId: number };
 export type OutcomeEditorPlacement = 'add-base' | 'add-task-type' | 'edit';
 export type RelationshipTypeForm = {
   id?: number;
@@ -47,7 +42,6 @@ export type SchemaDeleteDialogState = {
 };
 
 export const emptyWorkflowTypeForm: WorkflowTypeForm = { key: '', name: '', description: '', keep_same_agent: false };
-export const emptyField: CustomFieldDefinition = { key: '', label: '', type: 'text', required: false, options: [], help_text: '' };
 export const BACKEND_ONLY_OUTCOMES = new Set([RUNTIME_FAILED_OUTCOME]);
 export const COLOR_OPTIONS = [
   'slate', 'red', 'orange', 'amber', 'yellow', 'green', 'blue', 'indigo', 'purple', 'pink', 'rose', 'cyan', 'emerald',
@@ -93,9 +87,11 @@ export const FIELD_COLUMN_HELP = {
   code: 'The field key agents and task forms use to store the value.',
   label: 'The operator-facing name shown on task forms.',
   type: 'The kind of input users and agents provide for this field.',
-  required: 'Whether tasks must include this field before submission or gated outcomes.',
-  help: 'Allowed values and guidance shown to users and agents.',
-  actions: 'Edit or remove this field definition.',
+  required: 'Required by the schema. A unique key or reuse check also requires a value in the selected workflow.',
+  system: 'Marks this field as a system field in the schema.',
+  validation: 'Select fields list all allowed values. Number fields can set a minimum and require whole numbers.',
+  help: 'Guidance shown to users and agents alongside the field.',
+  actions: 'Edit or delete the entire schema. While editing, remove individual rows here.',
 };
 
 export const RELATIONSHIP_COLUMN_HELP = {
@@ -118,18 +114,6 @@ export const OUTCOME_COLUMN_HELP = {
   enabled: 'Whether agents can use this outcome.',
   actions: 'Edit or remove this outcome.',
 };
-
-export function emptySchemaForm(): FieldSchemaForm {
-  return { task_type: '', fields: [{ ...emptyField }] };
-}
-
-export function schemaToForm(schema: TaskFieldSchema): FieldSchemaForm {
-  return {
-    id: schema.id,
-    task_type: schema.task_type ?? '',
-    fields: schema.schema.fields?.length ? schema.schema.fields.map(field => ({ ...field, options: field.options ?? [] })) : [{ ...emptyField }],
-  };
-}
 
 export function outcomeToForm(outcome: WorkflowTypeOutcome): OutcomeForm {
   return {
@@ -195,10 +179,4 @@ export function relationshipTypeToForm(type: TaskRelationshipTypeConfig): Relati
 
 export function splitListInput(value: string): string[] {
   return value.split(/[\n,]/).map(item => item.trim()).filter(Boolean);
-}
-
-export function fieldOptionsSummary(field: CustomFieldDefinition): string {
-  const options = field.type === 'select' ? (field.options ?? []).filter(Boolean) : [];
-  if (options.length > 0) return options.join(', ');
-  return field.help_text?.trim() || 'No help text';
 }

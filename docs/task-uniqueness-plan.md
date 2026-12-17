@@ -10,6 +10,14 @@ Rules start disabled. Each applies to one tenant, project, workflow **instance**
 | Agency Lead Generation | proposal | proposal_id | crm_lead_id |
 | Operations | recurring check | Disabled | None |
 
+## Edit fields in the table
+
+Go to **Workflow Definitions → Task Fields → Field schemas**. Default fields apply to every task type. A task-type schema can add fields or override a default by using the same code. Select the pencil beside a scope to edit all of its fields in the table. Filters pause until you save or cancel.
+
+Each row shows the field code, label, type, required and system flags, options or limits, and help text. For a select field, enter one option per line. Commas inside an option are preserved. For a number field you can set a minimum and require whole numbers. **Save schema** saves all rows in that scope. Removing a row takes effect on save.
+
+Switch to **Unique task fields** to see the combined schema for a specific workflow and task type. The scope column shows which definition supplies each field. **By rule** in the Required column means a field is optional in the shared schema and required by your selected rule. Preview and apply the rule separately.
+
 ## Configure and review
 
 1. Back up the database before upgrading. Apply migration 74 through the standard migration service or run `npm run db:migrate` from the built API. Deploy the matching API and UI. No rules or business fields are seeded.

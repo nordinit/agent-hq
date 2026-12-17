@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { api, type Workflow, type WorkflowTypeConfig } from '@/lib/api';
+import { resolvedFieldRows } from '@/lib/taskFieldSchema';
+import { FieldCells, FieldHeaders, fieldTableFrame, fieldTableHeader, fieldTableStyle } from './TaskFieldsSection';
 import { apiFetch } from '@/lib/api/http';
 
 type Selection = { key_fields: string[]; check_fields: string[] };
@@ -14,7 +16,7 @@ type Preview = {
   preview_token: string;
   can_apply: boolean;
 };
-const selectClass = 'rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white';
+const selectClass = 'min-w-0 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white';
 const message = (err: unknown) => err instanceof Error ? err.message : 'Could not load task uniqueness.';
 
 export function TaskUniquenessSection({ definition }: { definition: WorkflowTypeConfig }) {
@@ -32,9 +34,35 @@ export function TaskUniquenessSection({ definition }: { definition: WorkflowType
 
   return (
     <section className="space-y-4 rounded-xl border border-slate-800 p-4 text-sm text-slate-300">
-      <h3 className="font-semibold text-white">Unique task fields</h3>
-      <p>Choose a workflow and task type. A unique key identifies one task across all statuses, including closed tasks.
-        Selected fields become required and read-only after creation. Check fields must also match when reusing a task.</p>
+      <div className="space-y-1">
+        <h3 className="font-semibold text-white">Unique task fields</h3>
+        <p>Choose one workflow and task type. The rule covers every status, including closed tasks.</p>
+      </div>
+      <dl className="grid gap-4 sm:grid-cols-2">
+        <div className="border-l-2 border-amber-400/70 pl-3">
+          <dt className="font-semibold text-amber-300">Unique key</dt>
+          <dd>Which task is this? All key fields together identify one task. If any key value differs, a new task can be created.</dd>
+        </div>
+        <div className="border-l-2 border-sky-400/70 pl-3">
+          <dt className="font-semibold text-sky-300">Check on reuse</dt>
+          <dd>Is it safe to reuse this task? When the key matches, every check must also match. A mismatch blocks the request and leaves the task unchanged.</dd>
+        </div>
+      </dl>
+      <details className="rounded-lg bg-slate-950/50 px-3 py-2">
+        <summary className="cursor-pointer font-medium text-slate-200">Example · One ticket, two accounts</summary>
+        <p className="mt-3">Ticket 500 already belongs to account A. Ticket number is the unique key and account is checked on reuse.</p>
+        <table className="my-2 w-full text-left text-xs [&_td]:py-1.5 [&_th]:py-1.5 [&_th]:pr-3">
+          <thead className="text-slate-400"><tr><th>Ticket</th><th>Account</th><th>Result when reuse is requested</th></tr></thead>
+          <tbody className="divide-y divide-slate-700">
+            <tr><td>500</td><td>A</td><td>Reuse the existing task, even if closed.</td></tr>
+            <tr><td>500</td><td>B</td><td>Reject the conflict. No task is created or changed.</td></tr>
+            <tr><td>501</td><td>A</td><td>Create a new task for the new ticket.</td></tr>
+          </tbody>
+        </table>
+        <p>If you make both fields part of the key, ticket 500 can have a separate task for each account.</p>
+      </details>
+      <p className="text-xs text-slate-400">Both roles require a value at creation and lock it afterward. Choose up to eight fields per role.
+        By default, duplicates are rejected. Callers can request reuse with <code>on_duplicate=&quot;reuse&quot;</code>.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1">Workflow
           <select className={selectClass} value={workflow} onChange={e => setWorkflow(e.target.value)}>
@@ -51,12 +79,13 @@ export function TaskUniquenessSection({ definition }: { definition: WorkflowType
       </div>
       {error && <p role="alert" className="text-red-300">{error}</p>}
       {workflow && type && <RuleEditor key={JSON.stringify([workflow, type, definition.field_schemas])}
+        rows={resolvedFieldRows(definition.field_schemas, type)}
         endpoint={`/api/v1/workflows/${workflow}/task-uniqueness/${encodeURIComponent(type)}`} />}
     </section>
   );
 }
 
-function RuleEditor({ endpoint }: { endpoint: string }) {
+function RuleEditor({ endpoint, rows }: { endpoint: string; rows: ReturnType<typeof resolvedFieldRows> }) {
   const [config, setConfig] = useState<Config>();
   const [draft, setDraft] = useState<Selection>({ key_fields: [], check_fields: [] });
   const [preview, setPreview] = useState<Preview>();
@@ -101,24 +130,46 @@ function RuleEditor({ endpoint }: { endpoint: string }) {
     }
   }
   if (!config) return error ? <p role="alert" className="text-red-300">{error}</p> : <p>Loading rule…</p>;
-  if (!config.fields.length) return <p>Add text, number, select or checkbox fields to configure a key.</p>;
+  if (!rows.length) return <p>No fields yet. Add fields under Field schemas before setting a rule.</p>;
+  const eligible = new Set(config.fields.map(field => field.key));
   const disable = draft.key_fields.length === 0;
+  const invalid = disable && draft.check_fields.length > 0;
   return (
     <div className="space-y-3">
-      <p>Current key · {config.key_fields.join(' + ') || 'Disabled'} · Check on reuse · {config.check_fields.join(', ') || 'None'}</p>
-      <div className="grid gap-2 md:grid-cols-2">
-        {config.fields.map(({ key, label }) => (
-          <label key={key} className="flex items-center justify-between gap-2 rounded-lg bg-slate-950/50 p-2">
-            <span>{label} <span className="block text-xs text-slate-400">{key}</span></span>
-            <select disabled={busy} className={selectClass} onChange={e => choose(key, e.target.value)}
-              value={draft.key_fields.includes(key) ? 'key_fields' : draft.check_fields.includes(key) ? 'check_fields' : ''}>
-              <option value="">Unused</option>
-              <option value="key_fields">Unique key</option>
-              <option value="check_fields">Check on reuse</option>
-            </select>
-          </label>
-        ))}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+        <p>Saved key · <code className="text-amber-300">{config.key_fields.join(' + ') || 'Disabled'}</code></p>
+        <p>Saved checks · <code className="text-sky-300">{config.check_fields.join(', ') || 'None'}</code></p>
       </div>
+      <div className={fieldTableFrame}>
+        <table className={fieldTableStyle} aria-label="Resolved task fields and uniqueness roles">
+          <thead className={fieldTableHeader}><tr>
+            <th scope="col">Uniqueness</th>
+            <FieldHeaders />
+          </tr></thead>
+          <tbody>
+            {rows.map(({ field, scope }) => (
+              <tr key={field.key} className="border-b border-slate-700/60 align-top last:border-0">
+                <td>
+                  {eligible.has(field.key) ? (
+                    <select disabled={busy} aria-label={`Uniqueness for ${field.key}`}
+                      className={selectClass} onChange={e => choose(field.key, e.target.value)}
+                      value={draft.key_fields.includes(field.key) ? 'key_fields' : draft.check_fields.includes(field.key) ? 'check_fields' : ''}>
+                      <option value="">Unused</option>
+                      <option value="key_fields" disabled={draft.key_fields.length >= 8 && !draft.key_fields.includes(field.key)}>Unique key</option>
+                      <option value="check_fields" disabled={draft.check_fields.length >= 8 && !draft.check_fields.includes(field.key)}>Check on reuse</option>
+                    </select>
+                  ) : <span className="text-slate-400">Ineligible type</span>}
+                </td>
+                <td className="font-mono text-amber-300">{scope}</td>
+                <FieldCells field={field} requiredByRule={draft.key_fields.includes(field.key) || draft.check_fields.includes(field.key)} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-slate-400">“By rule” means your selection requires a field that the shared schema leaves optional.
+        Text, select, number and checkbox fields are eligible.</p>
+      {invalid && <p role="alert" className="text-amber-300">Choose a unique key or clear all checks to disable the rule.</p>}
       {error && <p role="alert" className="text-red-300">{error}</p>}
       {saved && <p role="status" className="text-emerald-300">Rule saved.</p>}
       {preview && <div role="status" className="space-y-1">
@@ -127,9 +178,9 @@ function RuleEditor({ endpoint }: { endpoint: string }) {
         {disable && <p>Disabling allows duplicate tasks and stops reuse. Existing tasks will be preserved.</p>}
       </div>}
       <div className="flex gap-2">
-        <Button size="sm" variant="secondary" disabled={busy || (disable && (!config.key_fields.length || !!draft.check_fields.length))}
+        <Button size="sm" variant="secondary" disabled={busy || invalid || (disable && !config.key_fields.length)}
           onClick={() => submit(false)}>Preview changes</Button>
-        {preview?.can_apply && <Button size="sm" disabled={busy} onClick={() => submit(true)}>{disable ? 'Disable rule' : 'Apply rule'}</Button>}
+        {preview?.can_apply && <Button size="sm" variant={disable ? 'danger' : 'primary'} disabled={busy} onClick={() => submit(true)}>{disable ? 'Disable rule' : 'Apply rule'}</Button>}
       </div>
     </div>
   );

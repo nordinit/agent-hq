@@ -9,6 +9,7 @@ import { SectionHeader, SCOPE_CARD_CLASS } from '@/components/workflowConfig';
 import { AlertTriangle, ChevronDown, Plus, Save, Trash2, Workflow, X } from 'lucide-react';
 import { TaskStatusesTable } from './sections/TaskStatusesSection';
 import { TaskUniquenessSection } from './sections/TaskUniquenessSection';
+import { emptyField, schemaPayload, type FieldSchemaForm } from '@/lib/taskFieldSchema';
 import { TaskFieldSchemasTable } from './sections/TaskFieldsSection';
 import { RelationshipTypesTable } from './sections/RelationshipTypesSection';
 import { RunOutcomesTable } from './sections/RunOutcomesSection';
@@ -16,22 +17,17 @@ import MetricsScopeSummary from '@/features/metrics/MetricsScopeSummary';
 import {
   BACKEND_ONLY_OUTCOMES,
   TAB_HELP,
-  emptyField,
   emptyOutcomeForm,
   emptyRelationshipTypeForm,
-  emptySchemaForm,
   emptyWorkflowTypeForm,
   outcomeToForm,
   relationshipTypeToForm,
-  schemaToForm,
   splitListInput,
-  type FieldSchemaForm,
   type Notice,
   type OutcomeEditorPlacement,
   type OutcomeForm,
   type RelationshipTypeForm,
   type SchemaDeleteDialogState,
-  type SchemaEditorPlacement,
   type WorkflowDefinitionTab,
   type WorkflowTypeForm,
 } from './workflowDefinitionShared';
@@ -46,7 +42,7 @@ export default function WorkflowDefinitionsPage() {
   const [workflowTypeForm, setWorkflowTypeForm] = useState<WorkflowTypeForm>(emptyWorkflowTypeForm);
   const [taskTypesText, setTaskTypesText] = useState('');
   const [schemaEditor, setSchemaEditor] = useState<FieldSchemaForm | null>(null);
-  const [schemaEditorPlacement, setSchemaEditorPlacement] = useState<SchemaEditorPlacement | null>(null);
+  const [showUniqueness, setShowUniqueness] = useState(false);
   const [outcomeEditor, setOutcomeEditor] = useState<OutcomeForm | null>(null);
   const [outcomeEditorPlacement, setOutcomeEditorPlacement] = useState<OutcomeEditorPlacement | null>(null);
   const [relationshipTypeEditor, setRelationshipTypeEditor] = useState<RelationshipTypeForm | null>(null);
@@ -106,7 +102,7 @@ export default function WorkflowDefinitionsPage() {
     setTaskTypesText(selectedWorkflowType.task_types.map(taskType => taskType.task_type).join('\n'));
     setCreatingWorkflowType(false);
     setSchemaEditor(null);
-    setSchemaEditorPlacement(null);
+    setShowUniqueness(false);
     setOutcomeEditor(null);
     setOutcomeEditorPlacement(null);
     setRelationshipTypeEditor(null);
@@ -187,31 +183,6 @@ export default function WorkflowDefinitionsPage() {
 
   const setSuccess = (message: string) => setNotice({ type: 'success', message });
   const setError = (error: unknown) => setNotice({ type: 'error', message: error instanceof Error ? error.message : String(error) });
-
-  const closeSchemaEditor = () => {
-    setSchemaEditor(null);
-    setSchemaEditorPlacement(null);
-  };
-
-  const editDefaultSchema = (schema: FieldSchemaForm) => {
-    setSchemaEditor(schema);
-    setSchemaEditorPlacement({ kind: 'default' });
-  };
-
-  const editTaskTypeSchema = (schema: TaskFieldSchema) => {
-    setSchemaEditor(schemaToForm(schema));
-    setSchemaEditorPlacement({ kind: 'task-type', schemaId: schema.id });
-  };
-
-  const startNewBaseSchema = () => {
-    setSchemaEditor(emptySchemaForm());
-    setSchemaEditorPlacement({ kind: 'default' });
-  };
-
-  const startNewOverrideSchema = () => {
-    setSchemaEditor(emptySchemaForm());
-    setSchemaEditorPlacement({ kind: 'new-task-type' });
-  };
 
   const closeOutcomeEditor = () => {
     setOutcomeEditor(null);
@@ -323,38 +294,16 @@ export default function WorkflowDefinitionsPage() {
 
   const saveSchema = async () => {
     if (!selectedWorkflowType || !schemaEditor) return;
-    const editingTaskTypeSchema = schemaEditorPlacement?.kind === 'new-task-type' || schemaEditorPlacement?.kind === 'task-type';
-    if (editingTaskTypeSchema && !schemaEditor.task_type.trim()) {
-      setNotice({ type: 'error', message: 'Task type is required for a task-type schema.' });
-      return;
-    }
     setSaving('schema');
     try {
-      const payload = {
-        task_type: schemaEditor.task_type.trim() || null,
-        schema: {
-          fields: schemaEditor.fields
-            .filter(field => field.key?.trim())
-            .map(field => ({
-              key: field.key?.trim(),
-              label: field.label?.trim(),
-              type: field.type,
-              required: Boolean(field.required),
-              options: field.type === 'select' ? (field.options ?? []).map(option => option.trim()).filter(Boolean) : undefined,
-              help_text: field.help_text?.trim(),
-              system: Boolean(field.system),
-              minimum: field.type === 'number' ? field.minimum : undefined,
-              integer: field.type === 'number' ? field.integer : undefined,
-            })),
-        },
-      };
+      const payload = schemaPayload(schemaEditor);
       if (schemaEditor.id) {
         await api.updateTaskFieldSchema(selectedWorkflowType.key, schemaEditor.id, payload);
       } else {
         await api.createTaskFieldSchema(selectedWorkflowType.key, payload);
       }
       await load(selectedWorkflowType.key);
-      closeSchemaEditor();
+      setSchemaEditor(null);
       setSuccess('Saved field schema.');
     } catch (error) {
       setError(error);
@@ -489,7 +438,6 @@ export default function WorkflowDefinitionsPage() {
     try {
       await api.deleteTaskFieldSchema(selectedWorkflowType.key, schema.id);
       await load(selectedWorkflowType.key);
-      if (schemaEditor?.id === schema.id) closeSchemaEditor();
       closeDeleteSchemaDialog();
       setSuccess('Deleted field schema.');
     } catch (error) {
@@ -498,57 +446,6 @@ export default function WorkflowDefinitionsPage() {
       setSaving(null);
     }
   };
-
-  const schemaEditorIsTaskType = schemaEditorPlacement?.kind === 'new-task-type' || schemaEditorPlacement?.kind === 'task-type';
-  const schemaEditorPanel = schemaEditor ? (
-    <div className="space-y-4 rounded-xl border border-amber-500/30 bg-slate-900/80 p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h3 className="font-semibold text-white">
-            {schemaEditor.id
-              ? (schemaEditor.task_type.trim() ? `Edit ${schemaEditor.task_type.trim()} task-type schema` : 'Edit default task field schema')
-              : (schemaEditorPlacement?.kind === 'new-task-type' ? 'New task-type schema' : (schemaEditor.task_type.trim() ? `New ${schemaEditor.task_type.trim()} task-type schema` : 'New task field schema'))}
-          </h3>
-          <p className="mt-1 text-sm text-slate-400">
-            {schemaEditorIsTaskType
-              ? 'Enter the task type this schema should apply to.'
-              : 'Leave task type blank to edit the default task field schema.'}
-          </p>
-        </div>
-        <Button size="sm" variant="ghost" onClick={closeSchemaEditor}>Close</Button>
-      </div>
-      <input className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" placeholder={schemaEditorIsTaskType ? 'Task type for this schema' : 'Task type for a task-type schema, or leave blank for the default task field schema'} value={schemaEditor.task_type} onChange={e => setSchemaEditor(editor => editor ? { ...editor, task_type: e.target.value } : editor)} />
-      <div className="space-y-3">
-        {schemaEditor.fields.map((field, index) => (
-          <div key={index} className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
-            <div className="grid gap-3 md:grid-cols-2">
-              <input className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" placeholder="field key" value={field.key ?? ''} onChange={e => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.map((item, itemIndex) => itemIndex === index ? { ...item, key: e.target.value } : item) } : editor)} />
-              <input className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" placeholder="label" value={field.label ?? ''} onChange={e => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.map((item, itemIndex) => itemIndex === index ? { ...item, label: e.target.value } : item) } : editor)} />
-            </div>
-            <div className="grid gap-3 md:grid-cols-3">
-              <select className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" value={field.type ?? 'text'} onChange={e => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.map((item, itemIndex) => itemIndex === index ? { ...item, type: e.target.value, options: e.target.value === 'select' ? (item.options ?? []) : [] } : item) } : editor)}>
-                {['text', 'textarea', 'url', 'select', 'number', 'checkbox'].map(type => <option key={type} value={type}>{type}</option>)}
-              </select>
-              <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={Boolean(field.required)} onChange={e => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.map((item, itemIndex) => itemIndex === index ? { ...item, required: e.target.checked } : item) } : editor)} />Required</label>
-              <Button size="sm" variant="ghost" onClick={() => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.filter((_, itemIndex) => itemIndex !== index).length ? editor.fields.filter((_, itemIndex) => itemIndex !== index) : [{ ...emptyField }] } : editor)}><Trash2 className="h-3.5 w-3.5" />Remove</Button>
-            </div>
-            <input className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" placeholder="help text" value={field.help_text ?? ''} onChange={e => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.map((item, itemIndex) => itemIndex === index ? { ...item, help_text: e.target.value } : item) } : editor)} />
-            {field.type === 'number' && <div className="flex gap-4">
-              <label className="text-sm text-slate-300">Minimum <input type="number" aria-label="Minimum numeric value" className="ml-2 w-24 rounded bg-slate-900 p-1" value={field.minimum ?? ''} onChange={e => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.map((item, itemIndex) => itemIndex === index ? { ...item, minimum: e.target.value === '' ? undefined : Number(e.target.value) } : item) } : editor)} /></label>
-              <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={Boolean(field.integer)} onChange={e => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.map((item, itemIndex) => itemIndex === index ? { ...item, integer: e.target.checked } : item) } : editor)} />Whole numbers only</label>
-            </div>}
-            {field.type === 'select' && (
-              <input className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" placeholder="options, comma separated" value={(field.options ?? []).join(', ')} onChange={e => setSchemaEditor(editor => editor ? { ...editor, fields: editor.fields.map((item, itemIndex) => itemIndex === index ? { ...item, options: e.target.value.split(',').map(option => option.trim()).filter(Boolean) } : item) } : editor)} />
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="flex gap-2">
-        <Button size="sm" variant="secondary" onClick={() => setSchemaEditor(editor => editor ? { ...editor, fields: [...editor.fields, { ...emptyField }] } : editor)}><Plus className="h-3.5 w-3.5" />Add field</Button>
-        <Button size="sm" variant="primary" loading={saving === 'schema'} onClick={saveSchema}>Save schema</Button>
-      </div>
-    </div>
-  ) : null;
 
   const relationshipTypeEditorPanel = relationshipTypeEditor ? (
     <div className="space-y-4 rounded-xl border border-amber-500/30 bg-slate-900/80 p-4">
@@ -891,36 +788,38 @@ export default function WorkflowDefinitionsPage() {
               <SectionHeader
                 label="Task Fields"
                 help={TAB_HELP['task-fields']}
-                actions={(
-                  <>
+                actions={!schemaEditor && (
+                  <div className="flex gap-1 rounded-lg border border-slate-700 bg-slate-950/50 p-1">
+                    <Button size="sm" aria-pressed={!showUniqueness} variant={showUniqueness ? 'ghost' : 'secondary'}
+                      onClick={() => setShowUniqueness(false)}>Field schemas</Button>
+                    <Button size="sm" aria-pressed={showUniqueness} variant={showUniqueness ? 'secondary' : 'ghost'}
+                      onClick={() => setShowUniqueness(true)}>Unique task fields</Button>
+                  </div>
+                )}
+              />
+              {showUniqueness ? (
+                <TaskUniquenessSection key={selectedWorkflowType.key} definition={selectedWorkflowType} />
+              ) : (
+                <>
+                  {!schemaEditor && <div className="flex flex-wrap items-center gap-2">
+                    <p className="mr-auto max-w-xl text-sm text-slate-400">
+                      Default fields apply to every task type. A task type can add fields or override a default with the same code.
+                    </p>
                     {!baseFieldSchema && (
-                      <Button size="sm" variant="secondary" onClick={startNewBaseSchema} disabled={schemaEditorPlacement?.kind === 'default'}>
+                      <Button size="sm" onClick={() => setSchemaEditor({ task_type: null, fields: [emptyField] })}>
                         <Plus className="h-3.5 w-3.5" /> Create default schema
                       </Button>
                     )}
-                    <Button size="sm" variant="secondary" onClick={startNewOverrideSchema} disabled={schemaEditorPlacement?.kind === 'new-task-type'}>
+                    <Button size="sm" onClick={() => setSchemaEditor({ task_type: '', fields: [emptyField] })}>
                       <Plus className="h-3.5 w-3.5" /> Add task-type schema
                     </Button>
-                  </>
-                )}
-                actionsClassName="flex flex-wrap gap-2"
-              />
-
-              <TaskFieldSchemasTable
-                schemas={fieldSchemasForTable}
-                emptyMessage="No task field schemas configured yet."
-                editorPanel={schemaEditorPanel}
-                editingDefault={schemaEditorPlacement?.kind === 'default'}
-                editingSchemaId={schemaEditorPlacement?.kind === 'task-type' ? schemaEditorPlacement.schemaId : null}
-                addingTaskTypeSchema={schemaEditorPlacement?.kind === 'new-task-type'}
-                onEdit={schema => {
-                  if (schema.task_type == null) editDefaultSchema(schemaToForm(schema));
-                  else editTaskTypeSchema(schema);
-                }}
-                onDelete={openDeleteSchemaDialog}
-                saving={saving}
-              />
-              <TaskUniquenessSection key={selectedWorkflowType.key} definition={selectedWorkflowType} />
+                  </div>}
+                  <TaskFieldSchemasTable key={selectedWorkflowType.key} schemas={fieldSchemasForTable}
+                    taskTypes={selectedWorkflowType.task_types.flatMap(t => t.task_type ? [t.task_type] : [])}
+                    editor={schemaEditor} onChange={setSchemaEditor} onSave={saveSchema}
+                    onDelete={openDeleteSchemaDialog} saving={saving} />
+                </>
+              )}
             </div>
           )}
 
