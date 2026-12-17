@@ -17,11 +17,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const shared = path !== '/login';
   const [session, setSession] = useState<Session>(),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
+    const controller = new AbortController();
     if (shared)
-      call<Session>('me')
+      call<Session>('me', 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]))
         .then((s) => {
           if (current) {
             setSession(s);
@@ -29,14 +31,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           }
         })
         .catch((e) => {
-          if (current) setError(e.message);
+          if (current) setError(e.name === 'TimeoutError' ? 'Session check timed out.' : e.message);
         });
     return () => {
       current = false;
+      controller.abort();
     };
-  }, [shared]);
+  }, [shared, attempt]);
   if (path === '/login') return <main className="flex-1 min-h-0 overflow-y-auto">{children}</main>;
-  if (shared && !session) return <main className="p-5">{error || 'Loading…'}</main>;
+  if (shared && !session) return <main className="p-5">{error ? <>{error} <button className="underline" onClick={() => { setError(''); setAttempt(n => n + 1); }}>Retry</button></> : 'Loading…'}</main>;
   const person = shared && session && session.id !== null ? session : null;
   return (
     <PersonalSession.Provider value={person}>

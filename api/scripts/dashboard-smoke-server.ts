@@ -1,6 +1,7 @@
 /** Disposable dashboard preview. All records are synthetic; never uses a saved database. */
 import express from 'express';
 import cors from 'cors';
+import { getDb } from '../src/db/client';
 import { setupTestDb, teardownTestDb } from '../src/db/testDb';
 import { dropWorkerDatabase } from '../src/db/pg/testFixture';
 import { seedMetricsScenario } from '../src/domains/metrics/testScenario';
@@ -81,6 +82,7 @@ async function main() {
   const app = express(); app.use(cors()); app.use(express.json({ limit: '10mb' }));
   if(process.env.DASHBOARD_SMOKE_ROUTING_FAILURE==='1')app.get('/api/v1/metrics/catalog/routing',(_req,res)=>res.status(503).json({code:'smoke_routing_failure',error:'Synthetic routing discovery failure.'}));
   app.use('/api/v1/metrics', metricsRouter);
+  app.get('/api/v1/people/me', (_req, res) => res.json({id:null, name:'Preview', tenant_operator:true, owner:true, work:true, manage:true}));
   app.get('/api/v1/projects', async (_req, res) => res.json(await db.all('SELECT id,name,tenant_id FROM projects WHERE tenant_id=1')));
   app.get('/api/v1/tenants', async (_req, res) => res.json(await db.all('SELECT * FROM tenants WHERE id=1')));
   app.get('/api/v1/setup/status', (_req, res) => res.json({ onboarding_completed: true, hasProjects: true, onboarding_provider_gate_passed: true }));
@@ -88,7 +90,7 @@ async function main() {
   app.get('/api/v1/tasks/completed-recent', (_req, res) => res.json({ tasks: [], total: 0 }));
   app.get('/api/v1/agents', (_req, res) => res.json([]));
   app.get('/api/v1/notifications', (_req, res) => res.json([]));
-  const stopCapture = startMetricsCaptureWorker(db), stopQueries = startMetricsQueryWorker(db);
+  const stopCapture = startMetricsCaptureWorker(db), stopQueries = startMetricsQueryWorker(getDb());
   const server = app.listen(56183, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   console.log(JSON.stringify({ api_url: 'http://127.0.0.1:56183', preview_url: `http://127.0.0.1:3560/?dashboard=${dashboard.id}`, database: 'disposable synthetic fixture' }));

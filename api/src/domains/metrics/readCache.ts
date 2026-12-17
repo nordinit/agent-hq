@@ -14,7 +14,12 @@ export function cachedMetricsReads(db: Db, cache: MetricsReadCache): Db {
           const key = contentHash({ method: property, sql, params });
           let result = cache.get(key);
           if (!result) {
-            result = target[property](sql, ...params).catch(error => { cache.delete(key); throw error; });
+            result = target[property](sql, ...params).catch(error => {
+              // Keep a failed read for this snapshot only. Retrying the same
+              // statement in each card's savepoint multiplies the timeout.
+              if (error?.code !== '57014' && error?.code !== '55P03') cache.delete(key);
+              throw error;
+            });
             cache.set(key, result);
           }
           return result;

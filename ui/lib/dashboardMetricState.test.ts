@@ -29,3 +29,10 @@ test('a failed refresh retains the previous value with an explicit error, while 
   assert.equal(retry.data.searches.error, undefined);
   assert.equal(retry.data.searches.result, result);
 });
+
+test('a transient refresh failure neither revives expired evidence nor retains a value older than five minutes',()=>{
+  const failed = {busy:false,error:'Timed out'};
+  const stale = { ...result, as_of:new Date(Date.now()-301000).toISOString() };
+  const expired = { ...result, as_of:new Date().toISOString(), expires_at:new Date(Date.now()-1).toISOString() };
+  for(const prior of [stale,expired]) assert.equal(finishDashboardMetric({busy:false,result:prior},failed).result,undefined);
+});

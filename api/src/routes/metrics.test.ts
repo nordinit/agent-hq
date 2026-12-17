@@ -56,6 +56,25 @@ test('large routing catalogs paginate while dashboard metadata and calculations 
 test.each(['/catalog/routing?limit=201','/catalog/routing?limit=0','/catalog/routing?offset=-1','/catalog/routing?offset=1.5','/catalog/routing?offset=nope','/catalog?routing_limit=201','/catalog?include_routing=nope'])('rejects invalid catalog pagination: %s',async path=>{
   expect((await request(path)).status).toBe(400);
 });
+test('dashboard jobs enforce project access, return verified summaries and honor proof retention',async()=>{
+  const metric=await saveMetric();
+  await db.run('INSERT INTO telemetry_settings(tenant_id,query_retention_hours) VALUES(1,3)');
+  const dashboard={revision:'saved-page'};
+  const card={binding_id:'total',query:{metric_revision_id:metric.latest_revision_id,scope:{project_id:11}}};
+  const batch=(project:number,job_id?:string)=>request('/queries/batch',{dashboard,queries:[{...card,job_id}]},{project});
+  const cold=await batch(11);
+  expect(cold.status).toBe(200);
+  const {job_id}=cold.body.results[0];
+  expect(job_id).toBeTruthy();
+  await runMetricsQueryJobs(db);
+  const ready=await batch(11,job_id);
+  const result=ready.body.results[0].response;
+  expect(result).toMatchObject({value:210,query_id:job_id});
+  expect(result.contributors).toBeUndefined();
+  expect(Date.parse(result.expires_at)-Date.now()).toBeGreaterThan(2*3600000);
+  expect((await batch(11)).body.results[0].response.query_id).toEqual(job_id);
+  expect((await batch(12,job_id)).body.results[0].response).toBeUndefined();
+});
 test('optional routing discovery failure does not block metadata or metric evaluation',async()=>{
   const failure=jest.spyOn(routingCatalog,'getMetricsRoutingCatalog').mockRejectedValue(new Error('routing unavailable'));
   try{

@@ -4,13 +4,14 @@ import type { Db } from '../../db/adapter/types';
 import { MetricsError, type MetricsAccess, type MetricsScope, scopeSchema, resolveScope, intersectScopes, bindingRank } from './access';
 import { contentHash, getMetricsCatalog, type MetricsField } from './catalog';
 import { compileDefinition, getRevision, listBindings, winningBinding, validateComparison, getDefinition } from './definitions';
-import { loadMetricData, isoTimestamp } from './data';
+import { dashboardReadGroup, loadMetricData, isoTimestamp, type DashboardInputs } from './data';
+import { dashboardBatch, dashboardOptions } from './dashboardQueries';
 import { cachedMetricsReads, type MetricsReadCache } from './readCache';
 import { MetricsDefinitionError } from './contracts';
 import { drainMetricsOutbox } from './capture';
 import { compileSignalPredicates } from './signals';
 import { enforceMetricsRetention } from './retention';
-import { evaluateMetric, rollupRatios, parseMetricDefinition } from './evaluator';
+import { evaluateMetric, rollupRatios, parseMetricDefinition, validateMetricDefinition } from './evaluator';
 import type { MetricDefinition, MetricResult, Predicate, ValueExpression } from './contracts';
 import { publishWithSources, retainSources, verifySources, type SourceReference } from './sources';
 
@@ -159,7 +160,7 @@ const publicResult=(result:any):any=>{
   const {contributors,...visible}=result;
   return {...visible,...(Array.isArray(result.results)?{results:result.results.map(publicResult)}:{})};
 };
-async function evaluatePlans(db:Db,access:MetricsAccess,planned:Awaited<ReturnType<typeof planQuery>>,input:ReturnType<typeof temporalQuery>,entityLimit:number,options:{reads?:MetricsReadCache;currentValidated?:boolean}={}){
+async function evaluatePlans(db:Db,access:MetricsAccess,planned:Awaited<ReturnType<typeof planQuery>>,input:ReturnType<typeof temporalQuery>,entityLimit:number,options:{reads?:MetricsReadCache;currentValidated?:boolean;shared?:DashboardInputs}={}){
   const results:any[]=[],tasks=new Set<number>(),projects=new Set<number>();
   const sources=new Map<string,SourceReference>();
   if(!options.currentValidated&&planned.plans.some(plan=>plan.definition.time_basis==='current')&&Date.now()-Date.parse(input.as_of)>5000)throw new MetricsError('unsupported_operation','Historical as_of is unavailable for current inventory. Query recorded milestones or open the retained result.');
@@ -171,7 +172,7 @@ async function evaluatePlans(db:Db,access:MetricsAccess,planned:Awaited<ReturnTy
     const dataDb=cachedMetricsReads(tx,reads);
     for(const plan of planned.plans){
       const period=plan.window??input;
-      const data=await loadMetricData(dataDb,access,plan.scope,plan.definition,plan.fields,input.as_of,entityLimit,plan.allowed_task_ids);
+      const data=await loadMetricData(dataDb,access,plan.scope,plan.definition,plan.fields,input.as_of,entityLimit,plan.allowed_task_ids,options.shared);
       const result=evaluateMetric({definition:plan.definition,entities:data.entities,observations:data.observations,catalog:plan.fields,as_of:input.as_of,from:period.from,to:period.to,timezone:period.timezone??input.timezone,data_revision:data.dataRevision,max_samples:entityLimit,max_observations:Math.min(250000,entityLimit*20),filter:data.scopePredicate});
       // A positive observed event is usable evidence, but an empty projection
       // during an outage (or an uncovered old interval) cannot establish zero.
@@ -250,19 +251,28 @@ async function executeQuery(db:Db,access:MetricsAccess,planned:Awaited<ReturnTyp
   });
   return publicResult(result);
 }
-const batchSchema=z.object({queries:z.array(z.object({binding_id:z.string().min(1).max(200),query:metricsQuerySchema}).strict()).min(1).max(10)}).strict();
+const batchSchema=z.object({
+  queries:z.array(z.object({binding_id:z.string().min(1).max(200),query:metricsQuerySchema,job_id:z.string().uuid().optional()}).strict()).min(1).max(10),
+  dashboard:dashboardOptions.optional(),
+}).strict();
 function batchError(error:unknown) {
   if(error instanceof MetricsError)return {code:error.code,message:error.message};
   if(error instanceof MetricsDefinitionError)return {code:error.code,message:error.message};
   if(error instanceof z.ZodError)return {code:'invalid_definition',message:'The metrics request is invalid.'};
-  if((error as any)?.code==='57014')return {code:'query_limit_exceeded',message:'The query exceeded its time budget. Narrow the scope or request a background evaluation.'};
+  if(['57014','55P03'].includes((error as any)?.code))return {code:'query_limit_exceeded',reason:'timeout',message:'The query exceeded its time budget. Narrow the scope or request a background evaluation.'};
   throw error;
 }
 /** One snapshot and raw-read cache; each binding retains its own result/proof ID. */
-export async function queryMetricsBatch(db:Db,access:MetricsAccess,raw:unknown) {
+export async function queryMetricsBatch(db:Db,access:MetricsAccess,raw:unknown,signal?:AbortSignal) {
   const input=batchSchema.parse(raw);
   if(new Set(input.queries.map(item=>item.binding_id)).size!==input.queries.length)throw new MetricsError('invalid_definition','Batch binding IDs must be unique.');
   if(input.queries.some(({query})=>!query.metric_revision_id||query.background))throw new MetricsError('invalid_definition','Dashboard batches require interactive metric revisions.');
+  if(input.dashboard){
+    const result=await dashboardBatch(db,access,input.queries,input.dashboard,signal);
+    if(!input.queries[0].job_id&&result.results.some(item=>item.job_id)) wakeWorkers.get(db)?.();
+    return result;
+  }
+  if(input.queries.some(item=>item.job_id))throw new MetricsError('invalid_definition','Job IDs require dashboard mode.');
   await drainMetricsOutbox(db,{tenantId:access.tenantId,batchSize:1000});
   const catalogs=new Map<string,Awaited<ReturnType<typeof getMetricsCatalog>>>();
   const planned:Array<{binding_id:string;plan?:Awaited<ReturnType<typeof planQuery>>;error?:ReturnType<typeof batchError>}>=[];
@@ -355,15 +365,122 @@ export async function listSnapshots(db:Db,access:MetricsAccess,reportId?:string)
   return {snapshots:visible};
 }
 
+interface DashboardJob {
+  id:string;
+  request:{input:MetricsQuery;access:MetricsAccess};
+  expires_at:Date;
+}
+
+/** Prepare one repeatable-read snapshot for related cards. Publish after
+ * releasing it, so proof writes cannot hold a tenant lock while a sibling
+ * reads history. Each committed result can be polled independently. */
+async function runDashboardGroup(db:Db,jobs:DashboardJob[],claim:string){
+  const {access}=jobs[0].request;
+  const tenant=access.tenantId;
+  const fail=async(job:DashboardJob,error:unknown)=>{
+    let safe;
+    try{safe=batchError(error);}
+    catch{safe={code:'query_failed',message:'Calculation failed. Retry this card.'};}
+    if('reason' in safe&&safe.reason==='timeout')safe={code:'dashboard_timeout',message:'This calculation timed out. Retry or narrow the scope.'};
+    await db.run("UPDATE telemetry_query_results SET state='failed',error=?::jsonb,lease_until=NULL WHERE tenant_id=? AND id=? AND state='running' AND claim_key=?",JSON.stringify(safe),tenant,job.id,claim);
+  };
+  await drainMetricsOutbox(db,{tenantId:tenant,batchSize:1000});
+  const settings=await getMetricsSettings(db,tenant);
+  const catalogs=new Map<string,Awaited<ReturnType<typeof getMetricsCatalog>>>();
+  const plans=new Map<DashboardJob,Awaited<ReturnType<typeof planQuery>>>();
+  for(const job of jobs){
+    try {
+      const prepared=await db.withTransaction(async tx=>{
+        await tx.exec("SET LOCAL statement_timeout='30s'; SET LOCAL lock_timeout='5s'");
+        return planQuery(tx,access,job.request.input,catalogs);
+      });
+      plans.set(job,prepared);
+    }
+    catch(error){catalogs.clear();await fail(job,error);}
+  }
+  // A slow history query in one scope must not gate another scope or grain.
+  // Keep compatible cards in one snapshot and limit worker connections to two.
+  const groups=new Map<string,typeof plans>();
+  for(const [job,plan] of plans){
+    const card=plan.plans[0];
+    const key=dashboardReadGroup(card.scope,card.definition,card.fields);
+    const group=groups.get(key)??new Map();
+    group.set(job,plan);
+    groups.set(key,group);
+  }
+  const next=groups.values();
+  const run=async()=>{
+    for(const group of next){
+      try{await processGroup(group);}
+      catch(error){for(const job of group.keys())await fail(job,error);}
+    }
+  };
+  async function processGroup(plans:Map<DashboardJob,Awaited<ReturnType<typeof planQuery>>>){
+    const reads:MetricsReadCache=new Map();
+    const as_of=new Date().toISOString();
+    const shared:DashboardInputs={fieldIds:new Set(),data:new Map()};
+    for(const {plans:cards} of plans.values())for(const card of cards){
+      for(const field of validateMetricDefinition(card.definition,card.fields).references)shared.fieldIds.add(field);
+    }
+    const completed=new Map<DashboardJob,Awaited<ReturnType<typeof evaluatePlans>>>();
+    const failed=new Map<DashboardJob,unknown>();
+    await db.withTransaction(async tx=>{
+      if(!db.inTransaction)await tx.exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      let evidenceBytes=0;
+      for(const [job,plan] of plans){
+        try{
+          const input=temporalQuery({...plan.input,background:true,as_of});
+          const evaluated=await evaluatePlans(tx,access,plan,input,settings.background_entities,{reads,currentValidated:true,shared});
+          const size=Buffer.byteLength(JSON.stringify(evaluated.result),'utf8');
+          if(size>32*1024*1024||evidenceBytes+size>64*1024*1024)throw new MetricsError('query_limit_exceeded','Contribution evidence is too large. Narrow the scope.',413);
+          evidenceBytes+=size;
+          completed.set(job,evaluated);
+        }catch(error){failed.set(job,error);}
+      }
+    });
+    reads.clear();
+    shared.data.clear();
+    for(const [job,error] of failed)await fail(job,error);
+    for(const [job,evaluated] of completed){
+      try{
+        const result={...evaluated.result,query_id:job.id,state:'complete',status:'complete',expires_at:isoTimestamp(job.expires_at)};
+        await db.withTransaction(async publication=>{
+          await publication.exec("SET LOCAL statement_timeout='30s'; SET LOCAL lock_timeout='5s'");
+          await publishWithSources(publication,tenant,evaluated.sources,access.projectId,async tx=>{
+            const updated=await tx.run(`UPDATE telemetry_query_results SET result=?::jsonb,state='complete',task_ids=?::bigint[],
+            source_projects=?::bigint[],lease_until=NULL WHERE tenant_id=? AND id=? AND state='running' AND claim_key=? AND expires_at>clock_timestamp()`,
+            JSON.stringify(result),evaluated.taskIds,evaluated.sourceProjects,tenant,job.id,claim);
+            if(updated.changes)await retainSources(tx,tenant,job.id,evaluated.sources);
+          });
+        });
+      }catch(error){await fail(job,error);}
+      completed.delete(job);
+    }
+  }
+  await Promise.all([run(),run()]);
+}
+
 /** Expiring leases permit recovery after a process dies during evaluation. */
 export async function runMetricsQueryJobs(db:Db){
   const claim=randomUUID();
-  const row=await db.withTransaction(async tx=>{
+  const rows=await db.withTransaction(async tx=>{
     const next=await tx.get<any>("SELECT * FROM telemetry_query_results WHERE (state='queued' OR (state='running' AND lease_until<clock_timestamp())) AND expires_at>clock_timestamp() ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED");
-    if(next)await tx.run("UPDATE telemetry_query_results SET state='running',claim_key=?,lease_until=clock_timestamp()+interval '5 minutes' WHERE id=? AND tenant_id=?",claim,next.id,next.tenant_id);return next;
+    if(!next)return [];
+    const group=next.request.dashboardGroup;
+    const jobs=group?await tx.all<any>(`SELECT * FROM telemetry_query_results WHERE tenant_id=?
+      AND request->>'dashboardGroup'=? AND actor=? AND expires_at>clock_timestamp()
+      AND (state='queued' OR (state='running' AND lease_until<clock_timestamp()))
+      ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED`,next.tenant_id,group,next.actor):[next];
+    await tx.run("UPDATE telemetry_query_results SET state='running',claim_key=?,lease_until=clock_timestamp()+interval '5 minutes' WHERE id=ANY(?::text[]) AND tenant_id=?",claim,jobs.map(job=>job.id),next.tenant_id);
+    return jobs;
   });
+  const row=rows[0];
   if(!row)return {processed:0};
   try{
+    if(row.request.dashboardGroup){
+      await runDashboardGroup(db,rows,claim);
+      return {processed:rows.length};
+    }
     const {input,planned,access}=row.request;
     // Current-state background queries evaluate at their actual start. Historical
     // queries retain the requested boundary; this change is visible in as_of.
@@ -378,12 +495,26 @@ export async function runMetricsQueryJobs(db:Db){
     });
   }catch(error){
     const safe={code:(error as any).code??'query_failed',message:error instanceof MetricsError?error.message:'Query failed. Narrow the scope or inspect operator logs.'};
-    await db.run("UPDATE telemetry_query_results SET state='failed',error=?::jsonb,lease_until=NULL WHERE tenant_id=? AND id=? AND state='running' AND claim_key=?",JSON.stringify(safe),row.tenant_id,row.id,claim);
+    await db.run("UPDATE telemetry_query_results SET state='failed',error=?::jsonb,lease_until=NULL WHERE tenant_id=? AND state='running' AND claim_key=?",JSON.stringify(safe),row.tenant_id,claim);
   }
   return {processed:1};
 }
+const wakeWorkers=new WeakMap<Db,()=>void>();
 export function startMetricsQueryWorker(db:Db){
-  let active=false;let stopped=false;
-  const tick=async()=>{if(active||stopped)return;active=true;try{await runMetricsQueryJobs(db);await enforceMetricsRetention(db);}catch(error){console.error('[metrics] Query worker failed:',error instanceof Error?error.message:error);}finally{active=false;}};
-  const timer=setInterval(()=>void tick(),1000);timer.unref();return ()=>{stopped=true;clearInterval(timer);};
+  let active=false,stopped=false,lastSweep=0;
+  const tick=async()=>{
+    if(active||stopped)return;
+    active=true;
+    try {
+      // Drain a bounded burst without inserting a one-second pause between groups.
+      for(let n=0;n<3&&!stopped;n++)if(!(await runMetricsQueryJobs(db)).processed)break;
+      if(!stopped&&Date.now()-lastSweep>=1000){lastSweep=Date.now();await enforceMetricsRetention(db);}
+    }catch(error){console.error('[metrics] Query worker failed:',error instanceof Error?error.message:error);}
+    finally{active=false;}
+  };
+  const wake=()=>void tick();
+  wakeWorkers.set(db,wake);
+  const timer=setInterval(wake,1000);
+  timer.unref();
+  return ()=>{stopped=true;clearInterval(timer);wakeWorkers.delete(db);};
 }

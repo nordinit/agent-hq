@@ -1,7 +1,7 @@
 import { apiFetch } from '@/lib/api/http';
-export const call = <T>(path: string, method = 'GET', body?: unknown) =>
+export const call = <T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal) =>
   apiFetch<T>('/api/v1/people/' + path, {
-    method,
+    method, signal,
     cache: 'no-store',
     ...(body ? { body: JSON.stringify(body) } : {}),
   });

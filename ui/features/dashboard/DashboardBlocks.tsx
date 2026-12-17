@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Activity, Bot, Search, Users, Target, CheckCircle2, Coins, FileText, Layers, Clock, X, ArrowUpRight } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { timeAgo } from '@/lib/date';
+import { dashboardComparisonWindow } from '@/lib/dashboardRequests';
 import { dashboardComparisonIssue, formatDashboardValue, operationLabels, taskListDetail } from '@/lib/dashboardLayout';
 import { sortedMetricsGroups, metricsGroupLabel } from '@/lib/metricsViews';
 import { metricsExactValue, metricsRecordCount } from '@/lib/metricsPresentation';
@@ -16,7 +17,7 @@ import styles from './dashboard.module.css';
 
 export const dashboardIcons = { activity: Activity, bot: Bot, search: Search, users: Users, target: Target, check: CheckCircle2, coins: Coins, file: FileText, layers: Layers, clock: Clock };
 export interface DashboardInspection { bindingId?: string; group?: Scalar[]; operation?: string; title: string }
-interface Props { block: DashboardBlock; page: DashboardDocument; data: Record<string, DashboardMetricState>; operations: DashboardOperations; catalog: MetricsCatalog | null; inspect: (value: DashboardInspection) => void }
+interface Props { retry: (id:string)=>void; block: DashboardBlock; page: DashboardDocument; data: Record<string, DashboardMetricState>; operations: DashboardOperations; catalog: MetricsCatalog | null; inspect: (value: DashboardInspection) => void }
 function Quality({ result }: { result: MetricsResult }) {
   const concerns = [result.quality !== 'complete' ? `Data ${result.quality}` : '', result.attribution_coverage?.unknown ? `${result.attribution_coverage.unknown} unknown agent` : '', ...(result.warnings ?? [])].filter(Boolean);
   return concerns.length ? <span className={styles.warning} role="status">{concerns.join(' · ')}</span> : null;
@@ -28,32 +29,40 @@ export function DashboardStat({ title, value, caption, icon = 'activity', accent
     <span className={`${styles.statValue} ${styles[accent]}`}>{value}</span><span className={styles.statCaption}>{caption}</span>{warning}
   </button>;
 }
-function MetricBlock({ block, page, data, catalog, inspect }: Props & { block: Extract<DashboardBlock, { type: 'metric' }> }) {
+function MetricBlock({ block, page, data, catalog, inspect, retry }: Props & { block: Extract<DashboardBlock, { type: 'metric' }> }) {
   const binding = page.metrics.find(metric => metric.id === block.binding_id), state = data[block.binding_id];
   const title = block.title || binding?.title || state?.definition?.name || 'Metric';
   const surface = `${styles.panel} ${block.surface === 'plain' ? styles.plain : ''}`;
   if (!binding) return <div className={surface}><h3 className={styles.blockTitle}>{title}</h3><p className={styles.error}>This metric binding is unavailable.</p></div>;
   if (!state || (state.busy && !state.result)) return <div className={`${surface} ${styles.stat}`} aria-busy="true"><p className={styles.statLabel}>{title}</p><p className={`${styles.statValue} ${styles.loading}`}>—</p><p className={styles.muted}>Loading metric…</p></div>;
-  if (!state.result) return <div className={surface}><h3 className={styles.blockTitle}>{title}</h3><p className={styles.error} role="alert">{state.error || 'No result available.'}</p></div>;
+  const retryButton = state.retryable !== false && <button type="button" className={styles.button} onClick={() => retry(binding.id)}>{state.jobId ? 'Check status' : 'Retry'}</button>;
+  if (!state.result) return <div className={surface}><h3 className={styles.blockTitle}>{title}</h3>{state.background
+    ? <p className={styles.muted} role="status">Calculating in background…</p>
+    : <><p className={styles.error} role="alert">{state.error || 'No result available.'}</p>{state.query || state.error ? retryButton : null}</>}</div>;
   const result = state.result, precision = block.precision ?? 2;
   const override = binding.view?.from || binding.view?.to || binding.view?.timezone || Object.keys(binding.view?.scope ?? {}).some(key => key !== 'include_archived');
   const caption = [result.denominator != null ? `${formatDashboardValue(result.numerator)} of ${formatDashboardValue(result.denominator)}` : `Based on ${metricsRecordCount(result.sample_count, (result.definition ?? state.definition)?.grain)}`,
     !['percent', 'count', 'number', 'dimensionless'].includes(result.unit) ? result.unit : '', override ? 'Custom filters' : ''].filter(Boolean).join(' · ');
   const open = (group?: Scalar[]) => inspect({ bindingId: binding.id, title, group });
-  const quality = <>{state.busy ? <span className={styles.muted} role="status">Refreshing…</span> : state.error ? <span className={styles.warning} role="alert">Refresh failed; showing previous result. {state.error}</span> : null}<Quality result={result}/></>;
-  if (!block.display || block.display === 'card') return <DashboardStat title={title} value={formatDashboardValue(result.value, result.unit, precision)} caption={caption} icon={block.icon} accent={block.accent} plain={block.surface === 'plain'} onClick={() => open()} warning={quality}/>;
-  return <div className={surface}><div className={styles.sectionHeader}><h3 className={styles.blockTitle}>{title}</h3><button className={styles.button} type="button" onClick={() => open()}>Details <ArrowUpRight/></button></div><MetricsVisualization result={result} catalog={catalog} display={block.display} sort={binding.view?.sort} onSelectGroup={open}/>{quality}</div>;
+  const asOf = new Date(result.as_of).toLocaleTimeString();
+  const quality = <>{state.busy || state.background ? <span className={styles.muted} role="status">Refreshing · As of {asOf}</span> : state.error ? <span className={styles.warning} role="alert">As of {asOf} · {state.error}</span> : null}<Quality result={result}/></>;
+  if (!block.display || block.display === 'card') return <><DashboardStat title={title} value={formatDashboardValue(result.value, result.unit, precision)} caption={caption} icon={block.icon} accent={block.accent} plain={block.surface === 'plain'} onClick={() => open()} warning={quality}/>{state.error && retryButton}</>;
+  return <div className={surface}><div className={styles.sectionHeader}><h3 className={styles.blockTitle}>{title}</h3><button className={styles.button} type="button" onClick={() => open()}>Details <ArrowUpRight/></button></div><MetricsVisualization result={result} catalog={catalog} display={block.display} sort={binding.view?.sort} onSelectGroup={open}/>{quality}{state.error && retryButton}</div>;
 }
-function ComparisonBlock({ block, page, data, catalog, inspect }: Props & { block: Extract<DashboardBlock, { type: 'comparison' }> }) {
+function ComparisonBlock({ block, page, data, catalog, inspect, retry }: Props & { block: Extract<DashboardBlock, { type: 'comparison' }> }) {
   const [all, setAll] = useState(false);
   const bindings = block.binding_ids.map(id => page.metrics.find(metric => metric.id === id));
   const metricTitle = (id: string) => page.sections.flatMap(section => section.columns.flatMap(column => column.blocks)).find(item => item.type === 'metric' && item.binding_id === id)?.title || page.metrics.find(item => item.id === id)?.title || data[id]?.definition?.name || 'Metric';
   const states = block.binding_ids.map(id => data[id]);
   const results = states.flatMap(state => state?.result ? [state.result] : []);
-  const busy = states.some(state => !state || state.busy);
+  const busy = states.some((state,i) => bindings[i] && (!state || (state.busy && !state.result)));
+  const pending = states.some(state => state?.background);
+  const failed = states.findIndex(state => state?.error);
   let issue = bindings.some(binding => !binding) ? 'A selected metric is unavailable.' : states.find(state => state?.error)?.error ?? dashboardComparisonIssue(results);
-  const queryWindows = states.filter(state => state?.query).map(state => JSON.stringify({ scope: state.query!.scope, from: state.query!.from, to: state.query!.to, timezone: state.query!.timezone }));
-  if (new Set(queryWindows).size > 1) issue = 'These metrics use different time windows or filters. Inspect them separately.';
+  const queryWindows = states.flatMap(state => state?.query ? [dashboardComparisonWindow(state.query)] : []);
+  if (!issue && new Set(queryWindows).size > 1) issue = 'These metrics use different time windows or filters. Refresh the dashboard or inspect them separately.';
+  const differentTimes = new Set(results.map(item=>item.as_of)).size > 1;
+  const updating = pending && (results.length !== states.length || differentTimes);
   const groups = new Map<string, Scalar[]>(); results.forEach(result => result.groups.forEach(group => groups.set(JSON.stringify(group.key), group.key)));
   const groupMaps = results.map(result => new Map(result.groups.map(group => [JSON.stringify(group.key), group])));
   const sortIndex = Math.max(0, block.binding_ids.indexOf(block.sort_by ?? block.binding_ids[0]));
@@ -61,7 +70,9 @@ function ComparisonBlock({ block, page, data, catalog, inspect }: Props & { bloc
   const rows = sortedMetricsGroups(sortRows, block.sort ?? 'label', group => metricsGroupLabel(group.key, results[0]?.definition, catalog)).map(group => [JSON.stringify(group.key), group.key] as const);
   const visible = all ? rows : rows.slice(0, block.rows ?? 9);
   return <div className={`${styles.panel} ${block.surface === 'plain' ? styles.plain : ''}`}><h3 className={styles.blockTitle}>{block.title || 'Metric comparison'}</h3>
-    {busy ? <p className={styles.loading}>Loading comparison…</p> : issue ? <p role="status" className={styles.warning}>{issue}</p> : !rows.length ? <p className={styles.muted}>No groups match this scope.</p> : <>
+    {pending && <p className={styles.muted} role="status">{!results.length ? 'Calculating in background…' : updating ? 'Refreshing comparison…' : 'Refreshing · As of ' + new Date(results[0].as_of).toLocaleTimeString()}</p>}
+    {!pending && !busy && !issue && differentTimes && <p className={styles.muted} role="status">These columns were calculated at different times.</p>}
+    {busy ? <p className={styles.loading}>Loading comparison…</p> : updating && failed < 0 ? null : issue ? <p role="status" className={styles.warning}>{issue} {failed >= 0 && states[failed]?.retryable !== false && <button type="button" className={styles.button} onClick={()=>retry(block.binding_ids[failed])}>{states[failed]?.jobId ? 'Check status' : 'Retry'}</button>}</p> : !rows.length ? <p className={styles.muted}>No groups match this scope.</p> : <>
       <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th scope="col">Group</th>{bindings.map(binding => <th scope="col" key={binding!.id}>{metricTitle(binding!.id)}</th>)}</tr></thead><tbody>{visible.map(([key, group]) => <tr key={key}><td>{metricsGroupLabel(group, results[0]?.definition, catalog)}</td>{bindings.map((binding, i) => {
         const row = groupMaps[i]?.get(key); return <td key={binding!.id}>{row ? <button type="button" className={styles.cellButton} aria-label={`Inspect ${binding!.title ?? 'metric'} for ${metricsGroupLabel(group, results[i]?.definition, catalog)}`} onClick={() => inspect({ bindingId: binding!.id, title: binding!.title || 'Metric details', group })}>{formatDashboardValue(row.value, results[i]?.unit)}{row.denominator != null && <span className={styles.statCaption}>{formatDashboardValue(row.numerator)} / {formatDashboardValue(row.denominator)}</span>}</button> : '—'}</td>;
       })}</tr>)}</tbody></table></div><div className={styles.tableCaption}><span>{rows.length} groups · metric-specific populations apply</span>{rows.length > (block.rows ?? 9) && <button className={styles.cellButton} type="button" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}</div>
@@ -72,8 +83,8 @@ function OperationBlock({ block, operations, inspect }: Props & { block: Extract
   const error = block.operation === 'completed_tasks' ? operations.tasksError : operations.statsError;
   const wrap = `${styles.panel} ${block.surface === 'plain' ? styles.plain : ''}`;
   if (block.operation === 'links') return <div className={wrap}><h3 className={styles.blockTitle}>{title}</h3><div className={styles.shortcuts}>{[['/agents', 'Manage agents', 'Register and configure'], ['/tasks', 'Tasks board', 'Plan and track work'], ['/capabilities', 'Capabilities', 'Skills and tools'], ['/settings/logs', 'Execution logs', 'Debug and audit']].map(([href, label, help]) => <Link key={href} href={href}>{label}<small>{help}</small></Link>)}</div></div>;
-  if (operations.busy) return <div className={`${wrap} ${styles.stat}`}><p className={styles.statLabel}>{title}</p><p className={styles.loading}>Loading…</p></div>;
-  if (error) return <div className={wrap}><h3 className={styles.blockTitle}>{title}</h3><p className={styles.error}>{error}</p></div>;
+  if (block.operation === 'completed_tasks' ? operations.tasksBusy : operations.statsBusy) return <div className={`${wrap} ${styles.stat}`}><p className={styles.statLabel}>{title}</p><p className={styles.loading}>Loading…</p></div>;
+  if (error) return <div className={wrap}><h3 className={styles.blockTitle}>{title}</h3><p className={styles.error}>{error}</p><button type="button" className={styles.button} onClick={()=>operations.retry(block.operation==='completed_tasks'?'completed':'stats')}>Retry</button></div>;
   if (block.operation === 'failures') return <div className={wrap}><h3 className={styles.blockTitle}>{title} <span className={styles.muted}>· last 24h</span></h3>{!operations.stats?.recentFailed.length ? <p className={styles.muted}>No recent failed runs.</p> : operations.stats.recentFailed.map(run => <div key={run.id} className={styles.row}><div className={styles.rowTitle}>{run.job_title || `Run #${run.id}`}<p className={styles.muted}>{run.agent_name || 'Unassigned agent'} · {timeAgo(run.created_at)}</p></div><Link href={`/chat?agentId=${run.agent_id}&instanceId=${run.id}`}>View run</Link></div>)}</div>;
   if (block.operation === 'completed_tasks') return <div className={wrap}><h3 className={styles.blockTitle}>{title}</h3>{!operations.tasks?.length ? <p className={styles.muted}>No tasks completed in the last 24 hours.</p> : operations.tasks.slice(0, 12).map(task => <div key={task.id} className={styles.row}><div className={styles.rowTitle}>{task.title}<p className={styles.muted}>{task.agent_name || 'Unassigned'}{task.project_name ? ` · ${task.project_name}` : ''}{task.outcome ? ` · ${task.outcome}` : ''}</p></div><Link href={`/tasks?id=${task.id}`}>View task</Link></div>)}{(operations.tasks?.length ?? 0) > 12 && <Link className={styles.link} href="/tasks">Open tasks board →</Link>}</div>;
   const stats = operations.stats;
@@ -87,7 +98,7 @@ function TaskListBlock({ block, operations }: Props & { block: Extract<Dashboard
   const wrap = `${styles.panel} ${block.surface === 'plain' ? styles.plain : ''}`;
   const tasks = list?.tasks ?? [];
   return <div className={wrap}><h3 className={styles.blockTitle}>{title}{list?.total != null && <span className={styles.muted}> · {list.total}</span>}</h3>
-    {!list || (list.busy && !list.tasks) ? <p className={styles.loading}>Loading tasks…</p> : list.error ? <p className={styles.error} role="alert">{list.error}</p> : !tasks.length ? <p className={styles.muted}>No matching tasks.</p> : <>
+    {!list || (list.busy && !list.tasks) ? <p className={styles.loading}>Loading tasks…</p> : list.error ? <p className={styles.error} role="alert">{list.error} <button type="button" className={styles.button} onClick={()=>operations.retry('list:'+block.id)}>Retry</button></p> : !tasks.length ? <p className={styles.muted}>No matching tasks.</p> : <>
       {tasks.map(task => {
         // A chosen field (a research verdict, say) is the point of the row, so it gets more room.
         const detail = taskListDetail(task, block.detail), room = block.detail?.kind === 'field' ? 600 : 160;

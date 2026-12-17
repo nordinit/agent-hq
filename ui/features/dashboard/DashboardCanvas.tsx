@@ -12,7 +12,7 @@ import { DashboardBlockContent, type DashboardInspection } from './DashboardBloc
 import styles from './dashboard.module.css';
 
 interface Props {
-  page: DashboardDocument; editing: boolean; selected: string | null; data: Record<string, DashboardMetricState>; operations: DashboardOperations; catalog: MetricsCatalog | null;
+  retry: (id:string)=>void; page: DashboardDocument; editing: boolean; selected: string | null; data: Record<string, DashboardMetricState>; operations: DashboardOperations; catalog: MetricsCatalog | null;
   change: (page: DashboardDocument) => void; select: (id: string) => void; insert: (columnId: string) => void; inspect: (value: DashboardInspection) => void;
 }
 function SortableBlock({ block, column, ...props }: Props & { block: DashboardBlock; column: DashboardColumn }) {

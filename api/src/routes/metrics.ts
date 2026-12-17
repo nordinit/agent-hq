@@ -48,7 +48,7 @@ router.get('/bindings',handle(async(req,res)=>{const db=getDb(),access=await met
 router.post('/bindings/preview',handle(async(req,res)=>{const db=getDb();res.json(await previewBinding(db,await metricsAccess(db,req),req.body));}));
 router.put('/bindings',handle(async(req,res)=>{const db=getDb();res.json(await saveBinding(db,await metricsAccess(db,req),req.body));}));
 router.post('/queries/preview',handle(async(req,res)=>{const db=getDb();res.json(await queryMetrics(db,await metricsAccess(db,req),req.body,{preview:true}));}));
-router.post('/queries/batch',handle(async(req,res)=>{res.json(await queryMetricsBatch(getDb(),await metricsAccess(getDb(),req),req.body));}));
+router.post('/queries/batch',handle(handleBatch));
 router.post('/queries',handle(async(req,res)=>{const db=getDb(),result=await queryMetrics(db,await metricsAccess(db,req),req.body);res.status(result.state==='queued'?202:200).json(result);}));
 router.get('/queries/:id',handle(async(req,res)=>{const db=getDb();res.json(await readQuery(db,await metricsAccess(db,req),req.params.id));}));
 router.delete('/queries/:id',handle(async(req,res)=>{const db=getDb();res.json(await cancelQuery(db,await metricsAccess(db,req),req.params.id));}));
@@ -69,4 +69,33 @@ router.get('/settings',handle(async(req,res)=>{const db=getDb(),access=await met
 router.put('/settings',handle(async(req,res)=>{const db=getDb();res.json(await updateMetricsSettings(db,await metricsAccess(db,req),req.body));}));
 router.post('/export',handle(async(req,res)=>{const db=getDb();res.json(await exportMetrics(db,await metricsAccess(db,req),req.body));}));
 router.post('/import',handle(async(req,res)=>{const db=getDb();res.status(201).json(await importMetrics(db,await metricsAccess(db,req),req.body));}));
+// Keep pool waits and metadata work inside the dashboard's HTTP budget.
+// Already committed jobs remain durable when a viewer navigates away.
+async function handleBatch(req:Request,res:Response) {
+  const controller=new AbortController();
+  const abort=()=>controller.abort();
+  res.once('close',abort);
+  const timer=req.body?.dashboard?setTimeout(()=>{
+    if(!controller.signal.aborted){
+      abort();
+      res.status(503).json({code:'dashboard_timeout',error:'Dashboard request timed out. Please retry.'});
+    }
+  },3000):undefined;
+  try {
+    const db=getDb(),access=await metricsAccess(db,req);
+    if(controller.signal.aborted)return;
+    const result=await queryMetricsBatch(db,access,req.body,controller.signal);
+    if(!controller.signal.aborted)res.json(result);
+  }catch(error){
+    if(controller.signal.aborted)return;
+    if(req.body?.dashboard && ['57014','55P03'].includes((error as {code?:string}).code??'')){
+      res.status(503).json({code:'dashboard_timeout',error:'Dashboard request timed out. Please retry.'});
+      return;
+    }
+    throw error;
+  }finally{
+    clearTimeout(timer);
+    res.off('close',abort);
+  }
+}
 export default router;

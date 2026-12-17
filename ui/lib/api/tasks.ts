@@ -37,13 +37,13 @@ getTasks: (projectId?: number, workflowId?: number, filters?: { origin_task_id?:
   return apiFetch<Task[]>(`/api/v1/tasks${q ? `?${q}` : ''}`);
 },
 /** Newest tasks matching statuses and task types; the API caps limit at 500. */
-getTaskList: (params: { assignee?:string; projectId?: number; workflowId?: number; statuses: string[]; taskTypes?: string[]; limit: number }) => {
+getTaskList: (params: { assignee?:string; projectId?: number; workflowId?: number; statuses: string[]; taskTypes?: string[]; limit: number }, signal?: AbortSignal) => {
   const qs = new URLSearchParams({ status: params.statuses.join(','), limit: String(params.limit) });
   if(params.assignee) qs.set('assignee',params.assignee);
   if (params.projectId) qs.set('project_id', String(params.projectId));
   if (params.workflowId) qs.set('workflow_id', String(params.workflowId));
   if (params.taskTypes?.length) qs.set('task_type', params.taskTypes.join(','));
-  return apiFetch<{ tasks: Task[]; total: number }>(`/api/v1/tasks?${qs.toString()}`);
+  return apiFetch<{ tasks: Task[]; total: number }>(`/api/v1/tasks?${qs.toString()}`, {signal});
 },
 searchTasks: (q: string, excludeId?: number, filters?: { project_id?: number | null; workflow_id?: number | null }) => {
   const qs = new URLSearchParams({ q });

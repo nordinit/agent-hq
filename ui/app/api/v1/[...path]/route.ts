@@ -32,6 +32,7 @@ async function proxy(req: NextRequest, path: string[]) {
   }
   const init: RequestInit = {
     method: req.method,
+    ...(path.join('/') === 'metrics/queries/batch' ? { signal: req.signal } : {}),
     headers: buildUpstreamRequestHeaders(req.headers, namedCookie ? namedCookie.value : operatorToken),
     cache: 'no-store',
     redirect: 'manual',

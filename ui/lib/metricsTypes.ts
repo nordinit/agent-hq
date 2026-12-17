@@ -133,11 +133,12 @@ export interface MetricsQueryResponse extends Partial<MetricsResult> {
   disabled?: number;
 }
 export interface MetricsBatchRequest {
-  queries: Array<{ binding_id: string; query: MetricsQuery }>;
+  dashboard?: {revision?:string;refresh?:boolean;range?:'24h'|'48h'|'7d'|'30d';anchor?:string;from?:string;to?:string};
+  queries: Array<{ binding_id: string; query: MetricsQuery; job_id?:string }>;
 }
 export interface MetricsBatchResponse {
   as_of: string;
-  results: Array<{ binding_id: string; response?: MetricsQueryResponse; error?: { code: string; message: string } }>;
+  results: Array<{ binding_id: string; job_id?:string; query?:MetricsQuery; response?: MetricsQueryResponse; error?: { code: string; message: string } }>;
 }
 export interface MetricsContributors {
   contributors: Contribution[];

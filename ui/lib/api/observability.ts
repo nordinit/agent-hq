@@ -15,15 +15,15 @@ getLogs: (params?: LogParams) => {
   return apiFetch<LogEntry[]>(`/api/v1/logs${query ? `?${query}` : ''}`);
 },
 // Stats
-getStats: (projectId?: number | null) => {
+getStats: (projectId?: number | null, signal?: AbortSignal) => {
   const qs = new URLSearchParams();
   if (projectId) qs.set('project_id', String(projectId));
   const query = qs.toString();
-  return apiFetch<DashboardStats>(`/api/v1/stats${query ? `?${query}` : ''}`);
+  return apiFetch<DashboardStats>(`/api/v1/stats${query ? `?${query}` : ''}`, {signal});
 },
-getCompletedRecent: (hours = 24, projectId?: number | null) => {
+getCompletedRecent: (hours = 24, projectId?: number | null, signal?: AbortSignal) => {
   const qs = new URLSearchParams({ hours: String(hours) });
   if (projectId) qs.set('project_id', String(projectId));
-  return apiFetch<CompletedRecentResponse>(`/api/v1/tasks/completed-recent?${qs.toString()}`);
+  return apiFetch<CompletedRecentResponse>(`/api/v1/tasks/completed-recent?${qs.toString()}`, {signal});
 },
 };

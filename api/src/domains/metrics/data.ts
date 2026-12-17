@@ -4,6 +4,7 @@ import { catalogFieldValues, contentHash, parseObject, type MetricsField } from 
 import type { MetricDefinition, Predicate, MetricsEntity, MetricsObservation } from './contracts';
 import { getMetricsCoverage, type MetricsObservationRow } from './capture';
 import { validateMetricDefinition } from './evaluator';
+import { currentTaskRows } from './currentTasks';
 import { captureSources, sourceIdentity, type SourceIdentity } from './sources';
 
 export function isoTimestamp(raw:unknown):string|undefined {
@@ -70,7 +71,11 @@ export function requiredMetricSources(definition:MetricDefinition):string[] {
 }
 function requiresObservations(definition:MetricDefinition,references:string[]):boolean{
   if(definition.time_basis!=='current'||references.includes('instruction_fingerprint'))return true;
-  if(definition.attribution&&definition.attribution!=='assigned_agent_current')return true;
+  // The run itself identifies its executor. Only creation-time configuration
+  // and event expressions need the observation history for this attribution.
+  const currentExecutor=definition.grain==='run'&&definition.attribution==='executing_agent';
+  if(currentExecutor&&references.includes('runtime_type'))return true;
+  if(definition.attribution&&definition.attribution!=='assigned_agent_current'&&!currentExecutor)return true;
   const historicalValue=(value:unknown):boolean=>{
     if(Array.isArray(value))return value.some(historicalValue);
     if(!value||typeof value!=='object')return false;
@@ -169,7 +174,43 @@ function createdAtSql(column:string,window:{from?:number;to?:number}):{sql:strin
   if(window.to!=null){sql.push(`${column} < ?`);params.push(day(window.to+2*86_400_000));}
   return {sql,params};
 }
-export async function loadMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,definition:MetricDefinition,fields:MetricsField[],asOf:string,entityLimit:number,allowedTaskIds?:number[]) {
+export type DashboardInputs = {
+  fieldIds: Set<string>;
+  data: Map<string, Awaited<ReturnType<typeof readMetricData>>>;
+};
+
+/** Separate reads that need different windows or evidence. A slow event log
+ * must not delay publishing a current count for the very same project. */
+export function dashboardReadGroup(scope:MetricsScope, definition:MetricDefinition, fields:MetricsField[]) {
+  const refs=validateMetricDefinition(definition,fields).references;
+  const history=!requiresObservations(definition,refs)?'none':usesOutcomeEvidence(definition)?'outcomes':'full';
+  return contentHash({scope,grain:definition.grain,history,
+    created:definition.time_basis==='current'?createdAtWindow(definition.population):undefined});
+}
+
+/** Owned by one worker snapshot. Formulas with the same source requirements
+ * can share normalized current rows, but never evaluated values or proofs. */
+export async function loadMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,definition:MetricDefinition,fields:MetricsField[],asOf:string,entityLimit:number,allowedTaskIds?:number[],shared?:DashboardInputs) {
+  if(shared && definition.time_basis==='current' && ['task','run'].includes(definition.grain)){
+    const refs=validateMetricDefinition(definition,fields).references;
+    const history=requiresObservations(definition,refs);
+    // Full history can depend on definition-specific evidence. Only share
+    // current scalars or the compact, uniform task outcome projection.
+    if((!history || usesOutcomeEvidence(definition)) && !(definition.grain==='run'&&fields.some(f=>f.source&&refs.includes(f.id)))){
+      const key=contentHash({access,scope,asOf,entityLimit,allowedTaskIds,fields,grain:definition.grain,
+        created:createdAtWindow(definition.population),history,sources:requiredMetricSources(definition),
+        dependencies:refs.some(ref=>ref.includes('unresolved_dependencies'))});
+      const existing=shared.data.get(key);
+      if(existing)return existing;
+      const data=await readMetricData(db,access,scope,definition,fields,asOf,entityLimit,allowedTaskIds,definition.grain==='task'?shared.fieldIds:undefined);
+      shared.data.set(key,data);
+      return data;
+    }
+  }
+  return readMetricData(db,access,scope,definition,fields,asOf,entityLimit,allowedTaskIds);
+}
+
+async function readMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,definition:MetricDefinition,fields:MetricsField[],asOf:string,entityLimit:number,allowedTaskIds?:number[],sharedFields?:Set<string>) {
   if(access.projectId!=null){
     if(scope.project_id!=null&&scope.project_id!==access.projectId)throw new MetricsError('forbidden','Metrics source scope cannot exceed the credential project.',403);
     scope={...scope,project_id:access.projectId};
@@ -186,7 +227,9 @@ export async function loadMetricData(db:Db,access:MetricsAccess,scope:MetricsSco
   const created=definition.time_basis==='current'?createdAtWindow(definition.population):{};
   if(grain==='task'){const bounds=createdAtSql('t.created_at',created);for(const sql of bounds.sql)where.sql+=` AND ${sql}`;where.params.push(...bounds.params);}
   if(grain==='run'){const bounds=createdAtSql('rj.created_at',created);if(bounds.sql.length){where.sql+=` AND t.id IN (SELECT rj.task_id FROM job_instances rj WHERE rj.tenant_id=t.tenant_id AND ${bounds.sql.join(' AND ')})`;where.params.push(...bounds.params);}}
-  const taskRows=['task','event','journey','run','runtime_execution'].includes(grain)?await db.all<{id:number;snapshot:Record<string,any>;workflow_status:string}>(`SELECT t.id,telemetry_task_snapshot(to_jsonb(t)) AS snapshot,s.status AS workflow_status
+  const customFields=fields.filter(field=>field.source&&(sharedFields?.has(field.id) || references.includes(field.id)));
+  const slim=definition.time_basis==='current'&&(grain==='task'||grain==='run'||grain==='runtime_execution');
+  const taskRows=slim?await currentTaskRows(db,access.tenantId,where,entityLimit+1,customFields):['task','event','journey','run','runtime_execution'].includes(grain)?await db.all<{id:number;snapshot:Record<string,any>;workflow_status:string}>(`SELECT t.id,telemetry_task_snapshot(to_jsonb(t)) AS snapshot,s.status AS workflow_status
     FROM tasks t JOIN workflows s ON s.id=t.workflow_id AND s.tenant_id=t.tenant_id
     WHERE ${where.sql} ORDER BY t.id LIMIT ?`,...where.params,entityLimit+1):[];
   if(taskRows.length>entityLimit) throw new MetricsError('query_limit_exceeded',`This population exceeds ${entityLimit} tasks. Narrow the scope or use a background query.`,413);

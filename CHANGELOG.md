@@ -13,6 +13,10 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 - [Unique task fields](docs/task-uniqueness-plan.md) on the Task Fields table. Rules are defined per workflow type and task type and enforced independently in each workflow. REST and MCP support create-or-reuse. Back up PostgreSQL and apply migrations through 75. Migration 75 promotes instance rules and checks all affected workflows before activation. Configuration endpoints now use the workflow type key.
 
+### Changed
+
+- [Dashboards](docs/dashboard-pages.md) show available cards while slower calculations run in the background. Recent verified values remain visible during refresh, and you can retry a failed card independently. Upgrade the API and metrics workers before the UI.
+
 ## [0.2.1] - 2026-12-11
 
 **Back up your database before upgrading from 0.2.0.** Starting 0.2.1 applies migrations 64–71

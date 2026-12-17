@@ -1,6 +1,26 @@
 # Metrics performance and recovery validation
 
-## Measurement status
+## Dashboard benchmark
+
+From `api/`, run the following command against a local PostgreSQL test server. The script creates and drops its own disposable database.
+
+```sh
+AGENT_HQ_TEST_PG_URL=postgresql://localhost/postgres node --import tsx scripts/benchmark-dashboard.ts
+```
+
+The fixture adds 2,500 tasks with 40 numeric fields to the six-task metrics scenario. Nine pinned metrics sum different fields and group by outcome evidence. The script checks all nine totals after reading the retained results with source authorization.
+
+| Operation | One local run |
+| --- | ---: |
+| Full task snapshot read | 2,367 ms |
+| Current task read with the requested fields | 85 ms |
+| Cold batch submission | 12 ms |
+| Worker calculation and proof storage for all nine metrics | 3,212 ms |
+| Verified warm lookup for all nine metrics | 34 ms |
+
+The first two timings compare just the task read. The other three measure service calls, excluding HTTP, polling delays and browser rendering. These are single observations on synthetic data. Production latency percentiles, concurrent users and larger histories still need measurement.
+
+## September 2026 metrics engine benchmark
 
 The final benchmark completed successfully on September 10, 2026, against the implementation through migration 30. The environment timestamp is **04:56:27.094 UTC**. Both the 1,000-task and 10,000-task populations were complete, and their recorded aggregates matched the synthetic fixture. All numbers below come from this run's [metrics-performance-results.json](metrics-performance-results.json).
 

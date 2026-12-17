@@ -12,6 +12,7 @@ import type { MetricsCatalog, Metric, MetricsReport, MetricsScope, MetricsWidget
 import { metricsErrorMessage } from '@/lib/metricsPresentation';
 import { metricsScopeConflict, metricsScopeConflictMessage, metricsScopeValueLabel } from '@/lib/metricsViews';
 import { USER_NAME_KEY } from '@/components/OnboardingWizard';
+import { dashboardError, dashboardSignal } from '@/lib/dashboardRequests';
 import { useDashboardData } from './useDashboardData';
 import DashboardCanvas from './DashboardCanvas';
 import DashboardInspector from './DashboardInspector';
@@ -45,6 +46,9 @@ export default function DashboardWorkspace() {
   const [metrics, setMetrics] = useState<Metric[]>([]), [reports, setReports] = useState<MetricsReport[]>([]), [saved, setSaved] = useState<SavedDashboard[]>([]);
   const [draft, setDraft] = useState<DashboardDraft>(() => named?taskDashboard():operationsDashboard());
   const [selected, setSelected] = useState('overview'), [selectedBlock, setSelectedBlock] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [loadError, setLoadError] = useState('');
+  const [initialDeadline, setInitialDeadline] = useState(0);
   const [loading, setLoading] = useState(true), [editing, setEditing] = useState(false), [saving, setSaving] = useState(false), [refresh, setRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
   const [undo, setUndo] = useState<DashboardDraft[]>([]), [redo, setRedo] = useState<DashboardDraft[]>([]);
@@ -57,52 +61,70 @@ export default function DashboardWorkspace() {
   const dirty = editing && JSON.stringify(draft) !== baseline;
   const active = saved.find(item => item.id === selected);
   const page = draft.definition;
-  const { data, operations, recover } = useDashboardData(page, metrics, editing ? page.scope ?? {} : viewScope, editing ? pageWindow(page) : viewWindow, refresh);
+  const { data, operations, recover } = useDashboardData(page, editing ? page.scope ?? {} : viewScope, editing ? pageWindow(page) : viewWindow, refresh, active?.latest_revision_id, viewer?.id ?? undefined, !loading, initialDeadline);
   const historicalOnly = page.metrics.length > 0 && !page.metrics.some(binding => (data[binding.id]?.definition ?? metrics.find(metric => metric.latest_revision_id === binding.metric_revision_id)?.definition)?.time_basis === 'current');
   const isSnapshotOnly = page.metrics.length > 0 && page.metrics.every(binding => (data[binding.id]?.definition ?? metrics.find(metric => metric.latest_revision_id === binding.metric_revision_id)?.definition)?.time_basis === 'current');
   const scope = editing ? page.scope ?? {} : viewScope;
   const windowSettings = editing ? pageWindow(page) : viewWindow;
   const applyDraft = useCallback((next: DashboardDraft, id: string, edit = false) => {
-    setDraft(next); setBaseline(JSON.stringify(next)); setSelected(id); setEditing(edit); setSelectedBlock(null); setUndo([]); setRedo([]); setInspection(null); setError(null); setNotice(null);
+    setInitialDeadline(0); setDraft(next); setBaseline(JSON.stringify(next)); setSelected(id); setEditing(edit); setSelectedBlock(null); setUndo([]); setRedo([]); setInspection(null); setError(null); setNotice(null);
     setViewScope(next.definition.scope ?? {}); setViewWindow(pageWindow(next.definition));
   }, []);
   const remember = (id: string) => {
     const url = new URL(window.location.href); url.searchParams.set('dashboard', id); window.history.replaceState(null, '', url);
     try { localStorage.setItem(viewer?preference+':'+viewer.id:preference,id); } catch { /* Storage is optional. */ }
   };
-  useEffect(() => { try { setUserName(viewer?.name??localStorage.getItem(USER_NAME_KEY)?.trim()??null); } catch { /* The greeting is optional. */ } }, []);
+  useEffect(() => { try { setUserName(viewer?.name??localStorage.getItem(USER_NAME_KEY)?.trim()??null); } catch { /* The greeting is optional. */ } }, [viewer?.name]);
   useEffect(() => {
     const controller = new AbortController();
-    if(named){
-      Promise.all([call<TaskScopes>('work'),call<{dashboards:SavedDashboard[]}>('dashboards')]).then(([scopes,list])=>{
-        if(controller.signal.aborted)return;
-        setCatalog({projects:scopes.projects,workflows:scopes.workflows,fields:[]} as unknown as MetricsCatalog);
-        setSaved(list.dashboards);
-        const id=new URLSearchParams(location.search).get('dashboard')??localStorage.getItem(preference+':'+named.id);
-        const item=list.dashboards.find(d=>d.id===id);
-        if(item)applyDraft({name:item.name,definition:item.definition},item.id);
-        setLoading(false);
-      }).catch(e=>{if(!controller.signal.aborted){setError(e.message);setLoading(false);}});
-      return ()=>controller.abort();
-    }
-    void Promise.allSettled([metricsClient.getMetricsCatalog(undefined, controller.signal), metricsClient.getMetrics(undefined, controller.signal), metricsClient.getMetricsReports(undefined, controller.signal), metricsClient.getDashboards(undefined, controller.signal)]).then(([nextCatalog, nextMetrics, nextReports, nextSaved]) => {
+    const deadline = Date.now() + 5000;
+    const signal = dashboardSignal(controller.signal);
+    setLoadError('');
+    let preferred = new URLSearchParams(window.location.search).get('dashboard');
+    if (!preferred) { try { preferred = localStorage.getItem(viewer ? preference+':'+viewer.id : preference); } catch { /* Optional preference. */ } }
+    if (preferred === 'legacy') { forgetRetiredDashboard(); preferred = null; }
+    const choose = Boolean(preferred && preferred !== 'overview');
+    setLoading(choose);
+    if (!choose) setInitialDeadline(deadline);
+    const pages = named ? call<{dashboards:SavedDashboard[]}>('dashboards','GET',undefined,signal)
+      : metricsClient.getDashboards(undefined,signal);
+    void pages.then(({dashboards}) => {
       if (controller.signal.aborted) return;
-      if (nextCatalog.status === 'fulfilled') setCatalog(nextCatalog.value);
-      if (nextMetrics.status === 'fulfilled') setMetrics(nextMetrics.value.metrics);
-      const reportList = nextReports.status === 'fulfilled' ? nextReports.value.reports : [], savedList = nextSaved.status === 'fulfilled' ? nextSaved.value.dashboards : [];
-      setReports(reportList); setSaved(savedList);
-      let preferred = new URLSearchParams(window.location.search).get('dashboard');
-      if (!preferred) { try { preferred = localStorage.getItem(viewer?preference+':'+viewer.id:preference); } catch { /* Optional preference. */ } }
-      const existing = savedList.find(item => item.id === preferred);
-      if (existing) applyDraft({ name: existing.name, definition: existing.definition }, existing.id);
-      else if (preferred === 'builder' || preferred === 'new') applyDraft(blankDashboard(), 'new', true);
-      else if (preferred === 'legacy') forgetRetiredDashboard();
-      if (nextSaved.status === 'rejected') setError(`Dashboard pages could not load: ${metricsErrorMessage(nextSaved.reason)}`);
-      else { const failed = [nextCatalog, nextMetrics, nextReports].find(result => result.status === 'rejected'); if (failed?.status === 'rejected') setError(`Some dashboard sources could not load: ${metricsErrorMessage(failed.reason)}`); }
-      setLoading(false);
+      setSaved(dashboards);
+      const existing = dashboards.find(item => item.id === preferred);
+      if (existing) {
+        applyDraft({ name: existing.name, definition: existing.definition }, existing.id);
+        setInitialDeadline(deadline);
+      } else if (!named && (preferred === 'builder' || preferred === 'new')) applyDraft(blankDashboard(), 'new', true);
+      else if (choose) setLoadError('The selected dashboard is unavailable.');
+    }).catch(cause => {
+      if (!controller.signal.aborted) setLoadError('Dashboard pages could not load. ' + dashboardError(cause));
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    const catalogRequest = named ? call<TaskScopes>('work','GET',undefined,signal).then(scopes =>
+      ({projects:scopes.projects,workflows:scopes.workflows,fields:[]} as unknown as MetricsCatalog))
+      : metricsClient.getMetricsCatalog(undefined,signal);
+    void catalogRequest.then(value => {
+      if (!controller.signal.aborted) setCatalog(value);
+    }).catch(cause => {
+      if (!controller.signal.aborted) setLoadError(message => message || 'Dashboard filters could not load. ' + dashboardError(cause));
     });
     return () => controller.abort();
-  }, [applyDraft,named]);
+  }, [applyDraft,named,viewer,reload]);
+  useEffect(() => {
+    if (!editing || named) return;
+    const controller = new AbortController();
+    const signal = dashboardSignal(controller.signal);
+    const failed = (cause:unknown) => {
+      if (!controller.signal.aborted) setError('Some dashboard sources could not load. ' + dashboardError(cause));
+    };
+    void metricsClient.getMetrics(undefined,signal).then(value => {
+      if (!controller.signal.aborted) setMetrics(value.metrics);
+    }).catch(failed);
+    void metricsClient.getMetricsReports(undefined,signal).then(value => {
+      if (!controller.signal.aborted) setReports(value.reports);
+    }).catch(failed);
+    return () => controller.abort();
+  }, [editing,named]);
   useEffect(() => {
     if (!dirty) return;
     const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -129,12 +151,13 @@ export default function DashboardWorkspace() {
     setUndo(items => [...items.slice(-49), draft]); setRedo([]); setDraft(next); setNotice(null); setError(null);
   }
   function selectDashboard(id: string) {
+    setLoadError('');
     if (dirty || saving) return;
     const resource = saved.find(item => item.id === id);
     applyDraft(resource ? { name: resource.name, definition: resource.definition } : named ? taskDashboard() : operationsDashboard(), id);
     remember(id);
   }
-  function startEditing() { setEditing(true); setBaseline(JSON.stringify(draft)); setViewScope(page.scope ?? {}); setViewWindow(pageWindow(page)); setNotice(null); }
+  function startEditing() { setInitialDeadline(0); setEditing(true); setBaseline(JSON.stringify(draft)); setViewScope(page.scope ?? {}); setViewWindow(pageWindow(page)); setNotice(null); }
   async function save() {
     setSaving(true); setError(null);
     try {
@@ -163,8 +186,8 @@ export default function DashboardWorkspace() {
       from: definition?.time_basis === 'current' ? undefined : metric.view?.from ?? report.definition.from, to: definition?.time_basis === 'current' ? undefined : metric.view?.to ?? report.definition.to };
     insert({ id: dashboardId(), type: 'metric', binding_id: id, title: report.name, display: metric.display ?? 'card', precision: 2, accent: 'blue' }, { ...metric, id, view });
   }
-  function setScope(next: MetricsScope) { if (editing) change({ ...draft, definition: { ...page, scope: next } }); else { setViewScope(next); setInspection(null); } }
-  function setWindow(next: typeof windowSettings) { if (editing) change({ ...draft, definition: { ...page, from: next.from, to: next.to, range: next.range, timezone: next.timezone } }); else { setViewWindow(next); setInspection(null); } }
+  function setScope(next: MetricsScope) { setInitialDeadline(0); if (editing) change({ ...draft, definition: { ...page, scope: next } }); else { setViewScope(next); setInspection(null); } }
+  function setWindow(next: typeof windowSettings) { setInitialDeadline(0); if (editing) change({ ...draft, definition: { ...page, from: next.from, to: next.to, range: next.range, timezone: next.timezone } }); else { setViewWindow(next); setInspection(null); } }
   async function exportPage() {
     if (!active) return;
     try {
@@ -196,9 +219,11 @@ export default function DashboardWorkspace() {
   return <div className={`${styles.page} ${styles[page.appearance.width]} ${page.appearance.density === 'compact' ? styles.compact : ''}`}>
     <div className={styles.toolbar} data-tour-target="dashboard-toolbar"><label className={styles.actions}><span className={styles.muted}>Dashboard</span><select className={styles.input} aria-label="Dashboard" disabled={dirty || saving || loading} value={selected} onChange={event => selectDashboard(event.target.value)}><option value="overview">{named?'Task dashboard':'Operational overview'}</option>{saved.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}{selected === 'new' && <option value="new">New dashboard</option>}</select></label>
       <div className={styles.actions}>{editing ? <><button className={styles.button} type="button" disabled={!undo.length || saving} aria-label="Undo layout change" onClick={() => { const previous = undo[undo.length - 1]; setRedo(items => [...items, draft]); setUndo(items => items.slice(0, -1)); setDraft(previous); }}><Undo2/></button><button className={styles.button} type="button" disabled={!redo.length || saving} aria-label="Redo layout change" onClick={() => { const next = redo[redo.length - 1]; setUndo(items => [...items, draft]); setRedo(items => items.slice(0, -1)); setDraft(next); }}><Redo2/></button><button className={styles.button} type="button" onClick={() => setSelectedBlock(null)}><Settings2/>Page settings</button><button className={styles.button} type="button" disabled={saving} onClick={() => { applyDraft(JSON.parse(baseline) as DashboardDraft, selected); }}>Cancel</button><button className={`${styles.button} ${styles.primary}`} type="button" disabled={saving} onClick={() => void save()}><Save/>{saving ? 'Saving…' : 'Save layout'}</button></> : <>
-        <button className={styles.button} type="button" disabled={loading} onClick={() => setNewOpen(true)}><Plus/>New dashboard</button><button className={styles.button} type="button" onClick={() => { setRefresh(value => value + 1); setInspection(null); }} aria-label="Refresh dashboard"><RefreshCw/></button><button className={styles.button} type="button" disabled={loading} onClick={() => { applyDraft({ ...structuredClone(draft), name: `${draft.name} copy` }, 'new', true); }} aria-label="Duplicate dashboard"><Copy/></button>{active && !named && <button className={styles.button} type="button" onClick={() => void exportPage()} aria-label="Export dashboard"><Download/></button>}<button className={styles.button} type="button" disabled={loading||(named!=null&&active?.editable===false)} onClick={startEditing}><Pencil/>Edit layout</button></>}
+        <button className={styles.button} type="button" disabled={loading} onClick={() => setNewOpen(true)}><Plus/>New dashboard</button><button className={styles.button} type="button" onClick={() => { setInitialDeadline(0); setRefresh(value => value + 1); setInspection(null); }} aria-label="Refresh dashboard"><RefreshCw/></button><button className={styles.button} type="button" disabled={loading} onClick={() => { applyDraft({ ...structuredClone(draft), name: `${draft.name} copy` }, 'new', true); }} aria-label="Duplicate dashboard"><Copy/></button>{active && !named && <button className={styles.button} type="button" onClick={() => void exportPage()} aria-label="Export dashboard"><Download/></button>}<button className={styles.button} type="button" disabled={loading||(named!=null&&active?.editable===false)} onClick={startEditing}><Pencil/>Edit layout</button></>}
       </div>
     </div>
+    {loadError && <p className={styles.error} role="alert">{loadError} <button className={styles.button} type="button" disabled={dirty || saving} onClick={() => setReload(n=>n+1)}>Retry dashboard</button></p>}
+    {loading ? <p role="status">Loading dashboard…</p> : <>
     {userName && !editing && <p className={`${styles.muted} mb-1`}>Welcome back, {userName}</p>}<h1 className={styles.title}>{draft.name}</h1>{page.description && <p className={styles.description}>{page.description}</p>}
     <div className={styles.filters}><label>Project<select className={styles.input} aria-label="Project scope" value={scope.project_id ?? ''} disabled={Boolean(active?.scope?.project_id) || saving} onChange={event => setScope({ include_archived: scope.include_archived, project_id: event.target.value ? Number(event.target.value) : undefined })}><option value="">All projects</option>{catalog?.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
       {named&&<label>Workflow<select className={styles.input} aria-label="Workflow scope" value={scope.workflow_id??''} disabled={Boolean(active?.scope?.workflow_id)||saving} onChange={event=>{const id=Number(event.target.value);const wf=catalog?.workflows.find(w=>w.id===id);setScope({...scope,workflow_id:wf?.id,project_id:wf?.project_id??scope.project_id});}}><option value="">All workflows</option>{catalog?.workflows.filter(w=>!scope.project_id||w.project_id===scope.project_id).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
@@ -210,10 +235,11 @@ export default function DashboardWorkspace() {
     </div>
     {error && <p className={styles.error} role="alert">{error}</p>}{notice && <p className={styles.notice} role="status">{notice}</p>}{dirty && <p className={styles.notice}>Unsaved layout changes · Save or cancel before switching dashboards.</p>}
     <div className={`${styles.body} ${editing ? styles.withInspector : ''}`}>
-      <DashboardCanvas page={page} data={data} operations={operations} catalog={catalog} editing={editing && !saving} selected={selectedBlock} change={definition => change({ ...draft, definition })} select={setSelectedBlock} insert={id => { setSearch(''); setInsertColumn(id); }} inspect={setInspection}/>
+      <DashboardCanvas retry={id=>void recover(id,'',true)} page={page} data={data} operations={operations} catalog={catalog} editing={editing && !saving} selected={selectedBlock} change={definition => change({ ...draft, definition })} select={setSelectedBlock} insert={id => { setSearch(''); setInsertColumn(id); }} inspect={setInspection}/>
       {editing && <DashboardInspector draft={draft} block={selectedBlock ? findDashboardBlock(page, selectedBlock) : undefined} data={data} catalog={catalog} change={change} close={() => setSelectedBlock(null)}/>}
     </div>
     <DashboardDetails selected={inspection} data={data} page={page} catalog={catalog} resource={currentResource} recover={recover} close={() => setInspection(null)}/>
+    </>}
     <Dialog open={newOpen} title="Start a dashboard" close={() => setNewOpen(false)}><div className={styles.insertList}><button className={styles.button} type="button" onClick={() => { applyDraft(blankDashboard(), 'new', true); setNewOpen(false); }}>Blank page</button>{!named&&<button className={styles.button} type="button" onClick={() => { const next = operationsDashboard(); next.name = 'My operational overview'; applyDraft(next, 'new', true); setNewOpen(false); }}>Operational overview template</button>}</div></Dialog>
     <Dialog open={Boolean(insertColumn)} title="Add a block" close={() => setInsertColumn(null)}><input autoFocus className={`${styles.input} w-full`} aria-label="Find a block or metric" placeholder="Search blocks, metrics, or saved views…" value={search} onChange={event => setSearch(event.target.value)}/><div className={styles.insertList}>
       {(['heading', 'note', 'callout', 'divider', 'link', 'comparison'] as const).filter(matches).map(type => <button className={styles.button} type="button" key={type} disabled={type === 'comparison' && !page.metrics.length} onClick={() => insert(type === 'comparison' ? { id: dashboardId(), type, title: 'Metric comparison', binding_ids: page.metrics.slice(0, 4).map(metric => metric.id) } : type === 'link' ? { id: dashboardId(), type, title: 'Tasks board', url: '/tasks' } : type === 'divider' ? { id: dashboardId(), type } : { id: dashboardId(), type, text: type === 'heading' ? 'New heading' : '', surface: type === 'note' ? 'plain' : 'card' })}>{type[0].toUpperCase() + type.slice(1)}</button>)}
