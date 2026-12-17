@@ -11,7 +11,8 @@
  * The remote endpoint MUST respond with { runId: string }.
  *
  * Abort (optional): POST to abortUrl with { runId, sessionKey }.
- * If abortUrl is not configured, abort() is a no-op.
+ * Confirmation requires the matching runId and sessionKey, plus status cancelled or already_gone.
+ * See docs/remote-workers.md for the acknowledgement and replay contract.
  *
  * The URLs are operator configuration. Scoped MCP keys cannot set runtime_type or any
  * runtime_config key beyond model/effort/limits (see agentHostExecutionFieldChange in
@@ -20,7 +21,8 @@
  * agents read, so they carry the HTTP status and never the response body.
  */
 
-import type { AgentRuntime, DispatchParams, PrepareAuthProfilesParams, RuntimeAuthProfileSyncResult } from './types';
+import { createHash } from 'node:crypto';
+import type { AgentRuntime, DispatchParams, PrepareAuthProfilesParams, RuntimeAbortResult, RuntimeAuthProfileSyncResult } from './types';
 import { skippedRuntimeAuthProfileSync } from './types';
 
 // ── Config ───────────────────────────────────────────────────────────────────
@@ -30,7 +32,7 @@ export interface WebhookRuntimeConfig {
   dispatchUrl: string;
   /** Optional Authorization header value, e.g. "Bearer sk-..." */
   authHeader?: string;
-  /** Optional URL to POST abort requests. If absent, abort() is a no-op. */
+  /** Optional URL to POST abort requests. Without it cancellation is unconfirmed. */
   abortUrl?: string;
   /** Request timeout in milliseconds (default: 30 000). */
   timeoutMs?: number;
@@ -55,8 +57,52 @@ interface AbortPayload {
   sessionKey: string;
 }
 
-interface DispatchResponse {
-  runId: string;
+// The durable identity distinguishes restored databases that reuse an instance ID.
+// Keep the handle opaque, and never derive it from taskId (many runs per task).
+function dispatchKey({ durableRunId, instanceId }: DispatchParams): string | undefined {
+  const stableId = durableRunId?.trim() || '';
+  if (!stableId && instanceId == null) return undefined;
+  const value = stableId ? 'run:' + stableId : 'instance:' + instanceId;
+  return 'agent-hq-' + createHash('sha256').update(value).digest('hex');
+}
+
+function validRunId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 512
+    && value === value.trim() && !/[\x00-\x1f\x7f]/.test(value);
+}
+
+class RequestFailure extends Error {
+  constructor(message: string, readonly timedOut = false) {
+    super('WebhookRuntime: ' + message);
+  }
+}
+
+// An acknowledgement is a small control message. Limit the decompressed body as
+// it arrives, and keep the request deadline active until the last byte.
+async function readAck(response: Response, operation: string): Promise<Record<string, unknown>> {
+  const malformed = new RequestFailure(operation + ' endpoint returned an invalid acknowledgement');
+  const reader = response.body?.getReader();
+  if (!reader) throw malformed;
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.length;
+    if (bytes > 64 * 1024) {
+      void reader.cancel().catch(() => undefined);
+      throw malformed;
+    }
+    chunks.push(value);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw malformed;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw malformed;
+  return parsed as Record<string, unknown>;
 }
 
 // ── Runtime ──────────────────────────────────────────────────────────────────
@@ -74,6 +120,9 @@ export class WebhookRuntime implements AgentRuntime {
         'WebhookRuntime: runtime_config.lifecycleProxy is no longer supported; use Agent HQ MCP/capability lifecycle tools instead',
       );
     }
+    if (config.timeoutMs !== undefined && (!Number.isInteger(config.timeoutMs) || config.timeoutMs <= 0 || config.timeoutMs > 2_147_483_647)) {
+      throw new Error('WebhookRuntime: timeoutMs must be a positive integer up to 2147483647');
+    }
     this.config = config;
   }
 
@@ -81,113 +130,73 @@ export class WebhookRuntime implements AgentRuntime {
     return skippedRuntimeAuthProfileSync('Webhook runtime does not use local runtime auth profiles.');
   }
 
-  /**
-   * dispatch — POST dispatchUrl with the task payload.
-   *
-   * Expects { runId: string } in the response body.
-   * Throws on network errors or non-2xx responses so the dispatcher can retry.
-   * Semantic lifecycle outcomes are not inferred from response text; remote
-   * agents must report through Agent HQ MCP/capability tools.
-   */
-  async dispatch(params: DispatchParams): Promise<{ runId: string }> {
-    const {
-      message,
-      agentSlug,
-      sessionKey,
-      timeoutSeconds,
-      name,
-      instanceId,
-      taskId,
-    } = params;
-
-    const body: DispatchPayload = {
-      message,
-      agentId: agentSlug,
-      sessionKey,
-      timeoutSeconds,
-      name,
-      instanceId: instanceId ?? null,
-      taskId: taskId ?? null,
-    };
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-
-    if (this.config.authHeader) {
-      headers['Authorization'] = this.config.authHeader;
-    }
-
-    const timeoutMs = this.config.timeoutMs ?? 30_000;
+  private async post(operation: 'dispatch' | 'abort', url: string, body: DispatchPayload | AbortPayload, key?: string) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    let resp: Response;
+    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs ?? 30_000);
     try {
-      resp = await fetch(this.config.dispatchUrl, {
+      const response = await fetch(url, {
         method: 'POST',
-        headers,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(key ? { 'Idempotency-Key': key } : {}),
+          ...(this.config.authHeader ? { Authorization: this.config.authHeader } : {}),
+        },
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      // The URL can carry credentials in its query string; the operator already knows it.
-      throw new Error(`WebhookRuntime: dispatch request failed — ${message}`);
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new RequestFailure(`${operation} endpoint returned HTTP ${response.status}`);
+      }
+      return await readAck(response, operation);
+    } catch (error) {
+      if (controller.signal.aborted) throw new RequestFailure(`${operation} request timed out`, true);
+      if (error instanceof RequestFailure) throw error;
+      // Errors thrown by fetch may include configured URLs or credentials.
+      throw new RequestFailure(`${operation} request failed — fetch failed`);
     } finally {
       clearTimeout(timer);
     }
-
-    if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
-      // Operator-only server log; the thrown error is what reaches run records and agents.
-      console.warn(`[webhook-runtime] dispatch endpoint returned HTTP ${resp.status}: ${text.slice(0, 200)}`);
-      throw new Error(`WebhookRuntime: dispatch endpoint returned HTTP ${resp.status}`);
-    }
-
-    const result = (await resp.json().catch(() => ({}))) as Partial<DispatchResponse>;
-    const runId = typeof result.runId === 'string' ? result.runId : '';
-
-    return { runId };
   }
 
-  /**
-   * abort — POST abortUrl with { runId, sessionKey } if configured.
-   *
-   * Resolves (does not throw) even if the remote is unreachable or the run is
-   * already gone, so the dispatcher is never blocked by abort failures.
-   */
-  async abort(runId: string, sessionKey: string): Promise<void> {
-    if (!this.config.abortUrl) {
-      return;
-    }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
+  /** Acknowledgement means the worker accepted a run. The outcome still travels through MCP. */
+  async dispatch(params: DispatchParams): Promise<{ runId: string }> {
+    const body: DispatchPayload = {
+      message: params.message,
+      agentId: params.agentSlug,
+      sessionKey: params.sessionKey,
+      timeoutSeconds: params.timeoutSeconds,
+      name: params.name,
+      instanceId: params.instanceId ?? null,
+      taskId: params.taskId ?? null,
     };
-
-    if (this.config.authHeader) {
-      headers['Authorization'] = this.config.authHeader;
+    const result = await this.post('dispatch', this.config.dispatchUrl, body, dispatchKey(params));
+    if (!validRunId(result.runId)) {
+      throw new RequestFailure('dispatch acknowledgement requires a valid runId');
     }
+    return { runId: result.runId };
+  }
 
-    const body: AbortPayload = { runId, sessionKey };
-    const timeoutMs = this.config.timeoutMs ?? 30_000;
-
+  async abort(runId: string, sessionKey: string): Promise<RuntimeAbortResult> {
+    const failure = { ok: false, confirmed: false, status: 'failed' } as const;
+    if (!this.config.abortUrl) {
+      return { ...failure, attempted: false, error: 'Webhook worker has no abort URL configured' };
+    }
+    if (!validRunId(runId) || !sessionKey?.trim()) {
+      return { ...failure, attempted: false, error: 'Webhook cancellation requires a run ID and session key' };
+    }
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        await fetch(this.config.abortUrl, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
+      const ack = await this.post('abort', this.config.abortUrl, { runId, sessionKey });
+      if (ack.runId !== runId || ack.sessionKey !== sessionKey || (ack.status !== 'cancelled' && ack.status !== 'already_gone')) {
+        return { ...failure, attempted: true, error: 'Webhook worker did not confirm cancellation of this run' };
       }
-    } catch {
-      // Best-effort abort: dispatcher should not fail because abort transport failed.
+      return { attempted: true, confirmed: true, ok: true, status: ack.status === 'cancelled' ? 'signalled' : 'already_gone' };
+    } catch (error) {
+      return {
+        ...failure, attempted: true,
+        status: error instanceof RequestFailure && error.timedOut ? 'timed_out' : 'failed',
+        error: error instanceof RequestFailure ? error.message : 'Webhook cancellation failed',
+      };
     }
   }
 }
