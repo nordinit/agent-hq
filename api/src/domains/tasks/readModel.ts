@@ -20,7 +20,7 @@ const LIVE_TASK_INSTANCE_STATUSES = ['queued', 'dispatched', 'running'] as const
 
 export function stripRetiredTaskColumns(row: TaskRecord): TaskRecord {
   const retiredFailureColumn = ['failure', 'class'].join('_');
-  const { [retiredFailureColumn]: _retiredFailureColumn, ...rest } = row;
+  const { [retiredFailureColumn]: _retiredFailureColumn, task_key: _taskKey, ...rest } = row;
   return rest;
 }
 

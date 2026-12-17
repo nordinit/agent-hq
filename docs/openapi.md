@@ -13,6 +13,8 @@ The document covers a public subset of the API. Internal callback hooks, logs, b
 
 Workflow endpoints are the board/operating-cycle surface in the published document.
 
+The [unique task fields guide](task-uniqueness-plan.md) covers the workflow rule, preview token, and `POST /tasks` responses for creation (201), reuse (200), and conflicts (409).
+
 ## Tenant Context
 
 Agent HQ supports logical tenants through tenant-owned rows in the shared database. Existing installations are backfilled into a default tenant, and new tenants are created through the canonical tenant API:

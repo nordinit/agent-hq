@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { getDb } from '../db/client';
+import { taskUniqueness } from '../domains/workflow-definitions/taskUniqueness';
 import workflowDefinitionsRouter from '../domains/workflow-definitions/router';
 import { extractActor } from '../lib/projectAudit';
 import { attachWorkflowJob, closeWorkflow, completeWorkflowRoute, createWorkflow, deleteWorkflow, detachWorkflowJob, updateWorkflow } from '../domains/workflows/admin';
@@ -44,6 +45,9 @@ function lifecycleNote(req: Request): string | undefined {
 }
 
 router.use(workflowDefinitionsRouter);
+router.get('/:id/task-uniqueness/:taskType', taskUniqueness);
+router.post('/:id/task-uniqueness/:taskType/preview', taskUniqueness);
+router.put('/:id/task-uniqueness/:taskType', taskUniqueness);
 
 async function requireWorkflowVisibleForTenant(db: ReturnType<typeof getDb>, workflowId: number | string, tenantId: number): Promise<boolean> {
   if (!await routeTableHasColumn(db, 'workflows', 'tenant_id')) {
@@ -142,6 +146,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     await approval.finish();
     return res.json(updated);
   } catch (err) {
+    if ((err as { code?: string }).code === 'AU002') return res.status(409).json({ error: (err as Error).message });
     const typedErr = err as Error & { status?: number; body?: Record<string, unknown> };
     return res.status(typedErr.status ?? 500).json(typedErr.body ?? { error: typedErr.message });
   }

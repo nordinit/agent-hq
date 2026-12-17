@@ -189,14 +189,15 @@ export async function resolveWorkflowTypeForWorkflowId(db: Db, workflowId: unkno
   }
 }
 
-export async function getAllowedTaskTypesForWorkflowType(db: Db, workflowType: string): Promise<string[]> {
+export async function getAllowedTaskTypesForWorkflowType(db: Db, workflowType: string, tenantId?: number | null): Promise<string[]> {
   try {
     const rows = await db.all(`
       SELECT task_type
       FROM workflow_type_task_types
       WHERE workflow_type_key = ?
+        AND (?::bigint IS NULL OR tenant_id = ?)
       ORDER BY task_type ASC
-    `, normalizeWorkflowType(workflowType)) as Array<{ task_type: string | null }>;
+    `, normalizeWorkflowType(workflowType), tenantId ?? null, tenantId ?? null) as Array<{ task_type: string | null }>;
 
     return rows
       .map(row => normalizeTaskType(row.task_type))
@@ -210,11 +211,12 @@ export async function isTaskTypeAllowedForWorkflowType(
   db: Db,
   workflowType: string,
   taskType: unknown,
+  tenantId?: number | null,
 ): Promise<boolean> {
   const normalizedTaskType = normalizeTaskType(taskType);
   if (!normalizedTaskType) return true;
 
-  const allowedTaskTypes = await getAllowedTaskTypesForWorkflowType(db, workflowType);
+  const allowedTaskTypes = await getAllowedTaskTypesForWorkflowType(db, workflowType, tenantId);
   if (allowedTaskTypes.length === 0) return true;
 
   return allowedTaskTypes.includes(normalizedTaskType);
@@ -228,7 +230,9 @@ export async function resolveTaskFieldSchemaForWorkflow(
     ? normalizeWorkflowType(input.workflowType)
     : await resolveWorkflowTypeForWorkflowId(db, input.workflowId ?? null);
   const taskType = normalizeTaskType(input.taskType);
-  const allowedTaskTypes = await getAllowedTaskTypesForWorkflowType(db, workflowType);
+  const tenantId = input.workflowId == null ? null
+    : await db.value<number>('SELECT tenant_id FROM workflows WHERE id = ?', input.workflowId);
+  const allowedTaskTypes = await getAllowedTaskTypesForWorkflowType(db, workflowType, tenantId);
 
   if (!await tableExists(db, 'task_field_schemas')) {
     return { workflow_type: workflowType, schema: { fields: [] }, allowed_task_types: allowedTaskTypes };
@@ -240,10 +244,11 @@ export async function resolveTaskFieldSchemaForWorkflow(
         SELECT schema_json
         FROM task_field_schemas
         WHERE workflow_type_key = ?
+          AND (?::bigint IS NULL OR tenant_id = ?)
           AND (task_type = ? OR (task_type IS NULL AND ?::text IS NULL))
         ORDER BY COALESCE(updated_at, created_at, to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')) DESC, id DESC
         LIMIT 1
-      `, workflowType, candidateTaskType, candidateTaskType) as { schema_json: string } | undefined;
+      `, workflowType, tenantId ?? null, tenantId ?? null, candidateTaskType, candidateTaskType) as { schema_json: string } | undefined;
       return row ? parseFieldSchemaJson(row.schema_json) : { fields: [] };
     };
 

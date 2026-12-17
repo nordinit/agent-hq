@@ -151,7 +151,7 @@ function asRecord(value: unknown): RecordLike {
 
 function stripRetiredTaskColumns(row: RecordLike): RecordLike {
   const retiredFailureColumn = ['failure', 'class'].join('_');
-  const { [retiredFailureColumn]: _retiredFailureColumn, ...rest } = row;
+  const { [retiredFailureColumn]: _retiredFailureColumn, task_key: _taskKey, ...rest } = row;
   return rest;
 }
 

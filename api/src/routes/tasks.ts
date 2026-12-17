@@ -537,13 +537,25 @@ router.delete('/:id/relationships/:relationshipId', async (req: Request, res: Re
 
 // ── POST /api/v1/tasks ───────────────────────────────────────────────────────
 
+function sendTaskIdentityError(res: Response, error: unknown) {
+  const e = error as { code?: string; constraint?: string; message: string };
+  if (e.code === 'AU001' || e.code === 'AU002') {
+    return res.status(e.code === 'AU001' ? 400 : 409).json({ error: e.message });
+  }
+  if (e.code === '23505' && e.constraint === 'uq_tasks_configured_key') {
+    return res.status(409).json({ error: 'Task identity already exists in this workflow' });
+  }
+}
+
 router.post('/', async (req: Request, res: Response) => {
   try {
     const db = getDb();
     const tenantId = await resolveTenantIdFromRequest(db, req);
     const createdBy = resolveRequestActor(req, req.body.changed_by ?? 'system').changedBy;
-    res.status(201).json(await createTaskRecord(db, { ...(req.body as CreateTaskInput), tenant_id: tenantId }, createdBy));
+    const task = await createTaskRecord(db, { ...(req.body as CreateTaskInput), tenant_id: tenantId }, createdBy);
+    res.status(task.created === false ? 200 : 201).json(task);
   } catch (err) {
+    if (sendTaskIdentityError(res, err)) return;
     const status = (err as Error & { status?: number }).status;
     if (sendWorkflowAllowedValuesError(res, err)) return;
     if (err instanceof TaskCustomFieldValidationError) {
@@ -577,6 +589,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     );
     res.json(await updateTaskRecord(db, Number(req.params.id), req.body as UpdateTaskInput, actor));
   } catch (err) {
+    if (sendTaskIdentityError(res, err)) return;
     const typedErr = err as Error & { status?: number; body?: Record<string, unknown> };
     const status = typedErr.status;
     if (sendWorkflowAllowedValuesError(res, err)) return;

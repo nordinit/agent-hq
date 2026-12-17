@@ -1194,6 +1194,41 @@ export const openApiDocument: OpenApiDocument = {
         },
       },
     },
+    '/workflows/{id}/task-uniqueness/{taskType}': {
+      get: {
+        tags: ['Workflows'], operationId: 'getTaskUniqueness',
+        summary: 'Read the resolved eligible fields and current workflow rule.',
+        parameters: [idParam('id', 'Workflow ID.'), { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': response('Rule and eligible fields.', { allOf: [ref('TaskUniquenessRule'), {
+            type: 'object', properties: { fields: { type: 'array', items: { type: 'object' } } },
+          }] }),
+          default: errorResponseRef,
+        },
+      },
+      put: {
+        tags: ['Workflows'], operationId: 'setTaskUniqueness',
+        summary: 'Apply a clean preview atomically. An empty key disables the rule.',
+        parameters: [idParam('id', 'Workflow ID.'), { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: requestBody({ allOf: [ref('TaskUniquenessRule'), {
+          type: 'object', required: ['preview_token'], properties: { preview_token: { type: 'string' } },
+        }] }),
+        responses: {
+          '200': response('Applied.', ref('TaskUniquenessPreview')), '409': errorResponseRef, default: errorResponseRef,
+        },
+      },
+    },
+    '/workflows/{id}/task-uniqueness/{taskType}/preview': {
+      post: {
+        tags: ['Workflows'], operationId: 'previewTaskUniqueness',
+        summary: 'Check all matching tasks, including closed tasks, without writing.',
+        parameters: [idParam('id', 'Workflow ID.'), { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: requestBody(ref('TaskUniquenessRule')),
+        responses: {
+          '200': response('Counts and token for activation.', ref('TaskUniquenessPreview')), default: errorResponseRef,
+        },
+      },
+    },
     '/workflows/{id}/metrics': {
       get: {
         tags: ['Workflows'],
@@ -1358,7 +1393,12 @@ export const openApiDocument: OpenApiDocument = {
           priority: 'high',
         }),
         responses: {
-          '201': response('Created task.', ref('Task')),
+          '200': response('Unchanged existing task.', {
+            type: 'object', required: ['id', 'status', 'created'],
+            properties: { id: { type: 'integer' }, status: { type: 'string' }, created: { type: 'boolean', enum: [false] } },
+          }),
+          '201': response('Created task with created=true.', ref('Task')),
+          '409': errorResponseRef,
           '400': errorResponseRef,
           default: errorResponseRef,
         },
@@ -2531,6 +2571,7 @@ export const openApiDocument: OpenApiDocument = {
         type: 'object',
         required: ['id', 'title', 'status', 'workflow_id'],
         properties: {
+          created: { type: 'boolean', readOnly: true },
           id: { type: 'integer' },
           title: { type: 'string' },
           description: { type: 'string', nullable: true },
@@ -2567,10 +2608,27 @@ export const openApiDocument: OpenApiDocument = {
         },
         additionalProperties: true,
       },
+      TaskUniquenessRule: {
+        type: 'object', required: ['key_fields'],
+        properties: {
+          key_fields: { type: 'array', maxItems: 8, uniqueItems: true, items: { type: 'string' } },
+          check_fields: { type: 'array', maxItems: 8, uniqueItems: true, items: { type: 'string' } },
+        },
+      },
+      TaskUniquenessPreview: {
+        type: 'object',
+        properties: {
+          invalid_count: { type: 'integer' }, task_count: { type: 'integer' },
+          duplicate_groups: { type: 'integer' }, inconsistent_groups: { type: 'integer' },
+          example_ids: { type: 'array', items: { type: 'integer' } },
+          can_apply: { type: 'boolean' }, applied: { type: 'boolean' }, preview_token: { type: 'string' },
+        },
+      },
       TaskCreateRequest: {
         type: 'object',
         required: ['title', 'workflow_id'],
         properties: {
+          on_duplicate: { type: 'string', enum: ['error', 'reuse'], default: 'error', description: 'Reuse requires a configured key, matching check fields and project task read access.' },
           title: { type: 'string' },
           description: { type: 'string' },
           project_id: { type: 'integer' },

@@ -996,6 +996,7 @@ export class AgentHqApiClient {
     priority?: string;
     task_type?: string;
     story_points?: number | null;
+    on_duplicate?: 'error' | 'reuse';
     custom_fields?: Record<string, unknown>;
     agent_id?: number | null;
     blockers?: number[];
@@ -1017,6 +1018,7 @@ export class AgentHqApiClient {
             priority: data.priority ?? 'medium',
             task_type: data.task_type ?? 'backend',
             story_points: data.story_points ?? null,
+            on_duplicate: data.on_duplicate ?? 'error',
             custom_fields: data.custom_fields ?? {},
             agent_id: data.agent_id ?? null,
             blockers: data.blockers ?? [],
@@ -1034,6 +1036,7 @@ export class AgentHqApiClient {
       priority: data.priority,
       task_type: data.task_type,
       story_points: data.story_points,
+      on_duplicate: data.on_duplicate,
       custom_fields: data.custom_fields,
       agent_id: data.agent_id,
       blockers: data.blockers,

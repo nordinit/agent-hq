@@ -52,6 +52,7 @@ export interface CreateTaskInput {
   generated_from?: string | null;
   blockers?: number[];
   relationships?: TaskCreateRelationshipInput[];
+  on_duplicate?: 'error' | 'reuse';
   custom_fields?: Record<string, unknown> | string | null;
   tenant_id?: number | null;
 }
@@ -211,6 +212,10 @@ export async function createTaskRecord(
     custom_fields,
   } = input;
 
+  if (input.on_duplicate !== undefined && input.on_duplicate !== 'error' && input.on_duplicate !== 'reuse') {
+    throw Object.assign(new Error('on_duplicate must be error or reuse'), { status: 400 });
+  }
+  const reuse = input.on_duplicate === 'reuse';
   const normalizedStoryPoints = normalizeStoryPoints(story_points);
   const normalizedTaskType = normalizeOptionalTaskType(task_type);
   const normalizedCustomFields = parseCustomFields(custom_fields);
@@ -264,7 +269,7 @@ export async function createTaskRecord(
   }
 
   const resolvedFieldSchema = await resolveTaskFieldSchema(resolvedWorkflowId, normalizedTaskType ?? null);
-  if (typeof normalizedTaskType === 'string' && !await isTaskTypeAllowedForWorkflowType(db, resolvedFieldSchema.workflow_type, normalizedTaskType)) {
+  if (typeof normalizedTaskType === 'string' && !await isTaskTypeAllowedForWorkflowType(db, resolvedFieldSchema.workflow_type, normalizedTaskType, resolvedTenantId)) {
     throw new Error(`task_type "${normalizedTaskType}" is not allowed for workflow type "${resolvedFieldSchema.workflow_type}"`);
   }
   if (status !== undefined && status !== null) {
@@ -296,8 +301,18 @@ export async function createTaskRecord(
     }
   }
 
-  const { taskId, legacyBlockerWarnings } = await db.withTransaction(async (db) => {
-    const result = await db.run(`
+  const outcome = await db.withTransaction(async (db) => {
+    const scope = [resolvedTenantId, resolvedProjectId, resolvedWorkflowId, normalizedTaskType ?? null];
+    const fields = JSON.stringify(normalizedCustomFields);
+    if (reuse) {
+      // Hold the same lock as INSERT before checking the rule, excluding rule changes.
+      await db.exec('LOCK TABLE tasks.tasks IN ROW EXCLUSIVE MODE');
+      if (!await db.get(`SELECT 1 FROM task_uniqueness_rules
+          WHERE tenant_id=? AND project_id=? AND workflow_id=? AND task_type=?`, ...scope)) {
+        throw Object.assign(new Error('Reuse requires an enabled task uniqueness rule'), { status: 400 });
+      }
+    }
+    const insert = () => db.get<{ id: number }>(`
       INSERT INTO tasks (
         tenant_id, title, description, status, priority, project_id, assigned_agent_id, workflow_id, recurring,
         task_type, story_points, origin_task_id, defect_type,
@@ -305,9 +320,29 @@ export async function createTaskRecord(
         custom_fields_json
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, resolvedTenantId, title, description, status, priority, resolvedProjectId, resolvedAgentId, resolvedWorkflowId, recurring ? 1 : 0, normalizedTaskType ?? null, normalizedStoryPoints ?? null, origin_task_id ?? null, defect_type ?? null, recurring_series_id ?? null, scheduled_for ?? null, schedule_run_id ?? null, generated_from ?? null, JSON.stringify(normalizedCustomFields));
+      ON CONFLICT (tenant_id, project_id, workflow_id, task_type, task_key)
+        WHERE task_key IS NOT NULL DO NOTHING RETURNING id
+    `, resolvedTenantId, title, description, status, priority, resolvedProjectId, resolvedAgentId, resolvedWorkflowId, recurring ? 1 : 0, normalizedTaskType ?? null, normalizedStoryPoints ?? null, origin_task_id ?? null, defect_type ?? null, recurring_series_id ?? null, scheduled_for ?? null, schedule_run_id ?? null, generated_from ?? null, fields);
 
-    const taskId = Number(result.lastInsertId);
+    // A concurrent insert can win outside this statement's snapshot. Read it
+    // in a fresh statement, retrying only if it was deleted or moved away.
+    let result = await insert();
+    for (let attempt = 0; !result && reuse && attempt < 3; attempt++) {
+      const winner = await db.get<{ id: number; status: string; compatible: boolean }>(`
+        SELECT t.id, t.status, tasks.identity_parts(r.check_fields, t.custom_fields_json)
+          = tasks.identity_parts(r.check_fields, ?) AS compatible
+        FROM tasks t JOIN task_uniqueness_rules r ON r.workflow_id=t.workflow_id AND r.task_type=t.task_type
+        WHERE t.tenant_id=? AND t.project_id=? AND t.workflow_id=? AND t.task_type=?
+          AND t.task_key=tasks.identity_parts(r.key_fields, ?)
+        FOR SHARE OF t`, fields, ...scope, fields);
+      if (winner) {
+        if (!winner.compatible) throw Object.assign(new Error('Task consistency fields differ'), { status: 409 });
+        return { reused: { id: winner.id, status: winner.status, created: false } };
+      }
+      result = await insert();
+    }
+    if (!result) throw Object.assign(new Error('Task identity already exists'), { status: 409 });
+    const taskId = Number(result.id);
 
     const legacyBlockerWarnings: string[] = [];
     if (validBlockerIds.length > 0) {
@@ -331,8 +366,11 @@ export async function createTaskRecord(
               });
     }
 
+    await writeTaskHistory(db, taskId, createdBy, 'created', null, title, false);
     return { taskId, legacyBlockerWarnings };
   });
+  if (outcome.reused) return outcome.reused;
+  const { taskId, legacyBlockerWarnings } = outcome;
 
   if (origin_task_id != null) {
     const originTenantId = await requireTaskTenantId(db, origin_task_id);
@@ -344,8 +382,6 @@ export async function createTaskRecord(
       await db.run('INSERT INTO task_outcome_metrics (tenant_id, task_id, spawned_defects) VALUES (?, ?, 1)', originTenantId, origin_task_id);
     }
   }
-
-  await writeTaskHistory(db, taskId, createdBy, 'created', null, title, false);
 
   const task = await db.get(`${TASK_SELECT} WHERE t.id = ?`, taskId) as TaskRecord;
   if (status === 'ready' || status === 'todo') {
@@ -359,7 +395,7 @@ export async function createTaskRecord(
   if (legacyBlockerWarnings.length > 0) {
     (enriched as Record<string, unknown>).legacy_blocker_warning = [...new Set(legacyBlockerWarnings)].join(' ');
   }
-  return enriched;
+  return { ...enriched, created: true };
 }
 
 export async function updateTaskRecord(
@@ -463,7 +499,7 @@ export async function updateTaskRecord(
 
   const resolvedFieldSchema = await resolveTaskFieldSchema(updated.workflow_id, updated.task_type);
   const resolvedWorkflowType = await resolveWorkflowTypeForTask(updated.workflow_id);
-  if (typeof updated.task_type === 'string' && !await isTaskTypeAllowedForWorkflowType(db, resolvedWorkflowType, updated.task_type)) {
+  if (typeof updated.task_type === 'string' && !await isTaskTypeAllowedForWorkflowType(db, resolvedWorkflowType, updated.task_type, existing.tenant_id as number | null)) {
     throw new Error(`task_type "${updated.task_type}" is not allowed for workflow type "${resolvedFieldSchema.workflow_type}"`);
   }
   if (status !== undefined && status !== null) {
@@ -512,26 +548,27 @@ export async function updateTaskRecord(
           }, status);
   }
 
-  const trackedFields: Array<keyof typeof updated> = ['status', 'priority', 'title', 'workflow_id', 'assigned_agent_id', 'branch_url', 'task_type', 'story_points', 'origin_task_id', 'defect_type', 'custom_fields_json'];
-  for (const field of trackedFields) {
-    const oldValue = existing[field];
-    const newValue = updated[field];
-    if (String(oldValue ?? '') !== String(newValue ?? '')) {
-      const resolvedOld: string | null = oldValue == null ? null : String(oldValue);
-      const resolvedNew: string | null = newValue == null ? null : String(newValue);
-      await logHistory(taskId, actor.changedBy, field, resolvedOld, resolvedNew, db);
+  await db.withTransaction(async db => {
+    await db.run(`
+      UPDATE tasks SET
+        title = ?, description = ?, status = ?, priority = ?,
+        project_id = ?, assigned_agent_id = ?, workflow_id = ?, recurring = ?,
+        branch_url = ?, task_type = ?, story_points = ?,
+        origin_task_id = ?, defect_type = ?, custom_fields_json = ?,
+        updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
+      WHERE id = ?
+    `, updated.title, updated.description, updated.status, updated.priority, updated.project_id, updated.assigned_agent_id, updated.workflow_id, updated.recurring, updated.branch_url, updated.task_type, updated.story_points, updated.origin_task_id, updated.defect_type, updated.custom_fields_json, taskId);
+    const trackedFields: Array<keyof typeof updated> = ['status', 'priority', 'title', 'workflow_id', 'assigned_agent_id', 'branch_url', 'task_type', 'story_points', 'origin_task_id', 'defect_type', 'custom_fields_json'];
+    for (const field of trackedFields) {
+      const oldValue = existing[field];
+      const newValue = updated[field];
+      if (String(oldValue ?? '') !== String(newValue ?? '')) {
+        const resolvedOld: string | null = oldValue == null ? null : String(oldValue);
+        const resolvedNew: string | null = newValue == null ? null : String(newValue);
+        await logHistory(taskId, actor.changedBy, field, resolvedOld, resolvedNew, db);
+      }
     }
-  }
-
-  await db.run(`
-    UPDATE tasks SET
-      title = ?, description = ?, status = ?, priority = ?,
-      project_id = ?, assigned_agent_id = ?, workflow_id = ?, recurring = ?,
-      branch_url = ?, task_type = ?, story_points = ?,
-      origin_task_id = ?, defect_type = ?, custom_fields_json = ?,
-      updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
-    WHERE id = ?
-  `, updated.title, updated.description, updated.status, updated.priority, updated.project_id, updated.assigned_agent_id, updated.workflow_id, updated.recurring, updated.branch_url, updated.task_type, updated.story_points, updated.origin_task_id, updated.defect_type, updated.custom_fields_json, taskId);
+  });
 
   const originRelationshipChanged = origin_task_id !== undefined && String(existing.origin_task_id ?? '') !== String(updated.origin_task_id ?? '');
   const defectMetadataChanged = defect_type !== undefined && String(existing.defect_type ?? '') !== String(updated.defect_type ?? '');

@@ -131,7 +131,7 @@ Tools used to carry aliases — the `atlas_*` names from before the product was 
 | `agent_hq_upload_workflow_file` | Upload a file scoped to one workflow |
 | `agent_hq_replace_workflow_file` | Replace a workflow file in place while preserving its canonical file ID and version history |
 | `agent_hq_delete_workflow_file` | Delete a workflow-scoped file |
-| `agent_hq_create_task` | Create a new task |
+| `agent_hq_create_task` | Create a task or request reuse under a configured unique key |
 | `agent_hq_update_task` | Update writable task fields |
 | `agent_hq_delete_task` | Delete a task |
 | `agent_hq_move_task` | Move a task to a new status |
@@ -204,6 +204,12 @@ These values are tenant/workflow configurable and must be resolved from metadata
 Do not treat a global task status enum as authoritative. A workflow record can still have a static lifecycle status such as `planning`, `active`, `paused`, `complete`, or `closed`, while tasks inside that workflow can use a configurable status set such as `todo`, `ready`, `in_progress`, `review`, `ready_to_merge`, `done`, or a tenant-defined alternative. Always resolve the task's workflow metadata first.
 
 Super-admin MCP keys with `admin.cross_tenant` may pass `tenant_id` to workflow metadata/read helpers such as `agent_hq_get_workflow_metadata`, `agent_hq_list_workflow_type_statuses`, `agent_hq_list_workflow_type_outcomes`, `agent_hq_list_workflow_type_relationship_types`, and `agent_hq_list_workflow_type_field_schemas`. Tenant-bound MCP keys cannot pass explicit tenant selectors, even for their own tenant; the server returns an authorization error instead.
+
+### Create or reuse a task
+
+When the workflow has [unique task fields](task-uniqueness-plan.md), use `agent_hq_create_task` with `on_duplicate: "reuse"` and include all configured key and check fields in `custom_fields`. Scoped agents need `tasks.manage_project_tasks` or both `tasks.create` and `tasks.read_project_context`. A new task has `created: true`. A matching existing task returns only `id`, `status` and `created: false`, including for closed tasks. Continue with that ID. Do not reopen it or repeat side effects. The default is `"error"` on duplicate.
+
+A mismatch returns 409. Investigate the source IDs before proceeding. A missing rule makes reuse invalid. Dry runs preview the request only. For workflows without a rule, the search below is a best-effort check and concurrent callers may still race.
 
 ### Project-scoped task search for dedupe
 

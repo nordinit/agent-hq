@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { SectionHeader, SCOPE_CARD_CLASS } from '@/components/workflowConfig';
 import { AlertTriangle, ChevronDown, Plus, Save, Trash2, Workflow, X } from 'lucide-react';
 import { TaskStatusesTable } from './sections/TaskStatusesSection';
+import { TaskUniquenessSection } from './sections/TaskUniquenessSection';
 import { TaskFieldSchemasTable } from './sections/TaskFieldsSection';
 import { RelationshipTypesTable } from './sections/RelationshipTypesSection';
 import { RunOutcomesTable } from './sections/RunOutcomesSection';
@@ -919,6 +920,7 @@ export default function WorkflowDefinitionsPage() {
                 onDelete={openDeleteSchemaDialog}
                 saving={saving}
               />
+              <TaskUniquenessSection key={selectedWorkflowType.key} definition={selectedWorkflowType} />
             </div>
           )}
 

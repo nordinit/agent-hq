@@ -1717,6 +1717,16 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
     await expect(createTaskRes.json()).resolves.toMatchObject({ ok: true });
   });
 
+  it('requires read access to reuse an existing task', async () => {
+    await replaceDelegatorFixturePolicy(getDb(), 7, ['tasks.create']);
+    const response = await fetch(`${baseUrl}/api/v1/tasks`, {
+      method: 'POST', headers: authHeaders(normalKey),
+      body: JSON.stringify({ title: 'Retry', project_id: 86, workflow_id: 42, task_type: 'dev', on_duplicate: 'reuse' }),
+    });
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ details: { required_capability: 'tasks.read_project_context' } });
+  });
+
   it('allows generic project task CRUD only inside the assigned project', async () => {
     await replaceDelegatorFixturePolicy(getDb(), 7, [
             'discovery.read_catalog','runs.dispatch','host.execute',

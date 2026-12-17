@@ -9,6 +9,10 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+### Added
+
+- [Unique task fields](docs/task-uniqueness-plan.md) for individual workflows and task types, with preview, conflict reporting and optional create-or-reuse through REST and MCP. Back up PostgreSQL and apply migration 74 before starting the updated API. Existing workflows keep their current behavior until an operator enables a rule.
+
 ## [0.2.1] - 2026-12-11
 
 **Back up your database before upgrading from 0.2.0.** Starting 0.2.1 applies migrations 64–71

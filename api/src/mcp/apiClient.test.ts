@@ -256,6 +256,7 @@ describe('AgentHqApiClient.createTask', () => {
     const client = new AgentHqApiClient('http://agent-hq.test');
     await client.createTask({
       title: 'Ready task',
+      on_duplicate: 'reuse',
       project_id: 1,
       workflow_id: 10,
       status: 'ready',
@@ -263,7 +264,7 @@ describe('AgentHqApiClient.createTask', () => {
     });
 
     expect(postedBodies).toEqual([
-      expect.objectContaining({ status: 'ready' }),
+      expect.objectContaining({ status: 'ready', on_duplicate: 'reuse' }),
     ]);
   });
 
@@ -272,6 +273,7 @@ describe('AgentHqApiClient.createTask', () => {
 
     await expect(client.createTask({
       title: 'Preview ready task',
+      on_duplicate: 'reuse',
       project_id: 1,
       workflow_id: 10,
       status: 'ready',
@@ -282,7 +284,7 @@ describe('AgentHqApiClient.createTask', () => {
       preview: {
         method: 'POST',
         path: '/api/v1/tasks',
-        body: expect.objectContaining({ status: 'ready' }),
+        body: expect.objectContaining({ status: 'ready', on_duplicate: 'reuse' }),
       },
     });
   });

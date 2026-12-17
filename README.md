@@ -400,7 +400,7 @@ Agent HQ includes an operator UI for configuring and monitoring agent workflows.
 | **Recurring Tasks** | Schedule recurring task creation into fixed workflows. |
 | **Projects** | Manage project context, project files, agents, workflows, and the project audit log. |
 | **Workflows** | Manage workflow instances. Each workflow has Overview, Tasks, Files (workflow-scoped files with version history), and Metrics tabs. |
-| **Workflow Definitions** | Configure workflow types: allowed task types, status labels, task fields, relationship types, and run outcomes, with a per-type Metrics tab. Gates and routing live on Task Routing. |
+| **Workflow Definitions** | Configure workflow types: allowed task types, status labels, task fields, [unique task fields per workflow](docs/task-uniqueness-plan.md), relationship types, and run outcomes, with a per-type Metrics tab. Gates and routing live on Task Routing. |
 | **Task Routing** | Edit assignment rules, automatic transitions, gate requirements, workflow events, and the agent contract; view the routing graph and trace tasks. |
 | **Model Routing** | Pick model, thinking level, fast mode, turn limit, and budget by scope and story points. |
 | **Metrics** | Build metrics, analyze them by agent and over time, save reports, manage scoped meanings and profiles, check coverage, and import/export definitions. |

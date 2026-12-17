@@ -36,12 +36,13 @@ export function registerTasksTools(ctx: McpDomainContext) {
       priority: z.enum(VALID_TASK_PRIORITIES).optional().describe('Priority (default: medium)'),
       task_type: taskTypeSchema.optional().describe('Task type (default: backend)'),
       story_points: storyPointsSchema.describe('Story points: 1, 2, 3, 5, 8, 13, or 21'),
+      on_duplicate: z.enum(['error', 'reuse']).optional().describe('Default error. With a configured unique key and project read access, reuse returns {id, status, created:false} for a consistent match in any status without editing it. New tasks return created:true.'),
       custom_fields: customFieldsSchema,
       agent_id: z.number().int().positive().nullable().optional().describe('Assign the task to an agent'),
       blockers: z.array(z.number().int().positive()).optional().describe('Legacy compatibility only. Task IDs that block this task when the workflow still defines blocked_by as a dispatch-blocking relationship. Prefer agent_hq_get_task_relationship_types and agent_hq_create_task_relationship.'),
       dry_run: z.boolean().optional().describe('Return a mutation preview without writing data'),
     },
-    ({ title, project_id, description, workflow_id, status, priority, task_type, story_points, custom_fields, agent_id, blockers, dry_run }) =>
+    ({ title, project_id, description, workflow_id, status, priority, task_type, story_points, custom_fields, on_duplicate, agent_id, blockers, dry_run }) =>
       wrap(() =>
         api.createTask({
           title,
@@ -53,6 +54,7 @@ export function registerTasksTools(ctx: McpDomainContext) {
           task_type,
           story_points,
           custom_fields,
+          on_duplicate,
           agent_id,
           blockers,
           dry_run,

@@ -37,7 +37,7 @@ function parseSeriesId(raw: string): number {
 function sendError(res: Response, err: unknown): void {
   const error = err as Error & { status?: number; code?: string };
   const message = error instanceof Error ? error.message : String(err);
-  res.status(error.status ?? 500).json({
+  res.status(error.code === 'AU002' ? 409 : error.status ?? 500).json({
     error: message,
     ...(error.code ? { code: error.code } : {}),
   });
