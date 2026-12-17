@@ -8,7 +8,7 @@ import { Card } from '@/components/ui/card';
 import { SectionHeader, SCOPE_CARD_CLASS } from '@/components/workflowConfig';
 import { AlertTriangle, ChevronDown, Plus, Save, Trash2, Workflow, X } from 'lucide-react';
 import { TaskStatusesTable } from './sections/TaskStatusesSection';
-import { TaskUniquenessSection } from './sections/TaskUniquenessSection';
+import { TaskFieldRules } from './sections/TaskFieldRules';
 import { emptyField, schemaPayload, type FieldSchemaForm } from '@/lib/taskFieldSchema';
 import { TaskFieldSchemasTable } from './sections/TaskFieldsSection';
 import { RelationshipTypesTable } from './sections/RelationshipTypesSection';
@@ -783,8 +783,8 @@ export default function WorkflowDefinitionsPage() {
 
           {activeTab === 'task-fields' && (
             <div className="space-y-5">
-              <TaskUniquenessSection key={selectedWorkflowType.key} definition={selectedWorkflowType} editor={schemaEditor}
-                header={rule => (
+              <TaskFieldRules key={selectedWorkflowType.key} definition={selectedWorkflowType} editor={schemaEditor}>
+                {rule => <>
                   <SectionHeader
                     label="Task Fields"
                     help={TAB_HELP['task-fields']}
@@ -801,14 +801,12 @@ export default function WorkflowDefinitionsPage() {
                       </>
                     )}
                   />
-                )}>
-                {rule => (
                   <TaskFieldSchemasTable schemas={fieldSchemasForTable} rule={rule}
                     taskTypes={selectedWorkflowType.task_types.flatMap(t => t.task_type ? [t.task_type] : [])}
                     editor={schemaEditor} onChange={setSchemaEditor} onSave={saveSchema}
                     onDelete={openDeleteSchemaDialog} saving={saving} />
-                )}
-              </TaskUniquenessSection>
+                </>}
+              </TaskFieldRules>
             </div>
           )}
 

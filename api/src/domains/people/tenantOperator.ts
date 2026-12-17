@@ -11,7 +11,6 @@ const tenantResources = [
   /^\/sessions\/import\/instance\/\d+$/,
   /^\/projects(?:\/\d+(?:\/(?:archive|unarchive|cascade-check|context|jobs|metrics|audit))?)?$/,
   /^\/projects\/\d+(?:\/workflows\/\d+)?\/files(?:\/(?:folders|\d+(?:\/(?:versions|download))?))?$/,
-  /^\/workflows\/\d+\/task-uniqueness\/[\w-]+(?:\/preview)?$/,
   /^\/workflows(?:\/\d+(?:\/(?:close|complete|metrics|jobs(?:\/\d+)?|team(?:\/apply)?))?)?$/,
   /^\/(?:workflows|workflow-definitions)\/(?:config|workflow-metadata|types(?:\/[\w-]+)*)$/,
   /^\/(?:workflow-types|task-field-definitions|task-field-schemas)(?:\/[\w-]+)*$/,

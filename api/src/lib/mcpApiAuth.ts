@@ -2492,20 +2492,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   // relationship types its tasks can use. All of it is one editable object on the canvas and all
   // of it is shared by the projects using the type, so the whole tree is authorized here.
   // task-types is listed separately because it is a collection PUT with no child rows.
-  const rulePath = requestPath.match(/^\/workflows\/(\d+)\/task-uniqueness\/[\w-]+(?:\/preview)?$/);
-  if (rulePath && ['GET', 'POST', 'PUT'].includes(method)) {
-    const requiredCapability = method === 'GET'
-      ? 'workflow_definitions.read_project_scope' : 'workflow_definitions.manage_project_scope';
-    if (!await requireCapability(requiredCapability, 'Workflow configuration access required.')) return;
-    if (canonicalAgentProjectId == null || !await db.get(
-      'SELECT id FROM workflows WHERE id=? AND project_id=? AND tenant_id=?',
-      Number(rulePath[1]), canonicalAgentProjectId, identity.tenantId)) {
-      return deny({ reason: 'Workflow is outside the assigned project.', requiredCapability });
-    }
-    return proceed();
-  }
-
-  const workflowDefinitionMatch = requestPath.match(/^\/(?:workflows|workflow-definitions)\/(?:config|types(?:\/list)?|types\/([^/]+)(?:\/(?:task-types|(?:field-schemas|statuses|outcomes|relationship-types)(?:\/[^/]+)?))?)$/);
+  const workflowDefinitionMatch = requestPath.match(/^\/(?:workflows|workflow-definitions)\/(?:config|types(?:\/list)?|types\/([^/]+)(?:\/(?:task-uniqueness(?:\/[\w-]+(?:\/preview)?)?|task-types|(?:field-schemas|statuses|outcomes|relationship-types)(?:\/[^/]+)?))?)$/);
   if (workflowDefinitionMatch && ['GET', 'POST', 'PUT', 'DELETE'].includes(method)) {
     const requiredCapability: AgentMcpCapabilityKey = method === 'GET'
       ? 'workflow_definitions.read_project_scope'
@@ -2569,6 +2556,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
       });
     }
 
+    if (requestPath.includes('/task-uniqueness')) res.locals.uniquenessProjectId = canonicalAgentProjectId;
     return proceed();
   }
 

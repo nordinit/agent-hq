@@ -3,12 +3,12 @@
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { CustomFieldDefinition, TaskFieldSchema } from '@/lib/api';
-import { emptyField, fieldConstraints, type FieldSchemaForm } from '@/lib/taskFieldSchema';
+import { emptyField, fieldConstraints, fieldGroups, type FieldSchemaForm } from '@/lib/taskFieldSchema';
 import { TableColumnFilter, matchesColumnFilter } from '@/components/TableColumnFilter';
 import { Button } from '@/components/ui/button';
 import { ColumnHeaderLabel } from '@/components/ui/table-column-help';
 import { TABLE_DELETE_ACTION_CLASS, TABLE_EDIT_ACTION_CLASS } from '@/components/workflowConfig';
-import type { TableRule } from './TaskUniquenessSection';
+import type { TableRule } from './TaskFieldRules';
 import { FIELD_COLUMN_HELP } from '../workflowDefinitionShared';
 
 const columns = {
@@ -49,16 +49,16 @@ function FieldHeaders({ values, filters = {}, onFilter }: {
             : <ColumnHeaderLabel {...props} />}
         </th>
         {key === 'code' && <th scope="col"><ColumnHeaderLabel label="Uniqueness"
-          description="Unique key fields identify one task together. Check on reuse fields must match before an existing task can be reused. Select a workflow and task type above to assign roles." /></th>}
+          description="Unique key fields identify a task within each workflow. Check on reuse fields must match and never overwrite existing values. Both roles require a value and lock it after creation. Set inherited fields on the task type row." /></th>}
       </Fragment>
     );
   });
 }
 
-function FieldCells({ field, requiredByRule, role }: { field: CustomFieldDefinition; requiredByRule: boolean; role: ReactNode }) {
+function FieldCells({ field, inherited, requiredByRule, role }: { field: CustomFieldDefinition; inherited: boolean; requiredByRule: boolean; role: ReactNode }) {
   const values = fieldValues('', field);
   return <>
-    <td className="min-w-36 max-w-64 break-words"><code>{values.code}</code></td>
+    <td className="min-w-36 max-w-64 break-words"><code>{values.code}</code>{inherited && <span className="block text-[11px] text-slate-400">Inherited</span>}</td>
     <td>{role}</td>
     <td className="min-w-28 max-w-56 break-words text-slate-100">{values.label}</td>
     <td><span className="rounded bg-slate-700/60 px-1.5 py-0.5">{values.type}</span></td>
@@ -139,18 +139,17 @@ export function TaskFieldSchemasTable({ schemas, taskTypes, editor, onChange, on
   const [filters, setFilters] = useState<Filters>({});
   const table = useRef<HTMLTableElement>(null);
   const filtered = Object.values(filters).some(v => v.length);
-  const values = schemas.flatMap(s => s.schema.fields.map(field => fieldValues(s.task_type ?? 'default', field)));
-  const visible = schemas.flatMap(schema => {
-    const scope = schema.task_type ?? 'default';
-    if (rule.taskType && schema.task_type && schema.task_type !== rule.taskType) return [];
+  const groups = fieldGroups(schemas, taskTypes);
+  const values = groups.flatMap(group => group.rows.map(({ field }) => fieldValues(group.scope ?? 'default', field)));
+  const visible = groups.flatMap(group => {
+    const scope = group.scope ?? 'default';
     if (!matchesColumnFilter(filters.scope ?? [], scope)) return [];
-    const fields = schema.schema.fields.filter(field => {
-      if (!rule.includes(schema.task_type, field)) return false;
+    const fields = group.rows.filter(({ field }) => {
       const row = fieldValues(scope, field);
       return columnKeys.every(key => matchesColumnFilter(filters[key] ?? [], row[key]));
     });
-    const hideEmpty = schema.schema.fields.length > 0 || columnKeys.some(key => key !== 'scope' && filters[key]?.length);
-    return fields.length || !hideEmpty ? [{ schema, scope, fields }] : [];
+    const hideEmpty = group.rows.length > 0 || columnKeys.some(key => key !== 'scope' && filters[key]?.length);
+    return fields.length || !hideEmpty ? [{ ...group, fields }] : [];
   });
 
   function addField() {
@@ -193,24 +192,25 @@ export function TaskFieldSchemasTable({ schemas, taskTypes, editor, onChange, on
                     change={patch => onChange({ ...editor, fields: editor.fields.map((f, i) => i === index ? { ...f, ...patch } : f) })}
                     remove={() => onChange({ ...editor, fields: editor.fields.filter((_, i) => i !== index) })} />
                 </tr>
-              )) : visible.map(({ schema, fields, scope }) => {
+              )) : visible.map(({ schema, fields, scope: taskType, rows: allRows }) => {
+                const scope = taskType ?? 'default';
                 const rows = fields.length ? fields : [null];
-                return rows.map((field, index) => (
-                  <tr key={`${schema.id}-${index}`} className={rowStyle}>
+                return rows.map((row, index) => (
+                  <tr key={`${taskType ?? "base"}-${index}`} className={rowStyle}>
                     {index === 0 && <td rowSpan={rows.length}>
                       <span className="font-mono text-amber-300">{scope}</span>
-                      <div className="mt-1 text-slate-400">{fields.length}{fields.length < schema.schema.fields.length && ' of ' + schema.schema.fields.length} {schema.schema.fields.length === 1 ? 'field' : 'fields'}</div>
+                      <div className="mt-1 text-slate-400">{fields.length}{fields.length < allRows.length && ' of ' + allRows.length} {allRows.length === 1 ? 'field' : 'fields'}</div>
                     </td>}
-                    {field ? <FieldCells field={field} role={rule.cell(schema.task_type, field)} requiredByRule={rule.required(schema.task_type, field)} /> : <td colSpan={8}>No fields configured.</td>}
+                    {row ? <FieldCells field={row.field} inherited={row.inherited} role={rule.cell(taskType, row.field)} requiredByRule={rule.required(taskType, row.field)} /> : <td colSpan={8}>No fields configured.</td>}
                     {index === 0 && <td rowSpan={rows.length}>
-                      <div className="flex justify-end gap-1">
+                      {schema && <div className="flex justify-end gap-1">
                         <button type="button" disabled={rule.locked} aria-label={`Edit ${scope} schema`} title="Edit task field schema" className={TABLE_EDIT_ACTION_CLASS}
                           onClick={() => onChange({ id: schema.id, task_type: schema.task_type, fields: schema.schema.fields })}>
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                         <button type="button" disabled={!!saving || rule.locked} aria-label={`Delete ${scope} schema`} title="Delete task field schema"
                           onClick={() => onDelete(schema)} className={TABLE_DELETE_ACTION_CLASS}><Trash2 className="h-3.5 w-3.5" /></button>
-                      </div>
+                      </div>}
                     </td>}
                   </tr>
                 ));

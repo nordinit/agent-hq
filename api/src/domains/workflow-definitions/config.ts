@@ -224,13 +224,13 @@ export async function isTaskTypeAllowedForWorkflowType(
 
 export async function resolveTaskFieldSchemaForWorkflow(
   db: Db,
-  input: { workflowId?: unknown; workflowType?: unknown; taskType?: unknown },
+  input: { workflowId?: unknown; workflowType?: unknown; taskType?: unknown; tenantId?: number },
 ): Promise<ResolvedTaskFieldSchema> {
   const workflowType = input.workflowType != null
     ? normalizeWorkflowType(input.workflowType)
     : await resolveWorkflowTypeForWorkflowId(db, input.workflowId ?? null);
   const taskType = normalizeTaskType(input.taskType);
-  const tenantId = input.workflowId == null ? null
+  const tenantId = input.workflowId == null ? input.tenantId ?? null
     : await db.value<number>('SELECT tenant_id FROM workflows WHERE id = ?', input.workflowId);
   const allowedTaskTypes = await getAllowedTaskTypesForWorkflowType(db, workflowType, tenantId);
 

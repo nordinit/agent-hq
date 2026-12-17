@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TaskFieldSchema } from './api/types';
-import { fieldConstraints, resolvedFieldRows, schemaPayload } from './taskFieldSchema.ts';
+import { fieldGroups, fieldConstraints, resolvedFieldRows, schemaPayload } from './taskFieldSchema.ts';
 
 test('saving a schema preserves select labels with commas, independent help text and flags', () => {
   const { task_type, schema } = schemaPayload({ task_type: null, fields: [
@@ -50,4 +50,17 @@ test('rule table resolves overrides once and keeps inherited and ineligible fiel
     { scope: 'ticket', field: { key: 'ref', label: 'Ticket' } },
     { scope: 'ticket', field: { key: 'link', type: 'url' } },
   ]);
+});
+
+test('each task type has its own inherited rows even without a custom schema', () => {
+  const schemas = [
+    { task_type: null, schema: { fields: [{ key: 'account' }, { key: 'ref' }] } },
+    { task_type: 'ticket', schema: { fields: [{ key: 'ref', label: 'Ticket ID' }] } },
+  ] as TaskFieldSchema[];
+  const groups = fieldGroups(schemas, ['ticket', 'order']);
+  assert.deepEqual(groups.map(group => group.scope), [null, 'ticket', 'order']);
+  assert.deepEqual(groups[1].rows.map(row => row.inherited), [true, false]);
+  assert.equal(groups[1].rows[1].field.label, 'Ticket ID');
+  assert.deepEqual(groups[2].rows.map(row => row.inherited), [true, true]);
+  assert.equal(groups[2].schema, undefined);
 });

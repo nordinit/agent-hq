@@ -8,7 +8,7 @@ import tasks from './tasks';
 import workflows from './workflows';
 
 const rule = { key_fields: ['provider', 'ticket'], check_fields: ['account'] };
-const path = (workflow = 42) => `/workflows/${workflow}/task-uniqueness/ticket`;
+const path = (type = 'generic') => `/workflows/types/${type}/task-uniqueness/ticket`;
 const fields = { provider: 'a', ticket: '001', account: 'b' };
 const task = { workflow_id: 42, task_type: 'ticket', title: 'First', custom_fields: fields };
 const reuse = { ...task, on_duplicate: 'reuse' };
@@ -20,8 +20,8 @@ async function request(path: string, body?: unknown, method = body ? 'POST' : 'G
   const response = await fetch(url + path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
   return { status: response.status, data: await response.json() as Record<string, unknown> };
 }
-async function apply(selection = rule, workflow = 42) {
-  const endpoint = path(workflow);
+async function apply(selection = rule) {
+  const endpoint = path();
   const preview = await request(endpoint + '/preview', selection);
   expect(preview).toMatchObject({ status: 200, data: { can_apply: true } });
   const result = await request(endpoint, { ...selection, preview_token: preview.data.preview_token }, 'PUT');
@@ -102,11 +102,10 @@ test('preview rejects duplicates and stale activation, disabling restores normal
 });
 
 test('workflow and tenant scope, field validation, immutable edits and conflicting moves', async () => {
-  expect((await request(path(44))).status).toBe(404);
+  expect((await request(path('missing'))).status).toBe(404);
   expect((await request(path()+'/preview', { key_fields: ['unrelated'] })).status).toBe(400);
   expect((await request(path()+'/preview', { key_fields: ['notes'] })).status).toBe(400);
   await apply();
-  await apply(rule, 43);
   for (const ticket of [undefined, ' ', 'x'.repeat(1600)]) {
     expect((await request('/tasks', { ...task, custom_fields: { ...fields, ticket } })).status).toBe(400);
   }
@@ -132,12 +131,13 @@ test('missing or malformed values block activation and a bulk move cannot create
   });
   await db.run('DELETE FROM tasks WHERE id=?', incomplete.data.id);
   await apply();
-  await request('/tasks', { ...task, workflow_id: 43 });
-  await request('/tasks', { ...task, workflow_id: 43 });
+  expect((await request('/tasks', task)).status).toBe(201);
+  expect((await request('/tasks', { ...task, workflow_id: 43 })).status).toBe(201);
+  expect((await request('/tasks', { ...task, workflow_id: 43, custom_fields: { ...fields, ticket: '002' } })).status).toBe(201);
   await expect(db.run('UPDATE tasks SET workflow_id=42 WHERE workflow_id=43')).rejects.toMatchObject({
     code: '23505', constraint: 'uq_tasks_configured_key',
   });
-  expect(await db.value('SELECT count(*) FROM tasks WHERE workflow_id=43 AND task_key IS NULL')).toBe(2);
+  expect(await db.value('SELECT count(*) FROM tasks WHERE workflow_id=43 AND task_key IS NOT NULL')).toBe(2);
 });
 
 test('recurring templates and unique task types cannot overlap in either direction', async () => {
@@ -161,4 +161,38 @@ test('a changed rule backfills closed tasks and a hard delete releases the key',
   expect((await request('/tasks', retry)).data).toEqual({ id: first.data.id, status: 'done', created: false });
   await db.run('DELETE FROM tasks WHERE id=?', first.data.id);
   expect((await request('/tasks', retry)).status).toBe(201);
+});
+
+test('one rule covers existing and future workflows with independent keys and no tenant crossover', async () => {
+  const db = getDb();
+  const first = await request('/tasks', task);
+  const second = await request('/tasks', { ...task, workflow_id: 43, custom_fields: { ...fields, account: 'another' } });
+  const preview = await request(path()+'/preview', rule);
+  expect(preview.data).toMatchObject({ workflow_count: 2, task_count: 2, can_apply: true, duplicate_groups: 0 });
+  await apply();
+  expect((await request('/workflows/types/generic/task-uniqueness')).data).toEqual([{ task_type: 'ticket', ...rule }]);
+  expect((await request('/tasks', reuse)).data.id).toBe(first.data.id);
+  expect((await request('/tasks', { ...reuse, workflow_id: 43 })).status).toBe(409);
+  expect((await request('/tasks', { ...reuse, workflow_id: 43, custom_fields: { ...fields, account: 'another' } })).data.id).toBe(second.data.id);
+  expect(await db.value('SELECT count(*) FROM task_uniqueness_rules WHERE workflow_id=44')).toBe(0);
+  await db.run("INSERT INTO workflows (id,tenant_id,project_id,name,goal,workflow_type,status) VALUES (45,1,86,'D','','generic','active')");
+  await configureTestWorkflowStatuses(db, 45);
+  const next = await request('/tasks', { ...reuse, workflow_id: 45 });
+  expect(next.status).toBe(201);
+  expect((await request('/tasks', { ...reuse, workflow_id: 45 })).data.id).toBe(next.data.id);
+  await apply({ key_fields: [], check_fields: [] });
+  expect(await db.value('SELECT count(task_key) FROM tasks')).toBe(0);
+});
+
+test('rules can be defined before workflows exist and adding a workflow invalidates a preview', async () => {
+  const db = getDb();
+  await db.run("UPDATE workflows SET workflow_type='unconfigured' WHERE tenant_id=1");
+  const preview = await request(path()+'/preview', rule);
+  expect(preview.data).toMatchObject({ workflow_count: 0, can_apply: true });
+  await db.run("UPDATE workflows SET workflow_type='generic' WHERE id=42");
+  expect((await request(path(), { ...rule, preview_token: preview.data.preview_token }, 'PUT')).status).toBe(409);
+  await db.run("UPDATE workflows SET workflow_type='unconfigured' WHERE id=42");
+  await apply();
+  expect((await request(path())).data).toMatchObject(rule);
+  await expect(db.run("DELETE FROM task_field_schemas WHERE tenant_id=1 AND task_type='ticket'")).rejects.toMatchObject({ code: 'AU002' });
 });

@@ -1194,11 +1194,24 @@ export const openApiDocument: OpenApiDocument = {
         },
       },
     },
-    '/workflows/{id}/task-uniqueness/{taskType}': {
+    '/workflows/types/{key}/task-uniqueness': {
+      get: {
+        tags: ['Workflows'], operationId: 'listTaskUniquenessRules',
+        summary: 'List configured rules for a workflow type.',
+        parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': response('Rules by task type.', { type: 'array', items: { allOf: [ref('TaskUniquenessRule'), {
+            type: 'object', properties: { task_type: { type: 'string' } },
+          }] } }),
+          default: errorResponseRef,
+        },
+      },
+    },
+    '/workflows/types/{key}/task-uniqueness/{taskType}': {
       get: {
         tags: ['Workflows'], operationId: 'getTaskUniqueness',
-        summary: 'Read the resolved eligible fields and current workflow rule.',
-        parameters: [idParam('id', 'Workflow ID.'), { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
+        summary: 'Read the resolved eligible fields and current workflow type rule.',
+        parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }, { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {
           '200': response('Rule and eligible fields.', { allOf: [ref('TaskUniquenessRule'), {
             type: 'object', properties: { fields: { type: 'array', items: { type: 'object' } } },
@@ -1208,8 +1221,8 @@ export const openApiDocument: OpenApiDocument = {
       },
       put: {
         tags: ['Workflows'], operationId: 'setTaskUniqueness',
-        summary: 'Apply a clean preview atomically. An empty key disables the rule.',
-        parameters: [idParam('id', 'Workflow ID.'), { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
+        summary: 'Apply to every workflow of this type. An empty key disables the rule.',
+        parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }, { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: requestBody({ allOf: [ref('TaskUniquenessRule'), {
           type: 'object', required: ['preview_token'], properties: { preview_token: { type: 'string' } },
         }] }),
@@ -1218,11 +1231,11 @@ export const openApiDocument: OpenApiDocument = {
         },
       },
     },
-    '/workflows/{id}/task-uniqueness/{taskType}/preview': {
+    '/workflows/types/{key}/task-uniqueness/{taskType}/preview': {
       post: {
         tags: ['Workflows'], operationId: 'previewTaskUniqueness',
-        summary: 'Check all matching tasks, including closed tasks, without writing.',
-        parameters: [idParam('id', 'Workflow ID.'), { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
+        summary: 'Preview all workflows of this type. Detect duplicates independently per workflow, including closed tasks.',
+        parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }, { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: requestBody(ref('TaskUniquenessRule')),
         responses: {
           '200': response('Counts and token for activation.', ref('TaskUniquenessPreview')), default: errorResponseRef,
@@ -2618,7 +2631,7 @@ export const openApiDocument: OpenApiDocument = {
       TaskUniquenessPreview: {
         type: 'object',
         properties: {
-          invalid_count: { type: 'integer' }, task_count: { type: 'integer' },
+          workflow_count: { type: 'integer' }, invalid_count: { type: 'integer' }, task_count: { type: 'integer' },
           duplicate_groups: { type: 'integer' }, inconsistent_groups: { type: 'integer' },
           example_ids: { type: 'array', items: { type: 'integer' } },
           can_apply: { type: 'boolean' }, applied: { type: 'boolean' }, preview_token: { type: 'string' },

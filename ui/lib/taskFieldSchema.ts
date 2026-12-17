@@ -24,8 +24,7 @@ export function schemaPayload(editor: FieldSchemaForm) {
   return { task_type, schema: { fields } };
 }
 
-// Show the complete schema, including types ineligible for uniqueness. The
-// rule endpoint remains authoritative for which fields can be selected.
+// A type-specific field replaces the default with the same code.
 export function resolvedFieldRows(schemas: TaskFieldSchema[], taskType: string) {
   const rows = new Map<string, { scope: string; field: CustomFieldDefinition }>();
   for (const scope of [null, taskType]) {
@@ -33,6 +32,19 @@ export function resolvedFieldRows(schemas: TaskFieldSchema[], taskType: string) 
     for (const field of schema?.schema.fields ?? []) rows.set(field.key, { scope: scope ?? 'default', field });
   }
   return [...rows.values()];
+}
+
+// Inherited fields get a role in each task type, including types that have
+// no override schema. Only the default schema owns their field definitions.
+export function fieldGroups(schemas: TaskFieldSchema[], taskTypes: string[]) {
+  const scopes = new Set([...schemas.map(s => s.task_type), ...taskTypes]);
+  return [...scopes].flatMap(scope => {
+    const schema = schemas.find(s => s.task_type === scope);
+    const rows = scope === null
+      ? (schema?.schema.fields ?? []).map(field => ({ field, inherited: false }))
+      : resolvedFieldRows(schemas, scope).map(row => ({ field: row.field, inherited: row.scope !== scope }));
+    return schema || rows.length ? [{ schema, scope, rows }] : [];
+  });
 }
 
 export function fieldConstraints(field: CustomFieldDefinition) {

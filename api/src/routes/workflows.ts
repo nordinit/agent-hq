@@ -45,9 +45,10 @@ function lifecycleNote(req: Request): string | undefined {
 }
 
 router.use(workflowDefinitionsRouter);
-router.get('/:id/task-uniqueness/:taskType', taskUniqueness);
-router.post('/:id/task-uniqueness/:taskType/preview', taskUniqueness);
-router.put('/:id/task-uniqueness/:taskType', taskUniqueness);
+router.get('/types/:key/task-uniqueness', taskUniqueness);
+router.get('/types/:key/task-uniqueness/:taskType', taskUniqueness);
+router.post('/types/:key/task-uniqueness/:taskType/preview', taskUniqueness);
+router.put('/types/:key/task-uniqueness/:taskType', taskUniqueness);
 
 async function requireWorkflowVisibleForTenant(db: ReturnType<typeof getDb>, workflowId: number | string, tenantId: number): Promise<boolean> {
   if (!await routeTableHasColumn(db, 'workflows', 'tenant_id')) {

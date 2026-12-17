@@ -11,7 +11,7 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Added
 
-- [Unique task fields](docs/task-uniqueness-plan.md) for individual workflows and task types, with preview, conflict reporting and optional create-or-reuse through REST and MCP. Back up PostgreSQL and apply migration 74 before starting the updated API. Existing workflows keep their current behavior until an operator enables a rule.
+- [Unique task fields](docs/task-uniqueness-plan.md) on the Task Fields table. Rules are defined per workflow type and task type and enforced independently in each workflow. REST and MCP support create-or-reuse. Back up PostgreSQL and apply migrations through 75. Migration 75 promotes instance rules and checks all affected workflows before activation. Configuration endpoints now use the workflow type key.
 
 ## [0.2.1] - 2026-12-11
 

@@ -469,7 +469,8 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
     description: 'Allows reading a whole workflow definition — the type, its task types, field schemas, statuses, outcomes, and relationship types — when it exists in the MCP agent\'s tenant and was created for or is used by a workflow in the assigned project. Shared definitions are accessible to each project using them. Does not allow unused tenant-wide definitions, global definitions, cross-tenant access, or mutations.',
     endpoints: [
       'GET /api/v1/workflows/config',
-      'GET /api/v1/workflows/:id/task-uniqueness/:taskType',
+      'GET /api/v1/workflows/types/:key/task-uniqueness',
+      'GET /api/v1/workflows/types/:key/task-uniqueness/:taskType',
       'GET /api/v1/workflows/types/list',
       'GET /api/v1/workflows/types/:key',
       'GET /api/v1/workflows/types/:key/task-types',
@@ -505,8 +506,8 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
     label: 'Edit project workflow definitions',
     description: 'Allows creating workflow definitions for the assigned project and updating or deleting every part of a definition in the MCP agent\'s tenant when it was created for or is used by a workflow in that project. Covers task types, field schemas, statuses and their metadata, outcomes, and relationship types. Edits to shared definitions affect every project using them. Statuses and outcomes shape the transition graph, so this grants authority over how work flows. Does not allow unused tenant-wide definitions, global definitions, cross-tenant edits, or unrelated admin routes.',
     endpoints: [
-      'POST /api/v1/workflows/:id/task-uniqueness/:taskType/preview',
-      'PUT /api/v1/workflows/:id/task-uniqueness/:taskType',
+      'POST /api/v1/workflows/types/:key/task-uniqueness/:taskType/preview',
+      'PUT /api/v1/workflows/types/:key/task-uniqueness/:taskType',
       'POST /api/v1/workflows/types',
       'PUT /api/v1/workflows/types/:key',
       'DELETE /api/v1/workflows/types/:key',
