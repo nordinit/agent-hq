@@ -39,7 +39,7 @@ test('validation catches unfinished or conflicting rows instead of dropping them
   assert.deepEqual(schemaPayload({ task_type: null, fields: [] }).schema.fields, []);
 });
 
-test('rule table resolves overrides once and keeps inherited and ineligible fields visible', () => {
+test('rule table resolves overrides once and includes inherited fields and URLs', () => {
   const schemas = [
     { task_type: 'ticket', schema: { fields: [{ key: 'ref', label: 'Ticket' }, { key: 'link', type: 'url' }] } },
     { task_type: 'other', schema: { fields: [{ key: 'irrelevant' }] } },

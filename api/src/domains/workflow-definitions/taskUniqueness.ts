@@ -24,7 +24,7 @@ async function configuration(db: Db, scope: Scope) {
   }
   const resolved = await resolveTaskFieldSchemaForWorkflow(db, { workflowType, tenantId, taskType });
   if (!resolved.allowed_task_types.includes(taskType)) throw error(400, 'Choose a configured task type');
-  const fields = resolved.schema.fields.filter(f => ['text','select','number','checkbox'].includes(f.type ?? 'text'));
+  const fields = resolved.schema.fields;
   const current = await db.get<Rule>(
     'SELECT key_fields, check_fields FROM task_type_uniqueness_rules WHERE workflow_type=? AND tenant_id=? AND task_type=?',
     workflowType, tenantId, taskType);
@@ -34,7 +34,7 @@ async function configuration(db: Db, scope: Scope) {
 function selectFields(fields: TaskFieldDefinition[], names: string[]) {
   return names.map(key => {
     const field = fields.find(f => f.key === key);
-    if (!field) throw error(400, 'Choose only eligible fields from the resolved task schema');
+    if (!field) throw error(400, 'Choose fields from the resolved task schema');
     const { type, options, integer, minimum } = field;
     return { key, type, options, integer, minimum };
   });

@@ -49,7 +49,7 @@ function FieldHeaders({ values, filters = {}, onFilter }: {
             : <ColumnHeaderLabel {...props} />}
         </th>
         {key === 'code' && <th scope="col"><ColumnHeaderLabel label="Uniqueness"
-          description="Unique key fields identify a task within each workflow. Check on reuse fields must match and never overwrite existing values. Both roles require a value and lock it after creation. Set inherited fields on the task type row." /></th>}
+          description="Any field can identify a task (Unique key) or confirm a match without overwriting it (Check on reuse). Text and URLs must match exactly. Both roles require a value and lock it after creation. Set inherited fields on the task type row." /></th>}
       </Fragment>
     );
   });

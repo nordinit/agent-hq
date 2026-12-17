@@ -329,12 +329,13 @@ export async function createTaskRecord(
     let result = await insert();
     for (let attempt = 0; !result && reuse && attempt < 3; attempt++) {
       const winner = await db.get<{ id: number; status: string; compatible: boolean }>(`
-        SELECT t.id, t.status, tasks.identity_parts(r.check_fields, t.custom_fields_json)
-          = tasks.identity_parts(r.check_fields, ?) AS compatible
+        SELECT t.id, t.status, tasks.identity_values(r.check_fields, t.custom_fields_json)
+          = tasks.identity_values(r.check_fields, ?) AS compatible
         FROM tasks t JOIN task_uniqueness_rules r ON r.workflow_id=t.workflow_id AND r.task_type=t.task_type
         WHERE t.tenant_id=? AND t.project_id=? AND t.workflow_id=? AND t.task_type=?
           AND t.task_key=tasks.identity_parts(r.key_fields, ?)
-        FOR SHARE OF t`, fields, ...scope, fields);
+          AND tasks.identity_values(r.key_fields, t.custom_fields_json) = tasks.identity_values(r.key_fields, ?)
+        FOR SHARE OF t`, fields, ...scope, fields, fields);
       if (winner) {
         if (!winner.compatible) throw Object.assign(new Error('Task consistency fields differ'), { status: 409 });
         return { reused: { id: winner.id, status: winner.status, created: false } };

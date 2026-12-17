@@ -43,7 +43,8 @@ beforeEach(async () => {
       (1,'generic','ticket'),(1,'generic','other'),(2,'generic','ticket');
     INSERT INTO task_field_schemas (tenant_id,workflow_type_key,task_type,schema_json) VALUES
       (1,'generic',NULL,'{"fields":[{"key":"provider"},{"key":"account"}]}'),
-      (1,'generic','ticket','{"fields":[{"key":"ticket"},{"key":"notes","type":"textarea"}]}'),
+      (1,'generic','ticket','{"fields":[{"key":"ticket"},{"key":"notes","type":"textarea"},{"key":"link","type":"url"},
+        {"key":"amount","type":"number"},{"key":"enabled","type":"checkbox"},{"key":"kind","type":"select","options":["one","two"]}]}'),
       (2,'generic','ticket','{"fields":[{"key":"unrelated"}]}');
   `);
   for (const id of [42,43]) await configureTestWorkflowStatuses(db, id);
@@ -101,12 +102,36 @@ test('preview rejects duplicates and stale activation, disabling restores normal
   expect(await getDb().value('SELECT count(task_key) FROM tasks')).toBe(0);
 });
 
+test.each([['link', 'notes'], ['notes', 'link']])('supports long %s keys and %s checks with exact matching', async (key, check) => {
+  const values = {
+    link: 'https://example.org/' + 'a'.repeat(4096) + '?a=1&b=2',
+    notes: 'Line one\n' + 'ü'.repeat(4096) + 'End',
+    amount: 1, enabled: false, kind: 'one', ticket: '001',
+  };
+  const selection = { key_fields: [key, 'amount', 'enabled'], check_fields: [check, 'kind', 'ticket'] };
+  const first = await request('/tasks', { ...task, custom_fields: values });
+  expect(first.status).toBe(201);
+  await apply(selection);
+  const retry = (changes = {}) => request('/tasks', { ...reuse, custom_fields: { ...values, ...changes } });
+  expect(await retry()).toMatchObject({ status: 200, data: { id: first.data.id, created: false } });
+  const changes = { link: values.link.replace('?a=1&b=2', '?b=2&a=1'), notes: values.notes + '\n' };
+  const change = (name: string) => ({ [name]: name === 'link' ? changes.link : changes.notes });
+  expect((await retry(change(check))).status).toBe(409);
+  for (const name of [key, check]) {
+    expect((await request('/tasks/' + first.data.id, { custom_fields: { ...values, ...change(name) } }, 'PUT')).status).toBe(409);
+  }
+  expect((await retry({ link: 'invalid' })).status).toBe(400);
+  expect((await retry({ notes: '\n ' })).status).toBe(400);
+  expect((await retry(change(key))).status).toBe(201);
+  expect((await request(path() + '/preview', { key_fields: [check], check_fields: [key] })).data)
+    .toMatchObject({ duplicate_groups: 1, inconsistent_groups: 1, can_apply: false });
+});
+
 test('workflow and tenant scope, field validation, immutable edits and conflicting moves', async () => {
   expect((await request(path('missing'))).status).toBe(404);
   expect((await request(path()+'/preview', { key_fields: ['unrelated'] })).status).toBe(400);
-  expect((await request(path()+'/preview', { key_fields: ['notes'] })).status).toBe(400);
   await apply();
-  for (const ticket of [undefined, ' ', 'x'.repeat(1600)]) {
+  for (const ticket of [undefined, ' ']) {
     expect((await request('/tasks', { ...task, custom_fields: { ...fields, ticket } })).status).toBe(400);
   }
   const first = await request('/tasks', task);

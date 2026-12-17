@@ -9,6 +9,10 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+### Changed
+
+- All task field types, including URLs and multiline text, can be used for **Unique key** and **Check on reuse**. Migration 76 supports long values and keeps existing rules intact. Apply it before updating the API.
+
 ## [0.2.2] - 2026-12-17
 
 **Back up PostgreSQL before upgrading from 0.2.1.** This release applies migrations 72–75.

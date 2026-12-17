@@ -20,20 +20,22 @@ Use the **Uniqueness** dropdown beside a saved field in its task type’s rows. 
 
 ## Configure and review
 
-1. Back up PostgreSQL. Apply migrations through 75 using the migration service or `npm run db:migrate` from the built API. Migration 75 converts matching instance rules into one definition and backfills any newly covered workflows. Conflicting definitions, invalid identities, collisions inside one workflow or incompatible enabled schedules abort the upgrade without merging tasks. Resolve them with the previous release before retrying.
-2. In **Workflow Definitions**, select the workflow type and open **Task Fields**. Use the row for the intended task type. Text, select, checkbox and number fields are eligible.
+1. Back up PostgreSQL. Apply migrations through 76 using the migration service or `npm run db:migrate` from the built API. Migration 75 converts matching instance rules into one definition and backfills any newly covered workflows. Conflicting definitions, invalid identities, collisions inside one workflow or incompatible enabled schedules abort the upgrade without merging tasks. Resolve them with the previous release before retrying. Migration 76 adds URL and multiline text support and removes the previous size limit on key and check values.
+2. In **Workflow Definitions**, select the workflow type and open **Task Fields**. Use the row for the intended task type. Every custom field type works in either role, including URL and multiline text (textarea).
 3. Choose up to eight **Unique key** fields. Together they identify one task. Choose up to eight *other* fields for **Check on reuse**. Use stable values. Each selected field becomes mandatory on creation and immutable in this scope. A wrong account for a known ticket, for example, must produce a conflict.
 4. Select **Preview changes**. Review invalid records, duplicate groups, groups with inconsistent check values and up to twelve example task IDs. Closed tasks count. Resolve conflicts explicitly. Agent HQ never merges, reopens or deletes history during activation.
 5. Select **Apply rule**. Agent HQ briefly blocks task writes while it rechecks the preview and backfills the derived keys in one transaction. A changed selection, schema, rule or set of matching identities requires a fresh preview. Lock acquisition times out after three seconds. Retry during quieter traffic if necessary.
 6. Confirm the saved key, then enable reuse in each writer. Keep recovery schedules on their own task type. Recurring templates cannot supply a fresh custom ID per occurrence, so an enabled template and a unique rule cannot share the same workflow type and task type.
 
-Text comparisons preserve case, spaces and leading zeroes. Blank values are invalid. Numbers compare numerically. Booleans use JSON true or false. Select values must match an allowed option. Keys and check values each have a 1,536-byte limit in PostgreSQL's encoded JSONB representation, including field names and array overhead.
+Text, multiline text and URLs must match exactly, including case, spaces, line breaks and leading zeroes. A trailing slash or a different query parameter order changes a URL’s value. With a URL as the only key, that creates a different task. With a URL as a check, it blocks reuse of a matching key. Use a consistent URL format across writers.
+
+Blank values are invalid. Numbers compare numerically. Booleans use JSON true or false. Select values must match an allowed option. Long keys and checks are supported within the usual task request limits.
 
 ## API and MCP
 
 Workflow configuration requires operator access or the applicable project workflow-definition read or manage permission. The resource is `/api/v1/workflows/types/{key}/task-uniqueness/{taskType}`. Use the workflow type key in place of the former instance ID. For definitions spanning multiple projects, preview and apply require operator access.
 
-- **GET** returns eligible fields and current `key_fields` and `check_fields`. Omit the final task type segment to list all saved rules for the definition.
+- **GET** returns all resolved fields and current `key_fields` and `check_fields`. Omit the final task type segment to list all saved rules for the definition.
 - **POST** to the resource with `/preview` appended accepts `{"key_fields":["provider","ticket_number"],"check_fields":["account"]}`. Inspect `can_apply`, `workflow_count`, `task_count`, `invalid_count`, `duplicate_groups`, `inconsistent_groups` and `example_ids`.
 - **PUT** to the resource accepts the same arrays plus the returned `preview_token`. A conflict or stale token returns 409. Refresh before retrying.
 

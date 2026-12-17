@@ -1210,10 +1210,10 @@ export const openApiDocument: OpenApiDocument = {
     '/workflows/types/{key}/task-uniqueness/{taskType}': {
       get: {
         tags: ['Workflows'], operationId: 'getTaskUniqueness',
-        summary: 'Read the resolved eligible fields and current workflow type rule.',
+        summary: 'Read all resolved task fields and current workflow type rule.',
         parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }, { name: 'taskType', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {
-          '200': response('Rule and eligible fields.', { allOf: [ref('TaskUniquenessRule'), {
+          '200': response('Rule and all resolved task fields.', { allOf: [ref('TaskUniquenessRule'), {
             type: 'object', properties: { fields: { type: 'array', items: { type: 'object' } } },
           }] }),
           default: errorResponseRef,

@@ -88,7 +88,6 @@ export function TaskFieldRules({ definition, editor, children }: {
 
   function cell(scope: string | null, field: CustomFieldDefinition) {
     if (!scope) return <span className="text-slate-400">Per task type</span>;
-    if (!['number', 'select', 'text', 'checkbox'].includes(field.type ?? 'text')) return 'Ineligible type';
     if (editor) {
       const original = definition.field_schemas.find(s => s.id === editor.id);
       if (original?.task_type !== scope || !original.schema.fields.some(f => f.key === field.key && f.type === field.type)) return 'Save field first';
