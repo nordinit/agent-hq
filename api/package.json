@@ -53,7 +53,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/multer": "^2.3.0",
     "@types/ws": "^8.18.2",
-    "better-sqlite3": "^12.6.2",
+    "better-sqlite3": "^13.2.0",
     "cors": "^2.8.5",
     "dotenv": "^17.3.1",
     "express": "^4.22.3",
