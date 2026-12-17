@@ -241,7 +241,7 @@ Key fields: id, title, description, status, priority, agent_id, project_id, work
 
 Migration 74 adds optional [unique task fields](task-uniqueness-plan.md). `workflow.task_uniqueness_rules` holds the ordered identity and check field definitions per workflow instance and task type. The database derives `tasks.tasks.task_key` for a partial unique index scoped by tenant, project, workflow and type across all statuses. Schema, workflow and recurring-template guards protect enabled rules. Preview and activation use the same database function. Activation locks schema and schedule writers and takes a share row exclusive lock on the tasks table to recheck and backfill atomically.
 
-In Workflow Definitions, the Task Fields tab has two views. Field schemas edits the shared default and task-type fields inline. Unique task fields shows the resolved schema and the workflow-specific role of each field. A rule preview and an explicit apply are separate from saving a schema.
+In Workflow Definitions, the Task Fields table edits shared schemas inline. Selecting a workflow and task type shows the resolved fields and their workflow-specific Uniqueness dropdowns in the same table. A rule preview and an explicit apply are separate from saving a schema.
 
 The shared task writer uses a targeted insert conflict clause. Only a successful insertion records creation history, creates relationships and triggers dispatch. A caller requesting reuse receives the matching ID and status after a fresh read with consistency checks. Unconfigured types keep null keys and permit ordinary repeated creation.
 

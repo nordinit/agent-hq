@@ -42,7 +42,6 @@ export default function WorkflowDefinitionsPage() {
   const [workflowTypeForm, setWorkflowTypeForm] = useState<WorkflowTypeForm>(emptyWorkflowTypeForm);
   const [taskTypesText, setTaskTypesText] = useState('');
   const [schemaEditor, setSchemaEditor] = useState<FieldSchemaForm | null>(null);
-  const [showUniqueness, setShowUniqueness] = useState(false);
   const [outcomeEditor, setOutcomeEditor] = useState<OutcomeForm | null>(null);
   const [outcomeEditorPlacement, setOutcomeEditorPlacement] = useState<OutcomeEditorPlacement | null>(null);
   const [relationshipTypeEditor, setRelationshipTypeEditor] = useState<RelationshipTypeForm | null>(null);
@@ -102,7 +101,6 @@ export default function WorkflowDefinitionsPage() {
     setTaskTypesText(selectedWorkflowType.task_types.map(taskType => taskType.task_type).join('\n'));
     setCreatingWorkflowType(false);
     setSchemaEditor(null);
-    setShowUniqueness(false);
     setOutcomeEditor(null);
     setOutcomeEditorPlacement(null);
     setRelationshipTypeEditor(null);
@@ -785,41 +783,32 @@ export default function WorkflowDefinitionsPage() {
 
           {activeTab === 'task-fields' && (
             <div className="space-y-5">
-              <SectionHeader
-                label="Task Fields"
-                help={TAB_HELP['task-fields']}
-                actions={!schemaEditor && (
-                  <div className="flex gap-1 rounded-lg border border-slate-700 bg-slate-950/50 p-1">
-                    <Button size="sm" aria-pressed={!showUniqueness} variant={showUniqueness ? 'ghost' : 'secondary'}
-                      onClick={() => setShowUniqueness(false)}>Field schemas</Button>
-                    <Button size="sm" aria-pressed={showUniqueness} variant={showUniqueness ? 'secondary' : 'ghost'}
-                      onClick={() => setShowUniqueness(true)}>Unique task fields</Button>
-                  </div>
-                )}
-              />
-              {showUniqueness ? (
-                <TaskUniquenessSection key={selectedWorkflowType.key} definition={selectedWorkflowType} />
-              ) : (
-                <>
-                  {!schemaEditor && <div className="flex flex-wrap items-center gap-2">
-                    <p className="mr-auto max-w-xl text-sm text-slate-400">
-                      Default fields apply to every task type. A task type can add fields or override a default with the same code.
-                    </p>
-                    {!baseFieldSchema && (
-                      <Button size="sm" onClick={() => setSchemaEditor({ task_type: null, fields: [emptyField] })}>
-                        <Plus className="h-3.5 w-3.5" /> Create default schema
-                      </Button>
+              <TaskUniquenessSection key={selectedWorkflowType.key} definition={selectedWorkflowType} editor={schemaEditor}
+                header={rule => (
+                  <SectionHeader
+                    label="Task Fields"
+                    help={TAB_HELP['task-fields']}
+                    actions={!schemaEditor && (
+                      <>
+                        {!baseFieldSchema && (
+                          <Button size="sm" disabled={rule.locked} onClick={() => setSchemaEditor({ task_type: null, fields: [emptyField] })}>
+                            <Plus className="h-3.5 w-3.5" /> Create default schema
+                          </Button>
+                        )}
+                        <Button size="sm" disabled={rule.locked} onClick={() => setSchemaEditor({ task_type: '', fields: [emptyField] })}>
+                          <Plus className="h-3.5 w-3.5" /> Add task-type schema
+                        </Button>
+                      </>
                     )}
-                    <Button size="sm" onClick={() => setSchemaEditor({ task_type: '', fields: [emptyField] })}>
-                      <Plus className="h-3.5 w-3.5" /> Add task-type schema
-                    </Button>
-                  </div>}
-                  <TaskFieldSchemasTable key={selectedWorkflowType.key} schemas={fieldSchemasForTable}
+                  />
+                )}>
+                {rule => (
+                  <TaskFieldSchemasTable schemas={fieldSchemasForTable} rule={rule}
                     taskTypes={selectedWorkflowType.task_types.flatMap(t => t.task_type ? [t.task_type] : [])}
                     editor={schemaEditor} onChange={setSchemaEditor} onSave={saveSchema}
                     onDelete={openDeleteSchemaDialog} saving={saving} />
-                </>
-              )}
+                )}
+              </TaskUniquenessSection>
             </div>
           )}
 

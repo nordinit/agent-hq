@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { CustomFieldDefinition, TaskFieldSchema } from '@/lib/api';
 import { emptyField, fieldConstraints, type FieldSchemaForm } from '@/lib/taskFieldSchema';
@@ -8,6 +8,7 @@ import { TableColumnFilter, matchesColumnFilter } from '@/components/TableColumn
 import { Button } from '@/components/ui/button';
 import { ColumnHeaderLabel } from '@/components/ui/table-column-help';
 import { TABLE_DELETE_ACTION_CLASS, TABLE_EDIT_ACTION_CLASS } from '@/components/workflowConfig';
+import type { TableRule } from './TaskUniquenessSection';
 import { FIELD_COLUMN_HELP } from '../workflowDefinitionShared';
 
 const columns = {
@@ -19,9 +20,9 @@ const columnKeys = Object.keys(columns) as Column[];
 type Filters = Partial<Record<Column, string[]>>;
 const input = 'w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white focus:border-amber-400';
 const rowStyle = 'border-b border-slate-700/60 align-top last:border-0 hover:bg-slate-800/40';
-export const fieldTableStyle = 'w-full text-left text-xs text-slate-300 [&_td]:px-2.5 [&_td]:py-3 [&_th]:whitespace-nowrap [&_th]:px-2 [&_th]:py-2 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-slate-400';
-export const fieldTableFrame = 'max-h-[65vh] overflow-auto rounded-xl border border-slate-700/60 bg-slate-800/40';
-export const fieldTableHeader = 'sticky top-0 z-10 bg-slate-900';
+const fieldTableStyle = 'w-full text-left text-xs text-slate-300 [&_td]:px-2.5 [&_td]:py-3 [&_th]:whitespace-nowrap [&_th]:px-2 [&_th]:py-2 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-slate-400';
+const fieldTableFrame = 'max-h-[65vh] overflow-auto rounded-xl border border-slate-700/60 bg-slate-800/40';
+const fieldTableHeader = 'sticky top-0 z-10 bg-slate-900';
 
 function fieldValues(scope: string, field: CustomFieldDefinition) {
   return {
@@ -31,7 +32,7 @@ function fieldValues(scope: string, field: CustomFieldDefinition) {
   };
 }
 
-export function FieldHeaders({ values, filters = {}, onFilter }: {
+function FieldHeaders({ values, filters = {}, onFilter }: {
   values?: ReturnType<typeof fieldValues>[];
   filters?: Filters;
   onFilter?: (key: Column, selected: string[]) => void;
@@ -40,20 +41,25 @@ export function FieldHeaders({ values, filters = {}, onFilter }: {
     const center = key === 'required' || key === 'system';
     const props = { label: columns[key], description: FIELD_COLUMN_HELP[key], align: center ? 'center' as const : 'left' as const };
     return (
-      <th key={key} scope="col" className={center ? 'text-center' : ''}>
-        {values && onFilter
-          ? <TableColumnFilter {...props} selected={filters[key] ?? []} onChange={selected => onFilter(key, selected)}
-              options={values.map(row => ({ value: row[key], label: row[key].replaceAll('\n', ' · ') }))} />
-          : <ColumnHeaderLabel {...props} />}
-      </th>
+      <Fragment key={key}>
+        <th scope="col" className={center ? 'text-center' : ''}>
+          {values && onFilter
+            ? <TableColumnFilter {...props} selected={filters[key] ?? []} onChange={selected => onFilter(key, selected)}
+                options={values.map(row => ({ value: row[key], label: row[key].replaceAll('\n', ' · ') }))} />
+            : <ColumnHeaderLabel {...props} />}
+        </th>
+        {key === 'code' && <th scope="col"><ColumnHeaderLabel label="Uniqueness"
+          description="Unique key fields identify one task together. Check on reuse fields must match before an existing task can be reused. Select a workflow and task type above to assign roles." /></th>}
+      </Fragment>
     );
   });
 }
 
-export function FieldCells({ field, requiredByRule }: { field: CustomFieldDefinition; requiredByRule?: boolean }) {
+function FieldCells({ field, requiredByRule, role }: { field: CustomFieldDefinition; requiredByRule: boolean; role: ReactNode }) {
   const values = fieldValues('', field);
   return <>
     <td className="min-w-36 max-w-64 break-words"><code>{values.code}</code></td>
+    <td>{role}</td>
     <td className="min-w-28 max-w-56 break-words text-slate-100">{values.label}</td>
     <td><span className="rounded bg-slate-700/60 px-1.5 py-0.5">{values.type}</span></td>
     <td className={`text-center ${field.required || requiredByRule ? 'text-amber-300' : 'text-slate-400'}`}>
@@ -65,7 +71,8 @@ export function FieldCells({ field, requiredByRule }: { field: CustomFieldDefini
   </>;
 }
 
-function EditableField({ field, index, change, remove }: {
+function EditableField({ field, index, change, remove, role }: {
+  role: ReactNode;
   field: CustomFieldDefinition; index: number;
   change: (patch: Partial<CustomFieldDefinition>) => void; remove: () => void;
 }) {
@@ -75,6 +82,7 @@ function EditableField({ field, index, change, remove }: {
       <input aria-label={name('Field code')} className={input + ' font-mono'} placeholder="field_code"
         required pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" value={field.key} onChange={e => change({ key: e.target.value })} />
     </td>
+    <td>{role}</td>
     <td className="min-w-36">
       <input aria-label={name('Label')} className={input} placeholder="Label" value={field.label ?? ''}
         onChange={e => change({ label: e.target.value })} />
@@ -118,7 +126,8 @@ function EditableField({ field, index, change, remove }: {
   </>;
 }
 
-export function TaskFieldSchemasTable({ schemas, taskTypes, editor, onChange, onSave, onDelete, saving }: {
+export function TaskFieldSchemasTable({ schemas, taskTypes, editor, onChange, onSave, onDelete, saving, rule }: {
+  rule: TableRule;
   schemas: TaskFieldSchema[];
   taskTypes: string[];
   editor: FieldSchemaForm | null;
@@ -133,8 +142,10 @@ export function TaskFieldSchemasTable({ schemas, taskTypes, editor, onChange, on
   const values = schemas.flatMap(s => s.schema.fields.map(field => fieldValues(s.task_type ?? 'default', field)));
   const visible = schemas.flatMap(schema => {
     const scope = schema.task_type ?? 'default';
+    if (rule.taskType && schema.task_type && schema.task_type !== rule.taskType) return [];
     if (!matchesColumnFilter(filters.scope ?? [], scope)) return [];
     const fields = schema.schema.fields.filter(field => {
+      if (!rule.includes(schema.task_type, field)) return false;
       const row = fieldValues(scope, field);
       return columnKeys.every(key => matchesColumnFilter(filters[key] ?? [], row[key]));
     });
@@ -149,22 +160,22 @@ export function TaskFieldSchemasTable({ schemas, taskTypes, editor, onChange, on
   }
 
   return (
-    <form onSubmit={e => { e.preventDefault(); if (editor) onSave(); }}>
+    <form onSubmit={e => { e.preventDefault(); if (editor && !rule.locked) onSave(); }}>
       <fieldset disabled={saving === 'schema'} className="min-w-0 space-y-3">
         {editor ? (
           <div className="flex flex-wrap items-center gap-2">
             <div className="mr-auto flex flex-wrap items-center gap-3 text-sm">
               <strong className="text-amber-300">{editor.id ? 'Edit' : 'New'} {editor.task_type === null ? 'default' : 'task-type'} schema</strong>
               {editor.task_type !== null && (
-                <input aria-label="Task type" list="schema-task-types" className={input + ' max-w-48'} placeholder="Task type"
+                <input disabled={rule.locked} aria-label="Schema task type" list="schema-task-types" className={input + ' max-w-48'} placeholder="Task type"
                   value={editor.task_type} required onChange={e => onChange({ ...editor, task_type: e.target.value })} />
               )}
               <datalist id="schema-task-types">{taskTypes.map(type => <option key={type} value={type} />)}</datalist>
               <span className="text-xs text-slate-400">{editor.fields.length} {editor.fields.length === 1 ? 'field' : 'fields'}{filtered && ' · Filters paused'}</span>
             </div>
             <Button size="sm" type="button" onClick={addField}><Plus className="h-3.5 w-3.5" />Add field</Button>
-            <Button size="sm" type="button" variant="ghost" onClick={() => onChange(null)}>Cancel</Button>
-            <Button size="sm" type="submit" variant="primary" loading={saving === 'schema'}>Save schema</Button>
+            <Button size="sm" type="button" variant="ghost" disabled={rule.locked} onClick={() => onChange(null)}>Cancel</Button>
+            <Button size="sm" type="submit" disabled={rule.locked} variant="primary" loading={saving === 'schema'}>Save schema</Button>
           </div>
         ) : filtered && <Button type="button" size="sm" onClick={() => setFilters({})}>Clear filters</Button>}
         <div className={fieldTableFrame} key={editor ? 'edit' : 'view'}>
@@ -178,7 +189,7 @@ export function TaskFieldSchemasTable({ schemas, taskTypes, editor, onChange, on
               {editor ? editor.fields.map((field, index) => (
                 <tr className={rowStyle} key={index}>
                   {index === 0 && <td rowSpan={editor.fields.length} className="font-mono text-amber-300">{editor.task_type ?? 'default'}</td>}
-                  <EditableField field={field} index={index}
+                  <EditableField field={field} index={index} role={rule.cell(editor.task_type, field)}
                     change={patch => onChange({ ...editor, fields: editor.fields.map((f, i) => i === index ? { ...f, ...patch } : f) })}
                     remove={() => onChange({ ...editor, fields: editor.fields.filter((_, i) => i !== index) })} />
                 </tr>
@@ -190,21 +201,21 @@ export function TaskFieldSchemasTable({ schemas, taskTypes, editor, onChange, on
                       <span className="font-mono text-amber-300">{scope}</span>
                       <div className="mt-1 text-slate-400">{fields.length}{fields.length < schema.schema.fields.length && ' of ' + schema.schema.fields.length} {schema.schema.fields.length === 1 ? 'field' : 'fields'}</div>
                     </td>}
-                    {field ? <FieldCells field={field} /> : <td colSpan={7}>No fields configured.</td>}
+                    {field ? <FieldCells field={field} role={rule.cell(schema.task_type, field)} requiredByRule={rule.required(schema.task_type, field)} /> : <td colSpan={8}>No fields configured.</td>}
                     {index === 0 && <td rowSpan={rows.length}>
                       <div className="flex justify-end gap-1">
-                        <button type="button" aria-label={`Edit ${scope} schema`} title="Edit task field schema" className={TABLE_EDIT_ACTION_CLASS}
+                        <button type="button" disabled={rule.locked} aria-label={`Edit ${scope} schema`} title="Edit task field schema" className={TABLE_EDIT_ACTION_CLASS}
                           onClick={() => onChange({ id: schema.id, task_type: schema.task_type, fields: schema.schema.fields })}>
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" disabled={!!saving} aria-label={`Delete ${scope} schema`} title="Delete task field schema"
+                        <button type="button" disabled={!!saving || rule.locked} aria-label={`Delete ${scope} schema`} title="Delete task field schema"
                           onClick={() => onDelete(schema)} className={TABLE_DELETE_ACTION_CLASS}><Trash2 className="h-3.5 w-3.5" /></button>
                       </div>
                     </td>}
                   </tr>
                 ));
               })}
-              {(editor ? !editor.fields.length : !visible.length) && <tr><td colSpan={9} className="text-sm text-slate-400">
+              {(editor ? !editor.fields.length : !visible.length) && <tr><td colSpan={10} className="text-sm text-slate-400">
                 {editor ? 'No fields. Add a field or save an empty schema.' : filtered ? 'No task fields match the current filters.' : 'No task field schemas configured yet.'}
               </td></tr>}
             </tbody>

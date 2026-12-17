@@ -12,16 +12,16 @@ Rules start disabled. Each applies to one tenant, project, workflow **instance**
 
 ## Edit fields in the table
 
-Go to **Workflow Definitions → Task Fields → Field schemas**. Default fields apply to every task type. A task-type schema can add fields or override a default by using the same code. Select the pencil beside a scope to edit all of its fields in the table. Filters pause until you save or cancel.
+Go to **Workflow Definitions → Task Fields**. Default fields apply to every task type. A task-type schema can add fields or override a default by using the same code. Select the pencil beside a scope to edit all of its fields in the table. Filters pause until you save or cancel.
 
 Each row shows the field code, label, type, required and system flags, options or limits, and help text. For a select field, enter one option per line. Commas inside an option are preserved. For a number field you can set a minimum and require whole numbers. **Save schema** saves all rows in that scope. Removing a row takes effect on save.
 
-Switch to **Unique task fields** to see the combined schema for a specific workflow and task type. The scope column shows which definition supplies each field. **By rule** in the Required column means a field is optional in the shared schema and required by your selected rule. Preview and apply the rule separately.
+Choose a workflow and task type above the table to see their combined schema. Use the **Uniqueness** dropdown beside each saved field code to select **Unused**, **Unique key** or **Check on reuse**. The dropdown also works while editing the schema. Save new fields before assigning roles. Choose **All task types** to return to the full schema list. The scope column shows which definition supplies each field. **By rule** in the Required column means a field is optional in the shared schema and required by your selected rule. Preview and apply the rule separately.
 
 ## Configure and review
 
 1. Back up the database before upgrading. Apply migration 74 through the standard migration service or run `npm run db:migrate` from the built API. Deploy the matching API and UI. No rules or business fields are seeded.
-2. In **Workflow Definitions → Task Fields → Unique task fields**, select the workflow by project and ID, then its task type. The selector includes text, select, checkbox and number fields from the default schema and any task-type overrides.
+2. In **Workflow Definitions → Task Fields**, select the workflow by project and ID, then its task type. The selector includes text, select, checkbox and number fields from the default schema and any task-type overrides.
 3. Choose up to eight **Unique key** fields. Together they identify one task. Choose up to eight *other* fields for **Check on reuse**. Use stable values. Each selected field becomes mandatory on creation and immutable in this scope. A wrong account for a known ticket, for example, must produce a conflict.
 4. Select **Preview changes**. Review invalid records, duplicate groups, groups with inconsistent check values and up to twelve example task IDs. Closed tasks count. Resolve conflicts explicitly. Agent HQ never merges, reopens or deletes history during activation.
 5. Select **Apply rule**. Agent HQ briefly blocks task writes while it rechecks the preview and backfills the derived keys in one transaction. A changed selection, schema, rule or set of matching identities requires a fresh preview. Lock acquisition times out after three seconds. Retry during quieter traffic if necessary.
