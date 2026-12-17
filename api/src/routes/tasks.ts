@@ -49,7 +49,7 @@ import {
   searchProjectTasks,
   searchTasks,
 } from '../domains/tasks/readModel';
-import { resolveRequestActor } from '../domains/tasks/requestActor';
+import { resolveRequestActor, resolveTaskNoteAuthor } from '../domains/tasks/requestActor';
 import { getMcpIdentityFromRequest } from '../lib/mcpApiAuth';
 import { WorkflowAllowedValuesError, workflowAllowedValuesErrorBody } from '../lib/taskStatusValidation';
 import { resolveTenantIdFromRequest } from '../lib/tenantContext';
@@ -956,7 +956,8 @@ router.get('/:id/notes', async (req: Request, res: Response) => {
     const db = getDb();
     const tenantId = await resolveTenantIdFromRequest(db, req);
     if (!await requireTaskVisibleForTenant(db, req.params.id, tenantId)) return res.status(404).json({ error: 'Task not found' });
-    res.json(await listTaskNotes(db, Number(req.params.id), req.query));
+    const showNames = !!req.person || req.apiCredential === 'operator';
+    res.json(await listTaskNotes(db, Number(req.params.id), req.query, showNames));
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 500;
     res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
@@ -970,10 +971,10 @@ router.post('/:id/notes', async (req: Request, res: Response) => {
     const db = getDb();
     const tenantId = await resolveTenantIdFromRequest(db, req);
     if (!await requireTaskVisibleForTenant(db, req.params.id, tenantId)) return res.status(404).json({ error: 'Task not found' });
-    const { author = 'system', content } = req.body as { author?: string; content: string };
-    const effectiveAuthor = resolveRequestActor(req, author).changedBy;
-
-    res.status(201).json(await createTaskNoteRecord(db, Number(req.params.id), effectiveAuthor, content));
+    // Older clients may still send an author. Only the authenticated identity can supply it.
+    const author = resolveTaskNoteAuthor(req);
+    if (!author) return res.status(401).json({ error: 'Sign in to add a task note.' });
+    res.status(201).json(await createTaskNoteRecord(db, Number(req.params.id), author, req.body?.content));
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 500;
     res.status(status).json({ error: err instanceof Error ? err.message : String(err) });

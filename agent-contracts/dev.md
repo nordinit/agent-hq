@@ -84,7 +84,7 @@ MCP tool:
 When you need to leave a durable handoff note on the task itself, prefer the MCP task-note tool instead of hand-built JSON.
 
 MCP tool:
-`agent_hq_add_task_note({"task_id":{{taskId}},"content":"<durable task note>","author":"{{agentSlug}}"})`
+`agent_hq_add_task_note({"task_id":{{taskId}},"content":"<durable task note>"})`
 
 ### Final outcome
 Post one of the valid outcomes for the task's current status.

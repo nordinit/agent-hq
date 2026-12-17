@@ -142,7 +142,7 @@ getTaskNotes: (taskId: number) =>
 // One page of notes, newest page first, each page oldest first. before_id pages back.
 getTaskNotesPage: (taskId: number, params: { limit: number; beforeId?: number | null }) =>
   apiFetch<TaskLogPage<TaskNote>>(`/api/v1/tasks/${taskId}/notes?${taskLogPageQuery(params)}`),
-createTaskNote: (taskId: number, data: { author: string; content: string }) =>
+createTaskNote: (taskId: number, data: { content: string }) =>
   apiFetch<TaskNote>(`/api/v1/tasks/${taskId}/notes`, {
     method: 'POST',
     body: JSON.stringify(data),

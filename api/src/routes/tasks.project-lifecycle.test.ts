@@ -181,9 +181,18 @@ it('keeps CRUD, active lifecycle, and project lifecycle capabilities separate', 
 });
 
 it('allows project notes and evidence without owning a run', async () => {
-  expect(await request('/tasks/101/notes', { content: summary, author: 'spoofed' })).toMatchObject({ status: 201 });
+  expect(await request('/tasks/101/notes', { content: summary, author: 'user:3' })).toMatchObject({
+    status: 201, body: { author: 'supervisor' },
+  });
   expect(await request('/tasks/101/live-verification', { live_verified_by: 'CRM supervisor', summary }, 'PUT')).toMatchObject({ status: 200 });
   expect(await request('/tasks/102/live-verification', { live_verified_by: 'CRM supervisor' }, 'PUT')).toMatchObject({ status: 403 });
+});
+
+it('keeps an agent with a reserved human alias distinct from an operator', async () => {
+  await db.run("UPDATE agents SET slug='operator' WHERE id=7");
+  expect(await request('/tasks/101/notes', { content: summary })).toMatchObject({
+    status: 201, body: { author: 'agent:7', author_display_name: 'Supervisor' },
+  });
 });
 
 it('keeps the narrower active-run path when both lifecycle capabilities are granted', async () => {

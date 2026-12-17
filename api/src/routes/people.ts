@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { dashboardSchema } from '../domains/metrics/dashboards';
 import { createDefinition, reviseDefinition } from '../domains/metrics/definitions';
 import { assignTask, eligiblePeople, filterAssignee } from '../domains/tasks/assignee';
+import { withNoteAuthorNames } from '../domains/tasks/actorDisplay';
 import { postTaskOutcome } from '../domains/tasks/release';
 import {
   listWorkflowTaskTransitions,
@@ -942,7 +943,7 @@ peopleRouter.get(
       : [];
     res.json({
       tasks,
-      notes,
+      notes: await withNoteAuthorNames(db, a.tenantId, notes),
       agents,
       runs,
       transitions: await listWorkflowTaskTransitions(db, s.workflow_id),

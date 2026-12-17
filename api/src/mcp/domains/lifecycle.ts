@@ -6,13 +6,12 @@ export function registerLifecycleTools(ctx: McpDomainContext) {
 
   registerTool(
     ['agent_hq_add_task_note'],
-    'Add a note or comment to a task.',
+    'Add a note or comment to a task under the authenticated identity.',
     {
       task_id: z.number().int().positive().describe('Task ID (required)'),
       content: z.string().min(1).describe('Note content (required)'),
-      author: z.string().optional().describe('Author label (default: mcp-client)'),
     },
-    ({ task_id, content, author }) => wrap(() => api.addTaskNote(task_id, content, author ?? 'mcp-client'))(),
+    ({ task_id, content }) => wrap(() => api.addTaskNote(task_id, content))(),
     { domain: 'lifecycle', rest_paths: ['/api/v1/tasks/:id/notes'] },
   );
   

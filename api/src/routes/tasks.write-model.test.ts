@@ -929,15 +929,14 @@ describe('tasks route write-model handoff', () => {
     expect((cancelBody.task as Record<string, unknown>).status).toBe('cancelled');
   });
 
-  it('keeps note and blocker endpoints intact after the write-model move', async () => {
+  it('rejects a supplied author without a verified identity and keeps blocker endpoints intact', async () => {
     const noteRes = await fetch(`${baseUrl}/api/v1/tasks/102/notes`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ author: 'cinder-backend', content: 'Durable handoff note.' }),
     });
-    expect(noteRes.status).toBe(201);
-    const noteBody = await noteRes.json() as Record<string, unknown>;
-    expect(noteBody).toMatchObject({ author: 'cinder-backend', content: 'Durable handoff note.' });
+    expect(noteRes.status).toBe(401);
+    expect(await getDb().get("SELECT id FROM task_notes WHERE content = 'Durable handoff note.'")).toBeUndefined();
 
     const addBlockerRes = await fetch(`${baseUrl}/api/v1/tasks/102/blockers`, {
       method: 'POST',

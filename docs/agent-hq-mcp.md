@@ -454,7 +454,7 @@ Tool: `agent_hq_move_task`
 
 ### Notes and task relationships
 
-- `agent_hq_add_task_note` adds a note/comment to a task
+- `agent_hq_add_task_note` accepts `task_id` and `content`. Agent HQ derives the author from the authenticated caller. In task notes, `user:<id>` identifies a named login and `operator` identifies the installation operator. The UI resolves named logins to current profile names. Older free-text labels remain as recorded.
 - `agent_hq_get_task_relationship_types` returns relationship type keys valid for the task's workflow, including `direction_semantics` and `affects_dispatch_eligibility`
 - `agent_hq_create_task_relationship` creates or updates a relationship with a workflow-configured `relationship_type_key`
 - `agent_hq_list_task_relationships` and `agent_hq_delete_task_relationship` inspect and remove relationship records

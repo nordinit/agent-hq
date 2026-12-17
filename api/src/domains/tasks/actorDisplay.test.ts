@@ -3,6 +3,7 @@ import { setupTestDb, teardownTestDb } from '../../db/testDb';
 import { taskActorDisplayNames } from './actorDisplay';
 import { listTaskAttachments, listTaskHistory, listTaskNotes } from './readModel';
 import { createTaskNoteRecord } from './writeModel';
+import { getDispatchTaskNotesContext, buildDispatchTaskNotesSection } from '../../services/dispatch/prompt/notes';
 
 describe('task actor display names', () => {
   beforeEach(async () => {
@@ -43,6 +44,28 @@ describe('task actor display names', () => {
     await db.run("UPDATE agents SET name='Riley Renamed' WHERE id=10");
     expect(await listTaskNotes(db, 305)).toEqual([expect.objectContaining({ author: 'lead-research', author_display_name: 'Riley Renamed' })]);
     expect(await db.get('SELECT author FROM task_notes WHERE id=?', note!.id)).toEqual({ author: 'lead-research' });
+  });
+
+  test('only resolves users in the task tenant and never injects their profile name into prompts', async () => {
+    const db = getDb();
+    await db.run(`INSERT INTO people (id,tenant_id,name,email) VALUES
+      (3,1,'Alex Lee','alex@example.org'),(4,2,'Private Name','private@example.org')`);
+    await createTaskNoteRecord(db, 305, 'user:3', 'Please check this.');
+    await createTaskNoteRecord(db, 305, 'user:4', 'Outside tenant');
+    await createTaskNoteRecord(db, 305, 'Former author', 'Legacy');
+    expect(await listTaskNotes(db, 305)).toEqual(expect.arrayContaining([
+      expect.objectContaining({author: 'user:3', author_display_name: 'Alex Lee'}),
+      expect.objectContaining({author: 'user:4', author_display_name: 'User #4'}),
+      expect.objectContaining({author: 'Former author', author_display_name: 'Former author'}),
+    ]));
+    const context = await getDispatchTaskNotesContext(db, {taskId: 305, agentId: 10, currentInstanceId: 1});
+    const prompt = buildDispatchTaskNotesSection(context);
+    expect(prompt).toContain('user:3');
+    expect(prompt).not.toContain('Alex Lee');
+    await db.run('DELETE FROM people WHERE id=3');
+    expect(await listTaskNotes(db, 305)).toContainEqual(expect.objectContaining({
+      author: 'user:3', author_display_name: 'User #3',
+    }));
   });
 
   test('does not guess when two agents share a legacy alias', async () => {

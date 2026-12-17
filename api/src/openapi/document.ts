@@ -1546,16 +1546,16 @@ export const openApiDocument: OpenApiDocument = {
       },
       post: {
         tags: ['Tasks'],
-        summary: 'Add a task note.',
+        summary: 'Add a task note as the authenticated caller.',
         operationId: 'addTaskNote',
         parameters: [idParam('id', 'Task ID.')],
         requestBody: requestBody(ref('TaskNoteCreateRequest'), {
-          author: 'example-backend',
           content: 'Summary: implementation completed and tests passed.',
         }),
         responses: {
           '201': response('Created note.', ref('TaskNote')),
           '400': errorResponseRef,
+          '401': errorResponseRef,
           default: errorResponseRef,
         },
       },
@@ -2733,7 +2733,8 @@ export const openApiDocument: OpenApiDocument = {
         properties: {
           id: { type: 'integer' },
           task_id: { type: 'integer' },
-          author: { type: 'string', nullable: true },
+          author: { type: 'string', nullable: true, description: 'Stored actor, including user:<id> for a named login or operator for the installation operator.' },
+          author_display_name: { type: 'string', description: 'Display label for signed-in viewers.' },
           content: { type: 'string' },
           created_at: { type: 'string', nullable: true },
         },
@@ -2743,7 +2744,6 @@ export const openApiDocument: OpenApiDocument = {
         type: 'object',
         required: ['content'],
         properties: {
-          author: { type: 'string' },
           content: { type: 'string' },
         },
       },

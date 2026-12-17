@@ -1,6 +1,8 @@
 'use client';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AssigneePicker } from './AssigneePicker';
+import { NoteAuthor } from './NoteAuthor';
+import type { TaskNote } from '@/lib/api';
 import ProjectFiles from '@/components/ProjectFiles';
 import { button, call, input, panel } from '@/features/people/model';
 export interface Workflow {
@@ -33,7 +35,7 @@ interface Work {
     task_type: string | null;
   }[];
   tasks: Task[];
-  notes: { id: number; task_id: number; content: string; author: string }[];
+  notes: Pick<TaskNote, 'id' | 'task_id' | 'content' | 'author' | 'author_display_name'>[];
   agents: { id: number; name: string }[];
   runs: { id: number; task_id: number; status: string }[];
 }
@@ -240,7 +242,7 @@ export function ScopedTaskActions({
                     .filter((n) => n.task_id === t.id)
                     .map((n) => (
                       <p key={n.id}>
-                        {n.author} · {n.content}
+                        {n.author_display_name || n.author} · {n.content}
                       </p>
                     ))}
                   {allowed('tasks.note') && (
@@ -254,6 +256,7 @@ export function ScopedTaskActions({
                         });
                       }}
                     >
+                      <NoteAuthor />
                       <input
                         aria-label="Task note"
                         className={input}

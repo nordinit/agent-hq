@@ -137,6 +137,9 @@ it('isolates workflow-only readers and enforces live role edits, revocation, aut
     ).status,
   ).toBe(200);
   expect(await db.value('SELECT author FROM task_notes WHERE task_id=21')).toBe('user:' + jamie.id);
+  expect((await api('people/work/11?task_id=21', 'GET', undefined, jamie.token)).body).toMatchObject({
+    notes: [{ author: 'user:' + jamie.id, author_display_name: 'Jamie', content: 'checked' }],
+  });
   expect(
     (
       await api(
@@ -354,6 +357,29 @@ it('scopes assignment, viewer-relative filters and shared dashboards to each nam
   });
   expect(await db.value('SELECT status FROM tasks WHERE id=21')).toBe('done');
   expect((await list('me', jamie.token)).body.total).toBe(0);
+});
+
+it('shows the operator and named people in the UI while keeping stable authors for agents', async () => {
+  const person = await account('Sam');
+  await api('people/users/' + person.id, 'PUT', { operation: 'make_operator' });
+  const path = 'tasks/21/notes';
+  const author = 'user:' + person.id;
+  expect(await api(path, 'POST', { content: 'First', author })).toMatchObject({
+    status: 201, body: { author: 'operator', author_display_name: 'Operator' },
+  });
+  expect(await api(path, 'POST', { content: 'Second', author: 'operator' }, person.token)).toMatchObject({
+    status: 201, body: { author, author_display_name: 'Sam' },
+  });
+  await db.run("UPDATE people SET name='Sam Lee' WHERE id=?", person.id);
+  expect((await api(path + '?limit=2')).body).toMatchObject({
+    items: [{ author: 'operator', author_display_name: 'Operator' }, { author, author_display_name: 'Sam Lee' }],
+  });
+  const key = await issueMcpApiKeyForAgent(db, 31);
+  await replaceAgentMcpPermissionPolicy(db, 31, ['tasks.read_project_context']);
+  const agent = await api(path, 'GET', undefined, key.apiKey);
+  expect(agent.status).toBe(200);
+  expect(agent.body).toMatchObject([{ author: 'operator' }, { author }]);
+  expect(JSON.stringify(agent.body)).not.toContain('Sam Lee');
 });
 
 it('confines named operators to their assigned tenant across role changes and console operations', async () => {

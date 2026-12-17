@@ -11,6 +11,7 @@ import { getFailureActor, getFailureRecoveryLabel, getFailureSourceLabel, getFai
 import { formatFailureOutcomeBadgeLabel, getTaskOutcomeBadgeClass, TaskOutcomeMetaMap } from '@/lib/taskOutcomeMeta';
 import { shortModelName } from './modelRouting';
 import { ContextViewer } from './ContextViewer';
+import { NoteAuthor } from './NoteAuthor';
 import { RunTokenCount } from '@/components/RunTokenCount';
 
 const { dots: FALLBACK_STATUS_DOT } = getTaskStatusMaps();
@@ -113,7 +114,7 @@ export const NotesSection = memo(function NotesSection({ taskId }: { taskId: num
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [content, setContent] = useState('');
-  const [author, setAuthor] = useState('User');
+  const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // The newest page; older pages load on request and go in front, since notes read oldest first.
@@ -142,14 +143,18 @@ export const NotesSection = memo(function NotesSection({ taskId }: { taskId: num
   };
 
   const handleSubmit = async () => {
-    if (!content.trim()) return;
+    if (submitting || !content.trim()) return;
+    setSubmitError('');
     setSubmitting(true);
     try {
-      await api.createTaskNote(taskId, { author, content: content.trim() });
+      await api.createTaskNote(taskId, { content: content.trim() });
       setContent('');
       await loadNotes();
-    } catch { /* ignore */ }
-    setSubmitting(false);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Could not add the note.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleDelete = async (noteId: number) => {
@@ -198,12 +203,7 @@ export const NotesSection = memo(function NotesSection({ taskId }: { taskId: num
       {/* Add note form */}
       <div className="border border-slate-700 rounded-lg overflow-hidden">
         <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-700 bg-slate-800/50">
-          <span className="text-xs text-slate-500">Author:</span>
-          <input
-            className="bg-transparent text-xs text-slate-300 focus:outline-none w-20"
-            value={author}
-            onChange={e => setAuthor(e.target.value)}
-          />
+          <NoteAuthor />
         </div>
         <textarea
           className="w-full bg-slate-800 px-3 py-2 text-sm text-white focus:outline-none resize-none h-16 placeholder-slate-600"
@@ -214,6 +214,7 @@ export const NotesSection = memo(function NotesSection({ taskId }: { taskId: num
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleSubmit();
           }}
         />
+        {submitError && <p role="alert" className="px-3 pb-2 text-xs text-red-400">{submitError}</p>}
         <div className="flex justify-end px-3 py-1.5 bg-slate-800/50 border-t border-slate-700">
           <button
             onClick={handleSubmit}

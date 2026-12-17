@@ -58,7 +58,7 @@ Send check-ins during meaningful progress:
 
 For durable handoff context:
 
-`agent_hq_add_task_note({"task_id":{{taskId}},"content":"<durable task note>","author":"{{agentSlug}}"})`
+`agent_hq_add_task_note({"task_id":{{taskId}},"content":"<durable task note>"})`
 
 ### Final Outcome
 

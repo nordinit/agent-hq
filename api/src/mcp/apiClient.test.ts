@@ -600,7 +600,7 @@ describe('AgentHqApiClient lifecycle write helpers', () => {
 
     await client.startInstance(2551, { session_key: 'run:2551' });
     await client.checkInInstance(2551, { stage: 'progress', summary: 'Implemented lifecycle tools', meaningful_output: true });
-    await client.addTaskNote(448, 'Lifecycle note with "quotes"', 'cinder-backend');
+    await client.addTaskNote(448, 'Lifecycle note with "quotes"');
     await client.recordReviewEvidence(448, {
       review_branch: 'cinder-backend/task-448',
       review_commit: 'abc123',
@@ -629,7 +629,7 @@ describe('AgentHqApiClient lifecycle write helpers', () => {
       {
         method: 'POST',
         url: 'http://agent-hq.test/api/v1/tasks/448/notes',
-        body: { content: 'Lifecycle note with "quotes"', author: 'cinder-backend', source: 'mcp' },
+        body: { content: 'Lifecycle note with "quotes"', source: 'mcp' },
       },
       {
         method: 'PUT',

@@ -1075,10 +1075,9 @@ export class AgentHqApiClient {
     });
   }
 
-  addTaskNote(id: number, content: string, author: string = 'mcp-client') {
+  addTaskNote(id: number, content: string) {
     return this.request<unknown>('POST', `/api/v1/tasks/${id}/notes`, {
       content,
-      author,
       source: 'mcp',
     });
   }

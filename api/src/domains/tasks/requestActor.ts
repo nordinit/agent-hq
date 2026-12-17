@@ -10,6 +10,17 @@ export interface ResolvedTaskRequestActor {
   isManualOverride: boolean;
 }
 
+/** A comment can only be signed by the authenticated caller. Reserve human IDs even
+ * when an agent happens to have an alias such as "operator". */
+export function resolveTaskNoteAuthor(req: Request): string | null {
+  if (req.person) return `user:${req.person.id}`;
+  const agent = getMcpIdentityFromRequest(req);
+  if (agent) {
+    return /^(operator|user:\d+)$/i.test(agent.auditActor) ? `agent:${agent.agentId}` : agent.auditActor;
+  }
+  return req.apiCredential === 'operator' ? OPERATOR_ACTOR : null;
+}
+
 function normalizeAuthority(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;

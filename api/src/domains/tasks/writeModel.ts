@@ -30,7 +30,7 @@ import { enrichTask, getTaskById, TASK_SELECT, type TaskRecord } from './readMod
 import { resolveRuntimeTenantId, tenantInsertColumns } from '../../lib/runtimeTenantScope';
 import { TASK_LIFECYCLE_EVIDENCE_FIELD_KEYS } from './evidence';
 import { afterCommit, type Db } from "../../db/adapter/types";
-import { taskActorDisplayNames } from './actorDisplay';
+import { withNoteAuthorNames } from './actorDisplay';
 
 export interface CreateTaskInput {
   title: string;
@@ -718,8 +718,7 @@ export async function createTaskNoteRecord(db: Db, taskId: number, author: strin
   `, ...tenant.values, taskId, author, content);
 
   const note = await db.get<TaskRecord & { id: number; author: string }>('SELECT * FROM task_notes WHERE id = ?', result.lastInsertId);
-  const displayName = await taskActorDisplayNames(db, taskId);
-  return note ? { ...note, author_display_name: displayName(note.author) } : note;
+  return note ? (await withNoteAuthorNames(db, tenantId, [note]))[0] : note;
 }
 
 export async function addTaskBlockerRecord(db: Db, taskId: number, blockerId: number): Promise<TaskRecord> {

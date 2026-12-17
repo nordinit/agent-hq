@@ -12,7 +12,7 @@ import { getTaskRelationshipsForEnrichment, type TaskRelationshipRecord } from '
 import { tableExists as sharedTableExists, columnExists as sharedColumnExists } from "../../db/introspection";
 import { nowTimestamp, timestampFromEpochMs } from '../../lib/timestamps';
 import { TASK_RECURRENCE_SELECT, taskRecurrenceMetadata, type TaskRecurrenceMetadata } from './recurrence';
-import { taskActorDisplayNames } from './actorDisplay';
+import { taskActorDisplayNames, withNoteAuthorNames } from './actorDisplay';
 
 export type TaskRecord = Record<string, unknown>;
 
@@ -933,29 +933,30 @@ export async function listTaskNotes(
   db: ReturnType<typeof getDb>,
   taskId: number,
   query: TaskLogPageQuery,
+  showNames?: boolean,
 ): Promise<Record<string, unknown>[] | TaskLogPage<Record<string, unknown>>>;
 export async function listTaskNotes(
   db: ReturnType<typeof getDb>,
   taskId: number,
   query: TaskLogPageQuery = {},
+  showNames = true,
 ): Promise<Record<string, unknown>[] | TaskLogPage<Record<string, unknown>>> {
-  const task = await db.get('SELECT id FROM tasks WHERE id = ?', taskId);
+  const task = await db.get<{ tenant_id: number }>('SELECT tenant_id FROM tasks WHERE id = ?', taskId);
   if (!task) throw notFoundTask();
-  const displayName = await taskActorDisplayNames(db, taskId);
-  const shape = (row: Record<string, unknown>) => ({ ...row, author_display_name: displayName(row.author as string) });
+  const shape = (rows: Record<string, unknown>[]) => showNames ? withNoteAuthorNames(db, task.tenant_id, rows) : rows;
 
   const limit = pageLimit(query.limit);
   if (limit === null) {
     const rows = await db.all(`
       SELECT * FROM task_notes WHERE task_id = ? ORDER BY created_at ASC
     `, taskId);
-    return rows.map(shape);
+    return shape(rows);
   }
   // A page is fetched newest first but returned oldest first, the order notes are read in, so
   // an older page goes in front of the one already shown.
   const page = await pageTaskLog(db, 'task_notes', taskId, limit, pageCursor(query.before_id));
   return {
-    items: page.rows.map(shape).reverse(),
+    items: await shape(page.rows.slice().reverse()),
     total: page.total,
     has_more: page.hasMore,
     next_before_id: nextCursor(page.rows, page.hasMore),

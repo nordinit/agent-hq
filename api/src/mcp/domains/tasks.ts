@@ -184,7 +184,7 @@ export function registerTasksTools(ctx: McpDomainContext) {
 
   registerTool(
     ['agent_hq_get_task_notes'],
-    'Get notes/comments for a task.',
+    'Get task notes. Named users appear as user:<id> and the installation operator as operator.',
     { task_id: z.number().int().positive().describe('Task ID') },
     ({ task_id }) => wrap(() => api.getTaskNotes(task_id))(),
     { domain: 'tasks', rest_paths: ['/api/v1/tasks/:id/notes'] },
