@@ -188,9 +188,40 @@ export function dashboardReadGroup(scope:MetricsScope, definition:MetricDefiniti
     created:definition.time_basis==='current'?createdAtWindow(definition.population):undefined});
 }
 
+type EventWindow = { from?: string; to?: string };
+
+/** Only push down a mandatory outcome selector. Durations and nested event
+ * predicates can depend on other event kinds outside the requested period. */
+export function onlyTaskOutcomes(definition: MetricDefinition): boolean {
+  const required = (p: Predicate): boolean => {
+    if ('all' in p) return p.all.some(required);
+    return 'field' in p && p.field === 'event.type' && p.op === 'eq' && p.value === 'task.outcome';
+  };
+  const needsHistory = (v: unknown): boolean => !!v && typeof v === 'object' &&
+    ('event_count' in v || 'event_exists' in v || 'duration' in v || Object.values(v).some(needsHistory));
+  return definition.grain === 'event' && !!definition.population && required(definition.population)
+    && !needsHistory(definition);
+}
+
+// Use the project/kind/time index before fetching snapshots. A task may have
+// moved since the event. Check current access independently of its event scope.
+function outcomeTaskWhere(access: MetricsAccess, scope: MetricsScope, from: string, to: string) {
+  const conditions = ['t.tenant_id=?'];
+  const params: unknown[] = [access.tenantId];
+  if (access.projectId != null) { conditions.push('t.project_id=?'); params.push(access.projectId); }
+  if (scope.include_archived === false) conditions.push("s.status <> 'closed'");
+  const selectors = ["o.tenant_id=?", "o.project_id=?", "o.kind='task.outcome'",
+    'o.occurred_at>=?::timestamptz', 'o.occurred_at<?::timestamptz'];
+  params.push(access.tenantId, scope.project_id, from, to);
+  if (scope.workflow_id != null) { selectors.push('o.workflow_id=?'); params.push(scope.workflow_id); }
+  if (scope.task_type) { selectors.push("o.payload->'context'->>'task_type'=?"); params.push(scope.task_type); }
+  conditions.push(`t.id IN (SELECT o.task_id FROM telemetry_observations o WHERE ${selectors.join(' AND ')})`);
+  return { sql: conditions.join(' AND '), params };
+}
+
 /** Owned by one worker snapshot. Formulas with the same source requirements
  * can share normalized current rows, but never evaluated values or proofs. */
-export async function loadMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,definition:MetricDefinition,fields:MetricsField[],asOf:string,entityLimit:number,allowedTaskIds?:number[],shared?:DashboardInputs) {
+export async function loadMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,definition:MetricDefinition,fields:MetricsField[],asOf:string,entityLimit:number,allowedTaskIds?:number[],shared?:DashboardInputs,window?:EventWindow) {
   if(shared && definition.time_basis==='current' && ['task','run'].includes(definition.grain)){
     const refs=validateMetricDefinition(definition,fields).references;
     const history=requiresObservations(definition,refs);
@@ -207,10 +238,10 @@ export async function loadMetricData(db:Db,access:MetricsAccess,scope:MetricsSco
       return data;
     }
   }
-  return readMetricData(db,access,scope,definition,fields,asOf,entityLimit,allowedTaskIds);
+  return readMetricData(db,access,scope,definition,fields,asOf,entityLimit,allowedTaskIds,undefined,window);
 }
 
-async function readMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,definition:MetricDefinition,fields:MetricsField[],asOf:string,entityLimit:number,allowedTaskIds?:number[],sharedFields?:Set<string>) {
+async function readMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,definition:MetricDefinition,fields:MetricsField[],asOf:string,entityLimit:number,allowedTaskIds?:number[],sharedFields?:Set<string>,window?:EventWindow) {
   if(access.projectId!=null){
     if(scope.project_id!=null&&scope.project_id!==access.projectId)throw new MetricsError('forbidden','Metrics source scope cannot exceed the credential project.',403);
     scope={...scope,project_id:access.projectId};
@@ -220,7 +251,10 @@ async function readMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,defi
   const references=validateMetricDefinition(definition,fields).references;
   const loadObservations=requiresObservations(definition,references);
   if(!['task','event','journey'].includes(grain)&&fields.some(field=>field.source&&references.includes(field.id)))throw new MetricsError('unsupported_operation','Task custom fields require task, event or journey grain. Run/entity allocation of task values is not defined.');
-  const where=historical?historicalTaskWhere(access,scope,asOf):taskWhere(access,scope);
+  const outcomeWindow = scope.project_id != null && window?.from && window.to && onlyTaskOutcomes(definition)
+    ? { from: window.from, to: window.to } : undefined;
+  const where = outcomeWindow ? outcomeTaskWhere(access,scope,outcomeWindow.from,outcomeWindow.to)
+    : historical ? historicalTaskWhere(access,scope,asOf) : taskWhere(access,scope);
   if(allowedTaskIds){where.sql+=' AND t.id=ANY(?::bigint[])';where.params.push(allowedTaskIds);}
   // A creation-window population (a dashboard time range on a current snapshot) only needs the
   // tasks or runs created in that window; run grain reads only the tasks those runs belong to.
@@ -228,7 +262,7 @@ async function readMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,defi
   if(grain==='task'){const bounds=createdAtSql('t.created_at',created);for(const sql of bounds.sql)where.sql+=` AND ${sql}`;where.params.push(...bounds.params);}
   if(grain==='run'){const bounds=createdAtSql('rj.created_at',created);if(bounds.sql.length){where.sql+=` AND t.id IN (SELECT rj.task_id FROM job_instances rj WHERE rj.tenant_id=t.tenant_id AND ${bounds.sql.join(' AND ')})`;where.params.push(...bounds.params);}}
   const customFields=fields.filter(field=>field.source&&(sharedFields?.has(field.id) || references.includes(field.id)));
-  const slim=definition.time_basis==='current'&&(grain==='task'||grain==='run'||grain==='runtime_execution');
+  const slim=!!outcomeWindow || definition.time_basis==='current'&&(grain==='task'||grain==='run'||grain==='runtime_execution');
   const taskRows=slim?await currentTaskRows(db,access.tenantId,where,entityLimit+1,customFields):['task','event','journey','run','runtime_execution'].includes(grain)?await db.all<{id:number;snapshot:Record<string,any>;workflow_status:string}>(`SELECT t.id,telemetry_task_snapshot(to_jsonb(t)) AS snapshot,s.status AS workflow_status
     FROM tasks t JOIN workflows s ON s.id=t.workflow_id AND s.tenant_id=t.tenant_id
     WHERE ${where.sql} ORDER BY t.id LIMIT ?`,...where.params,entityLimit+1):[];
@@ -292,7 +326,9 @@ async function readMetricData(db:Db,access:MetricsAccess,scope:MetricsScope,defi
   // context; a gap moves the coverage boundary instead of proving absence.
   const entityIds=entities.map(entity=>Number(entity.id));
   const isTask=['task','event','journey'].includes(grain);
-  const obsWhere=isTask?'o.task_id = ANY(?::bigint[])':'o.entity_type = ? AND o.entity_id = ANY(?::bigint[])';
+  // Keep each candidate's outcome history, including corrections that moved an
+  // event out of the window. The evaluator still applies exact time and scope.
+  const obsWhere=outcomeWindow ? "o.kind='task.outcome' AND o.task_id = ANY(?::bigint[])" : isTask?'o.task_id = ANY(?::bigint[])':'o.entity_type = ? AND o.entity_id = ANY(?::bigint[])';
   const observationLimit=Math.min(250000,entityLimit*20);
   const compact=usesOutcomeEvidence(definition);
   const payload=compact?'COALESCE(o.outcome_evidence,telemetry_outcome_evidence(o.payload))':'o.payload';

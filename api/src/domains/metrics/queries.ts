@@ -172,7 +172,7 @@ async function evaluatePlans(db:Db,access:MetricsAccess,planned:Awaited<ReturnTy
     const dataDb=cachedMetricsReads(tx,reads);
     for(const plan of planned.plans){
       const period=plan.window??input;
-      const data=await loadMetricData(dataDb,access,plan.scope,plan.definition,plan.fields,input.as_of,entityLimit,plan.allowed_task_ids,options.shared);
+      const data=await loadMetricData(dataDb,access,plan.scope,plan.definition,plan.fields,input.as_of,entityLimit,plan.allowed_task_ids,options.shared,period);
       const result=evaluateMetric({definition:plan.definition,entities:data.entities,observations:data.observations,catalog:plan.fields,as_of:input.as_of,from:period.from,to:period.to,timezone:period.timezone??input.timezone,data_revision:data.dataRevision,max_samples:entityLimit,max_observations:Math.min(250000,entityLimit*20),filter:data.scopePredicate});
       // A positive observed event is usable evidence, but an empty projection
       // during an outage (or an uncovered old interval) cannot establish zero.
