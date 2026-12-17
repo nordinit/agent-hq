@@ -9,13 +9,30 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-17
+
+**Back up PostgreSQL before upgrading from 0.2.1.** This release applies migrations 72–75.
+Docker runs them in `agent-hq-migrate`. For a native installation, run `npm run db:migrate`
+in the built API directory before starting the new API. Upgrade the API and metrics workers
+before the UI. Rolling back the schema requires restoring the backup.
+
 ### Added
 
-- [Unique task fields](docs/task-uniqueness-plan.md) on the Task Fields table. Rules are defined per workflow type and task type and enforced independently in each workflow. REST and MCP support create-or-reuse. Back up PostgreSQL and apply migrations through 75. Migration 75 promotes instance rules and checks all affected workflows before activation. Configuration endpoints now use the workflow type key.
+- [Unique task fields](docs/task-uniqueness-plan.md) in the Task Fields table. Define rules per workflow type and task type. Each workflow enforces them independently. REST and MCP support create-or-reuse.
+- The `workflow.manage_model_routing` permission lets agents manage model routing rules for their assigned project. It is off by default.
+- Project files now share a folder tree with a folder for each workflow. Migration 73 assigns new IDs to former workflow files and preserves their version history.
 
 ### Changed
 
-- [Dashboards](docs/dashboard-pages.md) show available cards while slower calculations run in the background. Recent verified values remain visible during refresh, and you can retry a failed card independently. Upgrade the API and metrics workers before the UI.
+- [Dashboards](docs/dashboard-pages.md) show available cards while slower calculations run in the background. Recent verified values remain visible during refresh, and you can retry a failed card independently.
+- Each workflow type has its own agent contract. On first start, the API imports existing contract files into PostgreSQL.
+- Task comments use the signed-in author's identity and show profile names in both task views.
+- Dispatch skips agents waiting for a provider limit to reset and tries the next eligible route.
+- Task uniqueness configuration uses the workflow type key. Migration 75 checks existing rules for conflicts before applying them across workflows.
+
+### Fixed
+
+- Updated the remaining development dependencies on `semver` 6.3.1 to 6.3.2.
 
 ## [0.2.1] - 2026-12-11
 
@@ -167,6 +184,7 @@ migration from the preview database.
   each waiting change next to the approved setup and approve it.
 - Updated the locked versions of `cross-spawn` and `ws` to address dependency advisories. CI audits the API and UI lockfiles on each run.
 
-[Unreleased]: https://github.com/nordinit/agent-hq/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/nordinit/agent-hq/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.2
 [0.2.1]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.1
 [0.2.0]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.0

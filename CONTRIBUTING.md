@@ -157,7 +157,7 @@ Set the stable release version in `cli/package.json`, update the changelog, and 
 npm run release
 ```
 
-Follow **Release npm package and Docker images** in GitHub Actions. After CI passes, the workflow publishes the Git tag and both versioned Docker images, then stages the tested npm tarball for `latest`. The legacy Docker `latest` tags continue to serve SQLite preview launchers.
+Follow **Release npm package and Docker images** in GitHub Actions. After CI passes, the workflow publishes the Git tag and both versioned Docker images, updates the Docker `latest` tags, then stages the tested npm tarball for `latest`. The CLI pins both images to its own version.
 
 Sign in to npmjs.com and open **Staged Packages**. Match the package, version, tag, and SHA-1 against the Actions summary, then approve with 2FA. Approval makes the package public on npm. The final GitHub job checks the public version and tarball integrity before creating the GitHub Release. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
 
