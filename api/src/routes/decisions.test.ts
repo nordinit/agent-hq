@@ -1,0 +1,199 @@
+import express from 'express';
+import type { Server } from 'node:http';
+import { setupTestDb, teardownTestDb } from '../db/testDb';
+import type { Db } from '../db/adapter/types';
+import { authenticateTestApiRequest, operatorFetch } from '../lib/testApiAuth';
+import {
+  authorizeMcpApiRequestIfPresent, issueMcpApiKeyForAgent, replaceAgentMcpPermissionPolicy,
+} from '../lib/mcpApiAuth';
+import { peopleRouter, publicAccountRouter } from './people';
+import decisions from './decisions';
+
+let server: Server, db: Db, base: string;
+
+beforeEach(async () => {
+  db = await setupTestDb();
+  await db.exec(`INSERT INTO tenants(id,name,slug,is_default) VALUES(1,'Agency','agency',1),(2,'Elsewhere','elsewhere',0);
+    INSERT INTO app_settings(key,value) VALUES('default_tenant_id','1'),('active_tenant_id','1');
+    INSERT INTO projects(id,tenant_id,name) VALUES(1,1,'Agency'),(2,1,'Market'),(3,2,'Private');
+    INSERT INTO workflows(id,tenant_id,project_id,name) VALUES(11,1,1,'Sales'),(12,1,2,'Intake'),(13,2,3,'Private');
+    INSERT INTO tasks(id,tenant_id,project_id,workflow_id,title) VALUES(21,1,1,11,'Sales task'),(22,1,2,12,'Intake task'),(23,2,3,13,'Private task');
+    INSERT INTO agents(id,tenant_id,project_id,name,session_key) VALUES(31,1,1,'Test client','decision-client')`);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/v1/account', publicAccountRouter);
+  app.use('/api/v1', authenticateTestApiRequest());
+  app.use('/api/v1', authorizeMcpApiRequestIfPresent);
+  app.use('/api/v1/people', peopleRouter);
+  app.use('/api/v1/decisions', decisions);
+  server = await new Promise<Server>(resolve => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/v1/';
+});
+
+afterEach(async () => {
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  await teardownTestDb();
+});
+
+async function api(path: string, body?: object, token?: string) {
+  const result = await operatorFetch(base + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    body: body && JSON.stringify(body),
+  });
+  return { status: result.status, data: await result.json() as { id: number; token: string; invitation: string; total: number } };
+}
+
+const question = { kind: 'question', prompt: 'Which region?' };
+const approval = { kind: 'approval', prompt: 'May I prepare a draft?', request_key: 'prepare' };
+
+it('records one decision and two notes through concurrent retries, without changing task state', async () => {
+  const create = () => api('decisions/task/21', approval);
+  const pair = await Promise.all([create(), create()]);
+  expect(pair.map(r => r.status).sort()).toEqual([200, 201]);
+  const id = pair[0].data.id;
+  expect(pair[1].data.id).toEqual(id);
+  expect((await api('decisions/task/21', { ...approval, prompt: 'Different?' })).status).toBe(409);
+  expect((await api('decisions?status=pending')).data).toMatchObject({
+    total: 1, decisions: [{ id, task_title: 'Sales task', can_resolve: true, requester_name: 'Operator' }],
+  });
+  expect((await api('decisions?status=pending&limit=0')).data).toEqual({ total: 1, decisions: [] });
+  const resolve = (action: string) => api('decisions/' + id + '/resolve', { action });
+  expect((await resolve('changes_requested')).status).toBe(400);
+  const responses = await Promise.all([resolve('approved'), resolve('declined')]);
+  expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
+  const winner = responses[0].status === 200 ? 'approved' : 'declined';
+  expect((await resolve(winner)).status).toBe(200);
+  expect((await create()).data.id).toBe(id);
+  expect((await api('decisions/task/21?status=resolved')).data).toMatchObject({
+    total: 1, decisions: [{ id, action: winner, can_resolve: false, resolver_name: 'Operator' }],
+  });
+  expect(await db.value('SELECT count(*) FROM task_notes WHERE task_id=21')).toBe(2);
+  expect(await db.value('SELECT status FROM tasks WHERE id=21')).toBe('todo');
+});
+
+it('enforces correct responses, tenant isolation, unkeyed retries and request field limits', async () => {
+  expect((await api('decisions/task/23', question)).status).toBe(404);
+  expect((await api('decisions/task/21', { ...question, requested_by: 'operator' })).status).toBe(400);
+  expect((await api('decisions/task/21', { ...question, prompt: ' '.repeat(10) })).status).toBe(400);
+  expect((await api('decisions/task/21', { ...question, prompt: 'x'.repeat(2001) })).status).toBe(400);
+  const { id } = (await api('decisions/task/21', question)).data;
+  expect((await api('decisions/task/21', question)).data.id).toBe(id);
+  const reply = 'decisions/' + id + '/resolve';
+  expect((await api(reply, { action: 'approved' })).status).toBe(400);
+  expect((await api(reply, { action: 'answered' })).status).toBe(400);
+  expect((await api(reply, { action: 'answered', response: 'West' })).status).toBe(200);
+  const handoff = await api('decisions/task/22', { kind: 'handoff', prompt: 'Check the contact' });
+  expect((await api('decisions/' + handoff.data.id + '/resolve', { action: 'completed' })).status).toBe(200);
+  expect((await api('decisions?status=pending')).data.total).toBe(0);
+  expect((await api('decisions?status=resolved&limit=1&offset=1')).data).toMatchObject({ total: 2, decisions: [{ id }] });
+});
+
+async function member(name: string, permissions: string[]) {
+  const email = name + '@example.org';
+  const { data } = await api('people/users', { name, email });
+  const { token } = (await api('account/login', { email, password: 'a-long-test-password', invitation: data.invitation })).data;
+  const role = await api('people/roles', { name: name + ' role', permissions });
+  expect((await api('people/assignments', { person_id: data.id, role_id: role.data.id, workflow_id: 11 })).status).toBe(200);
+  return { token, id: data.id };
+}
+
+it('limits scoped reads, requests and named recipients independently', async () => {
+  const reviewer = await member('Reviewer', ['tasks.edit']);
+  const colleague = await member('Colleague', ['tasks.edit', 'tasks.note']);
+  const requester = await member('Requester', ['tasks.note']);
+  await api('decisions/task/22', question);
+  expect((await api('decisions/task/21', { ...question, recipient_id: requester.id })).status).toBe(400);
+  expect((await api('decisions/task/22', approval, colleague.token)).status).toBe(403);
+  expect((await api('decisions/task/21', approval, reviewer.token)).status).toBe(403);
+  const result = await api('decisions/task/21', { ...question, recipient_id: reviewer.id }, requester.token);
+  expect(result.status).toBe(201);
+  expect((await api('decisions', undefined, reviewer.token)).data).toMatchObject({
+    total: 1, decisions: [{ can_resolve: true, recipient_name: 'Reviewer', requester_name: 'Requester' }],
+  });
+  const reply = 'decisions/' + result.data.id + '/resolve';
+  const answer = { action: 'answered', response: 'East' };
+  for (const person of [colleague, requester]) expect((await api(reply, answer, person.token)).status).toBe(403);
+  expect((await api(reply, answer, reviewer.token)).data).toMatchObject({ resolved_by: 'user:' + reviewer.id });
+});
+
+it('allows authorized agent requests and task reads, but never human resolution or broad listing', async () => {
+  const key = (await issueMcpApiKeyForAgent(db, 31)).apiKey;
+  await replaceAgentMcpPermissionPolicy(db, 31, ['tasks.read_project_context', 'tasks.write_project_notes']);
+  const result = await api('decisions/task/21', approval, key);
+  expect(result.status).toBe(201);
+  expect((await api('decisions/task/21', undefined, key)).data).toMatchObject({
+    decisions: [{ requested_by: 'agent:31', can_resolve: false }],
+  });
+  expect((await api('decisions/task/22', question, key)).status).toBe(403);
+  expect((await api('decisions/task/22', undefined, key)).status).toBe(403);
+  expect((await api('decisions', undefined, key)).status).toBe(403);
+  await replaceAgentMcpPermissionPolicy(db, 31, ['admin.full_access']);
+  expect((await api('decisions/' + result.data.id + '/resolve', { action: 'approved' }, key)).status).toBe(403);
+  expect(await db.value('SELECT count(*) FROM task_decisions WHERE action IS NOT NULL')).toBe(0);
+});
+
+it('distinguishes active-run and multi-project grants', async () => {
+  const key = (await issueMcpApiKeyForAgent(db, 31)).apiKey;
+  await replaceAgentMcpPermissionPolicy(db, 31, ['tasks.read_active_context', 'tasks.write_active_lifecycle']);
+  expect((await api('decisions/task/21', question, key)).status).toBe(403);
+  await db.exec(`INSERT INTO job_instances(id,tenant_id,task_id,agent_id,status) VALUES(1001,1,21,31,'running');
+    UPDATE tasks SET active_instance_id=1001 WHERE id=21`);
+  expect((await api('decisions/task/21', question, key)).status).toBe(201);
+  expect((await api('decisions/task/21', undefined, key)).data.total).toBe(1);
+  await db.exec(`UPDATE tasks SET active_instance_id=NULL WHERE id=21;
+    UPDATE job_instances SET status='done' WHERE id=1001`);
+  expect((await api('decisions/task/21', undefined, key)).status).toBe(403);
+  await replaceAgentMcpPermissionPolicy(db, 31, ['tasks.read_project_context', 'tasks.write_project_notes']);
+  await db.run('INSERT INTO agent_additional_projects(tenant_id,agent_id,project_id) VALUES(1,31,2)');
+  expect((await api('decisions/task/22', approval, key)).status).toBe(201);
+  expect((await api('decisions/task/22', undefined, key)).data.total).toBe(1);
+  expect((await api('decisions/task/21', undefined, key)).data.total).toBe(1);
+  await db.run('DELETE FROM agent_additional_projects WHERE agent_id=31');
+  expect((await api('decisions/task/22', undefined, key)).status).toBe(403);
+});
+
+it('allows any eligible task editor to resolve unaddressed requests and honors revocation', async () => {
+  const reviewer = await member('Editor', ['tasks.edit']);
+  const open = (await api('decisions/task/21', approval)).data;
+  const assigned = (await api('decisions/task/21', { ...question, recipient_id: reviewer.id })).data;
+  expect((await api('decisions?recipient=me', undefined, reviewer.token)).data).toMatchObject({
+    total: 1, decisions: [{ id: assigned.id }],
+  });
+  expect((await api('decisions/' + open.id + '/resolve', { action: 'approved' }, reviewer.token)).status).toBe(200);
+  await db.run('DELETE FROM person_role_assignments WHERE person_id=?', reviewer.id);
+  expect((await api('decisions', undefined, reviewer.token)).data.total).toBe(0);
+  const reply = 'decisions/' + assigned.id + '/resolve';
+  const answer = { action: 'answered', response: 'West' };
+  expect((await api(reply, answer, reviewer.token)).status).toBe(403);
+  expect((await api(reply, answer)).status).toBe(200);
+});
+
+it('shares one resolution between task and queue readers when two people reply concurrently', async () => {
+  const taskReader = await member('TaskReader', ['tasks.edit']);
+  const queueReader = await member('QueueReader', ['tasks.edit']);
+  const { id } = (await api('decisions/task/21', question)).data;
+  await api('decisions/task/22', question); // Outside the two readers' project.
+  for (const [url, token] of [
+    ['decisions/task/21', taskReader.token],
+    ['decisions', queueReader.token],
+  ]) {
+    expect((await api(url + '?status=pending', undefined, token)).data)
+      .toMatchObject({ total: 1, decisions: [{ id, can_resolve: true }] });
+  }
+  const replies = await Promise.all([taskReader, queueReader].map(reader =>
+    api('decisions/' + id + '/resolve', { action: 'answered', response: 'West' }, reader.token)));
+  expect(replies.map(r => r.status).sort()).toEqual([200, 409]);
+  const winner = replies[0].status === 200 ? taskReader : queueReader;
+  const task = await api('decisions/task/21?status=resolved', undefined, taskReader.token);
+  const queue = await api('decisions?status=resolved', undefined, queueReader.token);
+  expect(task.data).toEqual(queue.data);
+  expect(queue.data).toMatchObject({
+    total: 1, decisions: [{ id, action: 'answered', response: 'West', resolved_by: 'user:' + winner.id, can_resolve: false }],
+  });
+  expect((await api('decisions?status=pending&limit=0', undefined, queueReader.token)).data.total).toBe(0);
+  expect(await db.value('SELECT count(*) FROM task_notes WHERE task_id=21')).toBe(2);
+  expect(await db.value('SELECT status FROM tasks WHERE id=21')).toBe('todo');
+});

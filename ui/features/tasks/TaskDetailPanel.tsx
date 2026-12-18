@@ -1,5 +1,6 @@
 'use client';
 
+import { RequestDecision } from '@/features/decisions/RequestDecision';
 import { AssigneePicker } from './AssigneePicker';
 import { call } from '@/features/people/model';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
@@ -422,6 +423,7 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
   const isPage = variant === 'page';
   const [assigneeError,setAssigneeError]=useState('');
   const [localTask, setLocalTask] = useState<Task>(task);
+  const [notesVersion, setNotesVersion] = useState(0);
   const [mode, setMode] = useState<'view' | 'edit'>('view');
   // Newest run with a stored context bundle, or null when this task has none captured yet.
   const [latestContextInstanceId, setLatestContextInstanceId] = useState<number | null>(null);
@@ -934,6 +936,16 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
     </div>
   );
 
+  const inputRequest = (
+    <RequestDecision
+      key={localTask.id}
+      taskId={localTask.id}
+      projectId={localTask.project_id}
+      workflowId={localTask.workflow_id}
+      onSaved={() => setNotesVersion(v => v + 1)}
+    />
+  );
+
   const runsBlock = (
     <CollapsibleSection
       sectionKey="agent-runs"
@@ -965,7 +977,7 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
         </a>
       </>}
     >
-      <RelatedRunsSection taskId={localTask.id} outcomeMap={outcomeMap} nonFailureOutcomes={nonFailureOutcomes} runPromptChars={runPromptChars} />
+      <RelatedRunsSection key={localTask.id} taskId={localTask.id} outcomeMap={outcomeMap} nonFailureOutcomes={nonFailureOutcomes} runPromptChars={runPromptChars} />
     </CollapsibleSection>
   );
 
@@ -1397,7 +1409,8 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
                   />
                   <section className={PAGE_CARD}>{runsBlock}</section>
                   <section className={PAGE_CARD}>{relatedBlock}</section>
-                  <section className={PAGE_CARD}><NotesSection taskId={localTask.id} /></section>
+                  <section className={PAGE_CARD}>{inputRequest}</section>
+                  <section className={PAGE_CARD}><NotesSection taskId={localTask.id} refresh={notesVersion} /></section>
                   <section className={PAGE_CARD}>{historyBlock}</section>
                 </div>
 
@@ -1540,8 +1553,11 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
               {/* Divider */}
               <div className="border-t border-slate-800" />
 
+              {inputRequest}
+              <div className="border-t border-slate-800" />
+
               {/* Notes Section */}
-              <NotesSection taskId={localTask.id} />
+              <NotesSection taskId={localTask.id} refresh={notesVersion} />
 
               {/* Divider */}
               <div className="border-t border-slate-800" />

@@ -1,3 +1,4 @@
+import { extensionRoutes } from '@/lib/extensionRoutes';
 import { isTenantOperatorPage } from '@/lib/tenantOperatorPages';
 import { getAgentHqBaseUrl } from '@/lib/agentHqBaseUrl';
 import { personCookieName } from '@/lib/personSession';
@@ -27,6 +28,7 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
         '/settings/display',
         '/agent-contracts',
       ].includes(path) ||
+      extensionRoutes[path] === 'work' ||
       /^\/(projects|workflows)(\/\d+)?$/.test(path) ||
       path.startsWith('/api/v1/')
     )

@@ -1,5 +1,7 @@
 'use client';
 
+import { extensions } from '@/features/extensions';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, GatewayRuntimeHint, GatewayStatus, StarterOwnerRole, StarterPlanInput, StarterRuntimeOption, StarterRuntimeType, StarterSetupPlan, StarterTemplateCatalogEntry, StarterTemplateKey } from '@/lib/api';
@@ -292,6 +294,7 @@ export default function OnboardingWizard({ onClose }: Props) {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [applyLoading, setApplyLoading] = useState(false);
   const [starterPlan, setStarterPlan] = useState<StarterSetupPlan | null>(null);
+  const [appliedProject, setAppliedProject] = useState<number>();
   const [appliedPlan, setAppliedPlan] = useState<StarterSetupPlan | null>(null);
   const [hostExecuteAgentCount, setHostExecuteAgentCount] = useState(0);
   const [finishError, setFinishError] = useState<string | null>(null);
@@ -625,6 +628,7 @@ export default function OnboardingWizard({ onClose }: Props) {
       }
       const applied = await api.applyStarterPlan(starterPlanPayload());
       setAppliedPlan(applied.plan);
+      setAppliedProject(applied.project_id);
       setHostExecuteAgentCount(applied.execution_access?.host_execute_agent_ids.length ?? 0);
       try {
         await api.completeOnboarding();
@@ -666,7 +670,7 @@ export default function OnboardingWizard({ onClose }: Props) {
                   Welcome to Agent HQ.
                 </h2>
                 <p className="mt-1 text-sm leading-relaxed text-slate-400">
-                  Set up your workspace and Agent HQ will handle the rest.
+                  {extensions.workflowAction?.intro ?? 'Set up your workspace and agents to start your first task.'}
                 </p>
               </div>
               <button
@@ -1381,7 +1385,7 @@ export default function OnboardingWizard({ onClose }: Props) {
                 You&apos;re all set{userName.trim() ? `, ${userName.trim()}` : ''}!
               </h2>
               <p className="text-slate-400 text-sm leading-relaxed max-w-sm mx-auto">
-                Your starter setup has been applied. Head to the Task Board to create your first task and start dispatching.
+                {extensions.workflowAction?.nextStep ?? 'Go to the Task Board to create your first task.'}
               </p>
             </div>
 
@@ -1427,12 +1431,20 @@ export default function OnboardingWizard({ onClose }: Props) {
               )}
             </div>
 
-            <div className="rounded-xl border border-green-500/20 bg-green-500/10 p-4 text-left">
-              <p className="text-sm font-medium text-green-200">Onboarding is complete</p>
-              <p className="mt-1 text-sm leading-relaxed text-green-100/90">
-                Templates, workflows, routing ownership, and model defaults were created by the shared setup flow.
-              </p>
-            </div>
+            {extensions.workflowAction && appliedProject && !finishError && (
+              <button type="button" onClick={() => {
+                markOnboarded();
+                onClose();
+                router.push(extensions.workflowAction!.href(appliedProject));
+              }} className="w-full rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-left hover:bg-amber-500/20">
+                <span className="flex items-center gap-2 text-sm font-semibold text-amber-300">
+                  <Sparkles size={16} /> {extensions.workflowAction.label} <ArrowRight size={15} />
+                </span>
+                <span className="mt-1 block text-sm leading-relaxed text-slate-200">
+                  {extensions.workflowAction.description}
+                </span>
+              </button>
+            )}
 
             {finishError && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-left text-sm leading-6 text-amber-100">

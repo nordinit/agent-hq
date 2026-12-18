@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { workflowDefinitionSchema } from '../domains/workflow-creation/schema';
+import { extensionPaths } from '../extensions/openapi';
+
 type JsonSchema = Record<string, unknown>;
 
 type OpenApiOperation = {
@@ -85,9 +89,17 @@ const boolQuery = (name: string, description: string): JsonSchema => ({
   schema: { type: 'boolean' },
 });
 
+const humanSecurity: Array<Record<string, string[]>> = [{ OperatorToken: [] }, { PersonalSession: [] }];
+const decisionFilters = [
+  stringQuery('status', 'Filter by pending or resolved.'),
+  intQuery('limit', 'Defaults to 30, maximum 100. Use 0 to return the count only.'),
+  intQuery('offset', 'Number of results to skip.'),
+];
 const peopleSecurity: Array<Record<string, string[]>> = [{ OperatorToken: [] }, { PersonalSession: [] }, { McpApiKey: [] }, { BearerApiKey: [] }];
 const okResponse = response('Operation succeeded.', ref('OkResponse'), { ok: true });
 const errorResponseRef = { $ref: '#/components/responses/Error' };
+const documentation = { intQuery, ref, response, requestBody, arrayOf, errorResponseRef, humanSecurity };
+export type ApiDocumentation = typeof documentation;
 const notFoundResponseRef = { $ref: '#/components/responses/NotFound' };
 
 // OpenAPI source of truth for the initial self-hosted public API surface.
@@ -131,6 +143,69 @@ export const openApiDocument: OpenApiDocument = {
     { name: 'Sessions', description: 'Captured runtime session metadata and messages.' },
   ],
   paths: {
+    ...extensionPaths(documentation),
+    '/workflow-definitions/validate': {
+      post: {
+        tags: ['Workflows'], operationId: 'validateWorkflowDefinition', security: humanSecurity,
+        summary: 'Validate assignments and simulate paths without dispatching work. Requires operator access.',
+        requestBody: requestBody(ref('WorkflowDefinitionInput')),
+        responses: { '200': response('Validated definition.', { type: 'object', properties: {
+          normalized: ref('WorkflowDefinitionInput'), project_name: {type:'string'}, agents: arrayOf(ref('DefinitionParticipant')),
+          fingerprint: {type:'string'}, warnings: arrayOf({type:'string'}), paths: arrayOf(ref('DefinitionPath')),
+        }}), '400': errorResponseRef, '403': errorResponseRef, '409': errorResponseRef },
+      },
+    },
+    '/workflows/planning': {
+      post: {
+        tags: ['Workflows'], operationId: 'createPlanningWorkflow', security: humanSecurity,
+        summary: 'Create a reviewed workflow in planning mode. Requires operator access.',
+        requestBody: requestBody({ type: 'object', required: ['definition','fingerprint','idempotency_key'], properties: {
+          definition: ref('WorkflowDefinitionInput'), idempotency_key: {type:'string',minLength:1,maxLength:120}, fingerprint: {type:'string',pattern:'^[0-9a-f]{64}$'},
+        }}),
+        responses: { '201': response('New planning workflow.', {type:'object', properties:{workflow_id:{type:'integer'},status:{type:'string',enum:['planning']}}}),
+          '400': errorResponseRef, '403': errorResponseRef, '409': errorResponseRef },
+      },
+    },
+    '/decisions': {
+      get: {
+        tags: ['Tasks'], operationId: 'listDecisions', security: humanSecurity,
+        summary: 'List visible human decision requests within current permissions.',
+        parameters: [...decisionFilters, stringQuery('recipient','Use me for requests addressed to the signed-in person.')],
+        responses: { '200': response('Visible decision page.', ref('DecisionPage')), '403': errorResponseRef },
+      },
+    },
+    '/decisions/task/{taskId}': {
+      get: {
+        tags: ['Tasks'], operationId: 'listTaskDecisions', security: peopleSecurity,
+        summary: 'Read human requests and responses on one task.',
+        parameters: [idParam('taskId','Task ID.'), ...decisionFilters],
+        responses: { '200': response('Task decisions.', ref('DecisionPage')), '403': errorResponseRef },
+      },
+      post: {
+        tags: ['Tasks'], operationId: 'requestTaskDecision', security: peopleSecurity,
+        summary: 'Request a human decision and record a note without changing the task status.',
+        parameters: [idParam('taskId','Task ID.')],
+        requestBody: requestBody({ type:'object', required:['kind','prompt'], additionalProperties:false, properties:{
+          kind:{type:'string',enum:['question','approval','handoff']}, prompt:{type:'string',maxLength:2000},
+          recipient_id:{type:'integer', minimum:1}, request_key:{type:'string',maxLength:120},
+        }}),
+        responses: { '201': response('Created.',ref('TaskDecision')), '200':response('Existing request.',ref('TaskDecision')),
+          '400':errorResponseRef, '403':errorResponseRef, '409':errorResponseRef },
+      },
+    },
+    '/decisions/{id}/resolve': {
+      post: {
+        tags: ['Tasks'], operationId: 'resolveTaskDecision', security: humanSecurity,
+        summary: 'Record one human response without changing the task status.',
+        parameters: [idParam('id','Decision ID.')],
+        requestBody: requestBody({type:'object', required:['action'], additionalProperties:false, properties:{
+          action:{type:'string',enum:['answered','approved','changes_requested','declined','completed']},
+          response:{type:'string',maxLength:4000,description:'Required for answered and changes_requested.'},
+        }}),
+        responses: { '200': response('Recorded response.',ref('TaskDecision')),
+          '400':errorResponseRef, '403':errorResponseRef, '409':errorResponseRef },
+      },
+    },
     '/people/tasks': {
       get: {
         tags: ['People', 'Tasks'],
@@ -2039,6 +2114,18 @@ export const openApiDocument: OpenApiDocument = {
       },
     },
     schemas: {
+      WorkflowDefinitionInput: z.toJSONSchema(workflowDefinitionSchema, { target:'openapi-3.0', io:'input' }),
+      DefinitionParticipant: { type:'object', properties:{id:{type:'integer'},name:{type:'string'}} },
+      DefinitionPath: { type:'object', properties:{statuses:arrayOf({type:'string'}),outcomes:arrayOf({type:'string'})} },
+      TaskDecision: {
+        type:'object', properties:{
+          id:{type:'integer'},task_id:{type:'integer'},kind:{type:'string'},prompt:{type:'string'},
+          requested_by:{type:'string'},recipient_id:{type:'integer',nullable:true},created_at:{type:'string',format:'date-time'},
+          action:{type:'string',nullable:true},response:{type:'string',nullable:true},resolved_by:{type:'string',nullable:true},
+          resolved_at:{type:'string',format:'date-time',nullable:true},can_resolve:{type:'boolean'},
+        },
+      },
+      DecisionPage: {type:'object',properties:{total:{type:'integer'},decisions:arrayOf(ref('TaskDecision'))}},
       Person: {
         type: 'object',
         required: ['id', 'name', 'email', 'owner', 'disabled', 'pending'],

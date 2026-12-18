@@ -10,6 +10,8 @@ import {
   ToggleLeft, ToggleRight, Trash2, Filter, Server,
 } from 'lucide-react';
 import Link from 'next/link';
+import { extensions } from '@/features/extensions';
+import type { McpPreset } from '@/features/extensions/contract';
 
 type SubTab = 'skills' | 'tools' | 'mcp';
 
@@ -463,7 +465,7 @@ function ToolsSection() {
 // ---------------------------------------------------------------------------
 // MCP Servers sub-section
 // ---------------------------------------------------------------------------
-type McpDetailPanel = 'new' | number | null;
+type McpDetailPanel = McpPreset | 'new' | number | null;
 
 function McpSection() {
   const [servers, setServers] = useState<McpServer[]>([]);
@@ -471,6 +473,13 @@ function McpSection() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [activePanel, setActivePanel] = useState<McpDetailPanel>(null);
+  const [write, setWrite] = useState(false);
+  const [registered, setRegistered] = useState('');
+  const openNew = (id: McpPreset | 'new') => {
+    setWrite(false);
+    setRegistered('');
+    setActivePanel(id);
+  };
 
   const loadServers = useCallback(() => {
     setLoading(true);
@@ -500,11 +509,15 @@ function McpSection() {
   );
 
   if (activePanel !== null) {
+    const preset = typeof activePanel === 'object' ? activePanel : undefined;
+    // Each new provider and access mode gets independent state, including headers.
     return (
       <McpEditor
-        serverId={activePanel === 'new' ? null : activePanel}
+        key={(preset?.id ?? String(activePanel)) + ':' + write}
+        serverId={typeof activePanel === 'number' ? activePanel : null}
+        preset={preset} write={write} onWriteChange={setWrite}
         onClose={() => setActivePanel(null)}
-        onSaved={() => { setActivePanel(null); loadServers(); }}
+        onSaved={name => { setRegistered(preset ? name : ''); setActivePanel(null); loadServers(); }}
         onDeleted={() => { setActivePanel(null); loadServers(); }}
       />
     );
@@ -512,9 +525,13 @@ function McpSection() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      {extensions.ToolPicker && <extensions.ToolPicker onSelect={openNew} />}
+      {registered && <p role="status" className="break-words rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">
+        {registered} registered. <Link className="underline" href="/agents">Choose an agent</Link> to assign the server, set credentials and limit tools. Check <Link className="underline" href="/approvals">Approvals</Link> before running.
+      </p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-slate-400 text-sm">{servers.length} MCP server{servers.length !== 1 ? 's' : ''} registered</p>
-        <Button variant="primary" size="sm" onClick={() => setActivePanel('new')}>
+        <Button variant="primary" size="sm" onClick={() => openNew('new')}>
           <Plus className="w-4 h-4" /> New MCP Server
         </Button>
       </div>
@@ -879,12 +896,16 @@ function ToolEditor({ toolId, onClose, onSaved, onDeleted }: ToolEditorProps) {
 interface McpEditorProps {
   serverId: number | null;
   onClose: () => void;
-  onSaved: () => void;
+  preset?: McpPreset;
+  write: boolean;
+  onWriteChange: (value: boolean) => void;
+  onSaved: (name: string) => void;
   onDeleted: () => void;
 }
 
-function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
+function McpEditor({ serverId, preset, write, onWriteChange, onClose, onSaved, onDeleted }: McpEditorProps) {
   const isNew = serverId === null;
+  const registration = isNew && preset ? preset.registration(write) : null;
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -892,15 +913,15 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [description, setDescription] = useState('');
+  const [name, setName] = useState(registration?.name ?? '');
+  const [slug, setSlug] = useState(registration?.slug ?? '');
+  const [description, setDescription] = useState(registration?.description ?? '');
   const [command, setCommand] = useState('');
   const [args, setArgs] = useState('[]');
   const [env, setEnv] = useState('{}');
   const [cwd, setCwd] = useState('');
-  const [transport, setTransport] = useState<McpTransport>('stdio');
-  const [url, setUrl] = useState('');
+  const [transport, setTransport] = useState<McpTransport>(registration?.transport ?? 'stdio');
+  const [url, setUrl] = useState(registration?.url ?? '');
   const [headers, setHeaders] = useState('{}');
   const [forwardRunIdentity, setForwardRunIdentity] = useState(false);
   const [enabled, setEnabled] = useState(true);
@@ -932,15 +953,19 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
     setSaveError(null);
     try {
       const common = { name: name.trim(), slug: slug.trim(), description: description.trim(), transport, enabled: enabled ? 1 : 0 };
-      const data = hosted
-        ? { ...common, url: url.trim(), headers, forward_run_identity: forwardRunIdentity ? 1 : 0 }
-        : { ...common, command: command.trim(), args, env, cwd: cwd.trim() || null };
+      const data = registration
+        ? { name: common.name, description: common.description, enabled: common.enabled,
+            slug: registration.slug, transport: registration.transport, url: registration.url,
+            headers: '{}', forward_run_identity: 0 }
+        : hosted
+          ? { ...common, url: url.trim(), headers, forward_run_identity: forwardRunIdentity ? 1 : 0 }
+          : { ...common, command: command.trim(), args, env, cwd: cwd.trim() || null };
       if (isNew) {
         await api.createMcpServer(data);
       } else {
         await api.updateMcpServer(serverId!, data);
       }
-      onSaved();
+      onSaved(common.name);
     } catch (e) {
       setSaveError(String(e));
     } finally {
@@ -975,7 +1000,7 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+          <button onClick={onClose} aria-label="Back to MCP servers" disabled={saving} className="text-slate-400 hover:text-white transition-colors">
             <X className="w-4 h-4" />
           </button>
           <h2 className="text-lg font-semibold text-white">
@@ -1006,6 +1031,8 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
         </div>
       </div>
 
+      {registration && preset && <preset.Setup write={write} onWriteChange={onWriteChange} saving={saving} />}
+
       {deleteError && (
         <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-3 text-red-300 text-sm">{deleteError}</div>
       )}
@@ -1026,6 +1053,7 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
             <input
               className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-amber-500"
               value={slug}
+              readOnly={!!registration}
               onChange={e => setSlug(e.target.value.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-_]/g, ''))}
               placeholder="agent-hq"
             />
@@ -1045,6 +1073,7 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
             <select
               className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
               value={transport}
+              disabled={!!registration}
               onChange={e => setTransport(e.target.value as McpTransport)}
             >
               <option value="stdio">stdio: run a local command</option>
@@ -1068,12 +1097,13 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
             <input
               className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-amber-500"
               value={url}
+              readOnly={!!registration}
               onChange={e => setUrl(e.target.value)}
               placeholder="http://127.0.0.1:3640/api/mcp"
             />
-            <p className="text-slate-600 text-xs mt-1">No credentials in the URL. Put shared ones in Headers, and each agent&apos;s own key on its assignment (agent page, MCP servers, Credential).</p>
+            {!registration && <p className="text-slate-600 text-xs mt-1">No credentials in the URL. Put shared ones in Headers, and each agent&apos;s own key on its assignment (agent page, MCP servers, Credential).</p>}
           </div>
-          <div className="md:col-span-2 flex items-start gap-3">
+          {!registration && <div className="md:col-span-2 flex items-start gap-3">
             <button onClick={() => setForwardRunIdentity(v => !v)} className="transition-colors mt-0.5">
               {forwardRunIdentity
                 ? <ToggleRight className="w-6 h-6 text-emerald-400" />
@@ -1084,7 +1114,7 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
               <p className="text-xs text-slate-300">Send run identity</p>
               <p className="text-slate-600 text-xs">Adds x-agent-hq-instance-id and x-agent-hq-durable-run-id to every request, so the server can link its records to the run.</p>
             </div>
-          </div>
+          </div>}
           </>
           ) : (
           <>
@@ -1111,7 +1141,7 @@ function McpEditor({ serverId, onClose, onSaved, onDeleted }: McpEditorProps) {
         </div>
       </Card>
 
-      {hosted ? (
+      {registration ? null : hosted ? (
       <Card>
         <label className="block text-xs text-slate-400 mb-2">Headers <span className="text-slate-600">(JSON object sent to the server by every agent; saved values are masked — leave a masked value as is to keep it)</span></label>
         <textarea
@@ -1169,11 +1199,11 @@ export default function CapabilitiesPage() {
       {/* Page header */}
       <div>
         <h1 className="text-2xl font-bold text-white">Capabilities</h1>
-        <p className="text-slate-400 text-sm mt-1">Skills, tools, and MCP servers available to agents</p>
+        <p className="text-slate-400 text-sm mt-1">{extensions.ToolPicker ? 'Skills, tools, apps and MCP servers available to agents' : 'Skills, tools and MCP servers available to agents'}</p>
       </div>
 
       {/* Sub-tab toggle */}
-      <div className="flex items-center gap-1 bg-slate-800/60 border border-slate-700/60 rounded-xl p-1 w-fit">
+      <div className="flex items-center gap-1 bg-slate-800/60 border border-slate-700/60 rounded-xl p-1 w-fit max-w-full flex-wrap">
         <button
           onClick={() => setSubTab('skills')}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -1205,7 +1235,7 @@ export default function CapabilitiesPage() {
           }`}
         >
           <Server className="w-4 h-4" />
-          MCP
+          {extensions.ToolPicker ? 'Apps & MCP' : 'MCP'}
         </button>
       </div>
 

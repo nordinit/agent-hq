@@ -1055,3 +1055,7 @@ REST clients can add a membership with `PUT /api/v1/agents/{id}/projects/{projec
 ### Human accounts and roles
 
 The People domain includes user CRUD, role definitions and scoped assignments. Grant the individual MCP capabilities in the agent's policy. A user created through MCP activates their account with a link issued by a human owner. [People REST endpoints and MCP tools](people.md#api-and-mcp)
+
+## Human input on a task
+
+An agent with task-note permission can call `agent_hq_request_decision` with a stable request key. Use `agent_hq_list_task_decisions` to read the responses on that task. Only an authorized human can resolve a request. See [workflow creation and decisions](workflow-creation.md).

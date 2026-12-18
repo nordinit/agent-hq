@@ -1,3 +1,4 @@
+import { toolGrants } from '../extensions/policy';
 import type { AgentMcpCapabilityKey } from '../lib/mcpApiAuth';
 
 /** OR of AND clauses. Resource, tenant, field and active-run checks still run in REST. */
@@ -17,7 +18,7 @@ const any = (...capabilities: AgentMcpCapabilityKey[]): ToolPermissionRequiremen
 
 // Authenticated callers can always inspect their own identity.
 declare(['whoami'], [[]]);
-declare(['get_task', 'get_task_context', 'get_task_notes', 'get_task_history', 'get_task_instances',
+declare(['list_task_decisions', 'get_task', 'get_task_context', 'get_task_notes', 'get_task_history', 'get_task_instances',
   'get_task_relationship_types', 'list_task_relationships'],
 any('tasks.read_active_context', 'tasks.read_project_context', 'tasks.manage_project_tasks'));
 declare(['get_task_active_owner'], any('tasks.read_active_context', 'tasks.read_project_context'));
@@ -32,7 +33,7 @@ declare(['get_workflow'], any('workflows.read_active_workflow'));
 declare(['set_workflow_status'], any('workflows.pause_active_workflow', 'workflows.complete_active_workflow'));
 declare(['update_workflow'], any('workflows.pause_active_workflow'));
 declare(['move_task'], any('tasks.write_active_lifecycle', 'tasks.write_project_lifecycle'));
-declare(['add_task_note'], any('tasks.write_active_lifecycle', 'tasks.write_project_lifecycle', 'tasks.write_project_notes'));
+declare(['request_decision', 'add_task_note'], any('tasks.write_active_lifecycle', 'tasks.write_project_lifecycle', 'tasks.write_project_notes'));
 declare(['post_task_outcome', 'record_deploy_evidence', 'record_live_verification', 'record_qa_evidence', 'record_review_evidence'],
 any('tasks.write_active_lifecycle', 'tasks.write_project_lifecycle'));
 declare(['start_task_run', 'check_in_task_run', 'report_task_blocker'], any('tasks.write_active_lifecycle'));
@@ -101,6 +102,7 @@ declare(['create_model_routing_rule', 'delete_model_routing_rule', 'get_model_ro
 any('workflow.manage_model_routing'));
 
 const boundaryTools: Record<string,ToolPermissionRequirement> = {
+  ...Object.fromEntries(Object.entries(toolGrants).map(([name, key]) => [name, any(key)])),
   list_users:any('people.read'),
   get_user:any('people.read'),
   create_user:any('people.manage'),

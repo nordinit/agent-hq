@@ -1078,6 +1078,15 @@ export class AgentHqApiClient {
     });
   }
 
+
+  requestDecision(taskId: number, request: Record<string, unknown>) {
+    return this.request<unknown>('POST', `/api/v1/decisions/task/${taskId}`, request);
+  }
+
+  listTaskDecisions(taskId: number, query: {status?: string; limit?: number; offset?: number}) {
+    return this.request<unknown>('GET', appendQuery(`/api/v1/decisions/task/${taskId}`, query));
+  }
+
   addTaskNote(id: number, content: string) {
     return this.request<unknown>('POST', `/api/v1/tasks/${id}/notes`, {
       content,

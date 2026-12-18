@@ -1,3 +1,4 @@
+import { extraOperation } from '../../extensions/policy';
 import { peopleAuthority } from '../people/mcpAccess';
 import manifest from './operations.generated.json';
 export type OperationEffect = 'data_read' | 'data_write' | 'registration' | 'publication' | 'assignment' | 'execution' | 'host_configuration' | 'host_execution' | 'permission_change';
@@ -63,6 +64,8 @@ export function isProjectRead(method: string, p: string): boolean {
 /** Sensitive operations are evaluated BEFORE the legacy business-administration fallback. */
 export function sensitiveOperation(method: string, p: string, body: Record<string, unknown> = {}): OperationPolicy | null {
     p = canonicalPolicyPath(p);
+    const extra = extraOperation(method, p);
+    if (extra) return extra;
     if (p.startsWith('/execution')) {
         if (p === '/execution/readiness')
             return read(['permissions.manage']);
@@ -182,7 +185,7 @@ export function knownOperation(method: string, p: string): boolean {
     return manifest.operations.some(o => (o.method === method || o.method === 'ALL' || (method === 'HEAD' && o.method === 'GET')) && new RegExp('^' + o.path.replace(/^\/api\/v1/, '').split('/').map(segment => segment.startsWith(':') ? '[^/]+' : segment === '*' ? '.*' : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('/') + '/?$').test(p));
 }
 export function navigationGroup(owner: string): string {
-    if (['projects', 'project_files', 'workflow_files', 'tasks'].includes(owner))
+    if (['projects', 'project_files', 'workflow_files', 'tasks', 'decisions'].includes(owner))
         return 'Projects / Work';
     if (['instances', 'sessions', 'lifecycle'].includes(owner))
         return 'Runs / Lifecycle';

@@ -947,7 +947,9 @@ async function requestMembershipProject(db: Db, identity: McpApiIdentity, req: R
   const [, resource, idText] = path.split('/');
   const id = parsePositiveInt(idText);
   const workflow = parsePositiveInt(body.workflow_id ?? req.query.workflow_id);
-  if (resource === 'projects' && id != null) target = id;
+  if (resource === 'decisions' && idText === 'task') {
+    target = await db.value<number>('SELECT project_id FROM tasks WHERE id = ? AND tenant_id = ?', parsePositiveInt(path.split('/')[3]), identity.tenantId) ?? null;
+  } else if (resource === 'projects' && id != null) target = id;
   else if (resource === 'tasks' && id != null) target = await db.value<number>('SELECT project_id FROM tasks WHERE id = ? AND tenant_id = ?', id, identity.tenantId) ?? null;
   else if (resource === 'recurring-task-series' && id != null) target = await getRecurringTaskSeriesProjectId(db, id);
   else if ((resource === 'workflows' && id != null) || workflow != null) target = await db.value<number>('SELECT project_id FROM workflows WHERE id = ? AND tenant_id = ?', resource === 'workflows' && id != null ? id : workflow, identity.tenantId) ?? null;
@@ -1534,7 +1536,7 @@ function sendMcpTenantScopeDenied(res: Response, params: {
 }
 
 export async function authorizeMcpApiRequestIfPresent(req: Request, res: Response, next: NextFunction): Promise<void> {
-  if (req.person && !/^\/people(?:\/|$)/.test(req.path)) {
+  if (req.person && !/^\/(?:people|decisions)(?:\/|$)/.test(req.path)) {
     if (!await tenantOperatorAllowed(req)) {
       res.status(403).json({ code: 'person_scope_denied', error: 'Outside your tenant operator permissions' });
       return;
@@ -2050,7 +2052,10 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   }
 
   const taskRelationshipMutationMatch = requestPath.match(/^\/tasks\/(\d+)\/relationships(?:\/(\d+))?$/);
-  const taskMatch = requestPath.match(/^\/tasks\/(\d+)(?:\/(context|notes|history|instances|relationships|relationship-types|review-evidence|qa-evidence|deploy-evidence|live-verification|outcome))?$/);
+  // Decisions have task-note visibility. Resolution is always a separate human action.
+  const decisionTask = requestPath.match(/^\/decisions\/task\/(\d+)$/);
+  const taskPath = decisionTask ? `/tasks/${decisionTask[1]}/notes` : requestPath;
+  const taskMatch = taskPath.match(/^\/tasks\/(\d+)(?:\/(context|notes|history|instances|relationships|relationship-types|review-evidence|qa-evidence|deploy-evidence|live-verification|outcome))?$/);
   if (taskMatch || taskRelationshipMutationMatch) {
     const taskId = Number((taskMatch ?? taskRelationshipMutationMatch)?.[1]);
     const suffix = taskRelationshipMutationMatch ? 'relationships' : taskMatch?.[2] ?? '';

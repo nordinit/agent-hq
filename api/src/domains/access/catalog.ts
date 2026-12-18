@@ -66,6 +66,7 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
       'GET /api/v1/tasks/:id',
       'GET /api/v1/tasks/:id/context',
       'GET /api/v1/tasks/:id/notes',
+      'GET /api/v1/decisions/task/:taskId',
       'GET /api/v1/tasks/:id/history',
       'GET /api/v1/tasks/:id/instances',
       'GET /api/v1/tasks/:id/relationships',
@@ -86,6 +87,7 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
       'GET /api/v1/tasks/:id',
       'GET /api/v1/tasks/:id/context',
       'GET /api/v1/tasks/:id/notes',
+      'GET /api/v1/decisions/task/:taskId',
       'GET /api/v1/tasks/:id/history',
       'GET /api/v1/tasks/:id/instances',
       'GET /api/v1/tasks/:id/relationships',
@@ -130,6 +132,7 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
     description: 'Allows lifecycle notes, evidence, outcomes, and instance start/check-in callbacks for the active dispatched task.',
     endpoints: [
       'POST /api/v1/tasks/:id/notes',
+      'POST /api/v1/decisions/task/:taskId',
       'PUT /api/v1/tasks/:id/review-evidence',
       'PUT /api/v1/tasks/:id/qa-evidence',
       'PUT /api/v1/tasks/:id/deploy-evidence',
@@ -151,6 +154,7 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
     description: 'Allows notes, evidence, and configured outcomes on any task in the MCP agent\'s assigned project and tenant, without owning its active run. Project-wide outcomes require a nonblank summary/reason and record the authenticated actor and capability in task history. Workflow transitions and evidence gates still apply. Does not grant generic status edits, admin overrides, or callbacks for another agent\'s run.',
     endpoints: [
       'POST /api/v1/tasks/:id/notes',
+      'POST /api/v1/decisions/task/:taskId',
       'PUT /api/v1/tasks/:id/review-evidence',
       'PUT /api/v1/tasks/:id/qa-evidence',
       'PUT /api/v1/tasks/:id/deploy-evidence',
@@ -194,9 +198,10 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
     key: 'tasks.write_project_notes',
     group: 'Task lifecycle',
     label: 'Write notes on project tasks',
-    description: 'Allows adding notes to any task in the MCP agent\'s assigned project, without owning a dispatched run on it. Notes only: project-wide evidence and outcomes require tasks.write_project_lifecycle; run callbacks require tasks.write_active_lifecycle. This grants no task CRUD or relationship access.',
+    description: 'Allows adding notes to any task in the MCP agent\'s assigned project, without owning a dispatched run on it. Includes human decision requests. Project-wide evidence and outcomes require tasks.write_project_lifecycle; run callbacks require tasks.write_active_lifecycle. This grants no task CRUD or relationship access.',
     endpoints: [
       'POST /api/v1/tasks/:id/notes',
+      'POST /api/v1/decisions/task/:taskId',
     ],
     defaultEnabled: {
       scoped_runtime: false,

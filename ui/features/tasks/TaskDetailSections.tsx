@@ -12,6 +12,7 @@ import { formatFailureOutcomeBadgeLabel, getTaskOutcomeBadgeClass, TaskOutcomeMe
 import { shortModelName } from './modelRouting';
 import { ContextViewer } from './ContextViewer';
 import { NoteAuthor } from './NoteAuthor';
+import { TaskUsage } from './TaskUsage';
 import { RunTokenCount } from '@/components/RunTokenCount';
 
 const { dots: FALLBACK_STATUS_DOT } = getTaskStatusMaps();
@@ -107,7 +108,7 @@ export function CollapsibleSection({
 
 // ── Notes Section ─────────────────────────────────────────────────────────────
 
-export const NotesSection = memo(function NotesSection({ taskId }: { taskId: number }) {
+export const NotesSection = memo(function NotesSection({ taskId, refresh }: { taskId: number; refresh?: number }) {
   const [notes, setNotes] = useState<TaskNote[]>([]);
   const [total, setTotal] = useState(0);
   const [olderBeforeId, setOlderBeforeId] = useState<number | null>(null);
@@ -128,7 +129,7 @@ export const NotesSection = memo(function NotesSection({ taskId }: { taskId: num
     setLoading(false);
   }, [taskId]);
 
-  useEffect(() => { loadNotes(); }, [loadNotes]);
+  useEffect(() => { loadNotes(); }, [loadNotes, refresh]);
 
   const loadOlder = async () => {
     if (olderBeforeId === null) return;
@@ -502,6 +503,7 @@ export const RelatedRunsSection = memo(function RelatedRunsSection({
 
   return (
     <div className="space-y-2">
+      <TaskUsage taskId={taskId} instances={instances} total={total} />
       {total > instances.length && (
         <p className="text-[11px] text-slate-500">Newest {instances.length} of {total} runs</p>
       )}

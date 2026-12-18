@@ -12,6 +12,14 @@ const RESERVED_PAYLOAD_KEYS = new Set([
   'summary', 'dry_run', 'instance_id', 'instanceId', 'workflow_id', 'workflow_type',
 ]);
 
+export async function protectedOutcomeKeys(db: Db): Promise<Set<string>> {
+  const lifecycleKeys = new Set<string>(INLINE_EVIDENCE_FIELD_KEYS);
+  return new Set([
+    ...RESERVED_PAYLOAD_KEYS,
+    ...(await tableColumns(db, 'tasks')).filter(key => !lifecycleKeys.has(key)),
+  ]);
+}
+
 export function outcomePayload(body: Record<string, unknown>): Record<string, unknown> {
   if (body.payload === undefined || body.payload === null) return {};
   if (typeof body.payload !== 'object' || Array.isArray(body.payload)) {
@@ -28,10 +36,7 @@ export async function extractTaskOutcomeEvidence(
 ): Promise<OutcomeEvidence> {
   const resolved = await resolveTaskFieldSchemaForWorkflow(db, { workflowId: task.workflow_id, taskType: task.task_type });
   const lifecycleKeys = new Set<string>(INLINE_EVIDENCE_FIELD_KEYS);
-  const protectedKeys = new Set([
-    ...RESERVED_PAYLOAD_KEYS,
-    ...(await tableColumns(db, 'tasks')).filter(key => !lifecycleKeys.has(key)),
-  ]);
+  const protectedKeys = await protectedOutcomeKeys(db);
   const protectedFields = Object.keys(payload).filter(key => protectedKeys.has(key) && !OUTCOME_PAYLOAD_METADATA_KEYS.has(key));
   if (protectedFields.length) {
     throw new TaskCustomFieldValidationError(protectedFields.map(field => ({

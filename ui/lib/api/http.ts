@@ -7,6 +7,15 @@ export const getApiBase = () => {
   return getAgentHqBaseUrl();
 };
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${getApiBase()}${path}`, {
     ...options,
@@ -24,7 +33,7 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
       errorMsg = json.error ?? errorMsg;
       if (isUiSessionExpired(res.status, json)) redirectToLogin();
     } catch { /* ignore */ }
-    throw new Error(errorMsg);
+    throw new ApiError(res.status, errorMsg);
   }
 
   return res.json() as Promise<T>;

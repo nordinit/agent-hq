@@ -1,4 +1,6 @@
 'use client';
+
+import { extensions } from '@/features/extensions';
 import { formatDateTime, formatDate, formatTime, timeAgo } from '@/lib/date';
 
 import { useEffect, useMemo, useState } from 'react';
@@ -8,7 +10,7 @@ import { formatWorkflowLabel, formatWorkflowNumber } from '@/lib/workflowLabel';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Rocket, Plus, Trash2, Target, Calendar, ChevronDown, ChevronRight, Archive } from 'lucide-react';
+import { Sparkles, Rocket, Plus, Trash2, Target, Calendar, ChevronDown, ChevronRight, Archive } from 'lucide-react';
 import Link from 'next/link';
 import { useScopedSession } from '@/components/AppShell';
 import { call } from '@/features/people/model';
@@ -261,9 +263,14 @@ export default function WorkflowsPage() {
             </select>
             <ChevronDown className="absolute right-2 top-2.5 w-4 h-4 text-slate-400 pointer-events-none" />
           </div>
-          {!person && <Button variant="primary" onClick={() => router.push('/workflows/new')}>
-            <Plus className="w-4 h-4" /> New Workflow
-          </Button>}
+          {!person && <>
+            <Button variant={extensions.workflowAction ? 'secondary' : 'primary'} onClick={() => router.push('/workflows/new')}>
+              <Plus className="w-4 h-4" /> New Workflow
+            </Button>
+            {extensions.workflowAction && <Button variant="primary" onClick={() => router.push(extensions.workflowAction!.href(filterProject))}>
+              <Sparkles className="w-4 h-4" /> {extensions.workflowAction.label}
+            </Button>}
+          </>}
         </div>
       </div>
 

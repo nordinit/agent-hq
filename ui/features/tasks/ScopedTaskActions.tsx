@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { RequestDecision } from '@/features/decisions/RequestDecision';
 import { AssigneePicker } from './AssigneePicker';
 import { NoteAuthor } from './NoteAuthor';
 import type { TaskNote } from '@/lib/api';
@@ -147,6 +148,7 @@ export function ScopedTaskActions({
                 </summary>
                 <div className="space-y-3 py-3">
                   <p className="whitespace-pre-wrap">{t.description}</p>
+                  <RequestDecision onSaved={() => setVersion(v => v + 1)} taskId={t.id} projectId={workflow.project_id} workflowId={workflow.id} canRequest={!!allowed('tasks.note')} />
                   {allowed('tasks.edit') && (
                     <form
                       onSubmit={(e) => {

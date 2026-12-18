@@ -33,6 +33,9 @@ import workflowFilesRouter from './routes/workflow-files';
 import metricsRouter from './routes/metrics';
 import { startMetricsCaptureWorker } from './domains/metrics/capture';
 import { startMetricsQueryWorker } from './domains/metrics/queries';
+import decisionsRouter from './routes/decisions';
+import creationRouter from './routes/workflow-creation';
+import extensionRouter from './extensions/routes';
 import setupRouter from './routes/setup';
 import settingsRouter from './routes/settings';
 import tenantsRouter from './routes/tenants';
@@ -103,6 +106,7 @@ app.use(handleJsonRequestErrors);
 // Scope checks read the body.
 app.use('/api/v1', authorizeMcpApiRequestIfPresent);
 app.use('/api/v1/people', peopleRouter);
+app.use('/api/v1/decisions', decisionsRouter);
 app.use('/api/v1', (req,res,next)=>{ if(req.person && !req.tenantOperatorAuthorized) {res.status(403).json({error:'This operation requires additional authority'});return;} next(); });
 
 app.use('/api/v1', recordInboundAgentActivity);
@@ -220,6 +224,8 @@ app.get('/api/v1/external-task-events/definitions', (req, res) => {
 app.get('/api/v1/external-task-events/mappings', (req, res) => {
   res.redirect(307, `/api/v1/routing/workflow-event-mappings${buildWorkflowEventMappingSuffix(req)}`);
 });
+app.use('/api/v1', creationRouter);
+app.use('/api/v1', extensionRouter);
 app.use('/api/v1/workflows', workflowsRouter);
 app.get('/api/v1/workflow-types', (_req, res) => {
   res.redirect(307, '/api/v1/workflows/types/list');

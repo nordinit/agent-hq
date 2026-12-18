@@ -29,6 +29,8 @@ import {
   X,
   ScrollText,
 } from 'lucide-react';
+import { useExtensionLinks } from '@/features/extensions';
+import { extensionRoutes } from '@/lib/extensionRoutes';
 import { openGettingStartedChooser } from '@/lib/gettingStarted';
 import { isTenantOperatorPage } from '@/lib/tenantOperatorPages';
 import { Button } from '@/components/ui/button';
@@ -57,12 +59,12 @@ const navItems = [
 const mobilePrimaryNavItems = [
   { href: '/', label: 'Home', shortLabel: 'Home', icon: LayoutDashboard },
   { href: '/tasks', label: 'Tasks', shortLabel: 'Tasks', icon: ClipboardList },
-  { href: '/agents', label: 'Agents', shortLabel: 'Agents', icon: Bot },
   { href: '/projects', label: 'Projects', shortLabel: 'Projects', icon: FolderOpen },
   { href: '/chat', label: 'Chat', shortLabel: 'Chat', icon: MessageSquare },
 ];
 
 const mobileOverflowNavItems = [
+  { href: '/agents', label: 'Agents', description: 'Agent directory and setup', icon: Bot },
   { href: '/approvals', label: 'Approvals', description: 'Agents that can’t start, and changes waiting for you', icon: ShieldCheck },
   { href: '/workflows', label: 'Workflows', description: 'Workflow boards and execution', icon: Rocket },
   { href: '/tasks/recurring', label: 'Recurring Tasks', description: 'Fixed-workflow task schedules', icon: CalendarClock },
@@ -95,7 +97,7 @@ function canOpen(href: string, person?: NavigationViewer | null) {
   if (!person || href === '/' || href === '/settings') return true;
   if (href === '/agent-contracts') return Boolean(person.contracts);
   if (person.tenant_operator) return isTenantOperatorPage(href);
-  return person.work && ['/tasks', '/projects', '/workflows'].includes(href);
+  return person.work && (extensionRoutes[href] === 'work' || ['/tasks', '/projects', '/workflows'].includes(href));
 }
 
 function NavigationLink({ person, href, children, title, ...props }: Omit<ComponentProps<'a'>,'href'> & {person?: NavigationViewer | null; href: string}) {
@@ -112,9 +114,18 @@ export default function Sidebar({ person }: { person?: NavigationViewer | null }
   const visible = (item: { href: string }) => item.href === '/agent-contracts'
     ? Boolean(person && !person.tenant_operator && person.contracts)
     : person?.owner || canOpen(item.href, person);
-  const desktopLinks = navItems.filter(visible);
-  const mobileLinks = mobilePrimaryNavItems.filter(visible);
-  const overflowLinks = mobileOverflowNavItems.filter(visible);
+  const links = useExtensionLinks(!person || person.tenant_operator || person.work);
+  const counts = new Map(links.map(link => [link.href as string, link.count ?? 0]));
+  const desktopLinks = [navItems[0], ...links, ...navItems.slice(1)].filter(visible);
+  const mobileLinks = [
+    ...mobilePrimaryNavItems.slice(0, 2),
+    ...links.flatMap(link => link.mobile.primary ? [{ ...link, ...link.mobile }] : []),
+    ...mobilePrimaryNavItems.slice(2),
+  ].filter(visible);
+  const overflowLinks = [
+    ...links.flatMap(link => link.mobile.primary ? [] : [{ ...link, ...link.mobile }]),
+    ...mobileOverflowNavItems,
+  ].filter(visible);
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
@@ -189,17 +200,21 @@ export default function Sidebar({ person }: { person?: NavigationViewer | null }
         <nav className={`min-h-0 flex-1 overflow-y-auto py-3 space-y-0.5 ${collapsed ? 'px-1' : 'px-3'}`}>
           {desktopLinks.map(({ href, label, icon: Icon }) => {
             const isActive = isNavItemActive(pathname, href);
+            const count = counts.get(href) ?? 0;
             return (
               <NavigationLink person={person}
                 key={href}
                 href={href}
+                aria-label={count ? `${label} · ${count} pending` : undefined}
                 title={collapsed ? label : undefined}
                 className={`flex items-center rounded-lg text-sm font-medium transition-colors ${
                   collapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2.5'
                 } ${isActive ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'}`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-amber-400' : ''}`} />
+                <Icon className={`w-4 h-4 shrink-0 ${isActive || count > 0 ? 'text-amber-400' : ''}`} />
                 {!collapsed && label}
+                {count > 0 && !collapsed &&
+                  <span className="ml-auto rounded-md bg-amber-400/10 px-1.5 py-0.5 text-xs tabular-nums text-amber-300">{count > 99 ? '99+' : count}</span>}
               </NavigationLink>
             );
           })}
@@ -336,6 +351,7 @@ export default function Sidebar({ person }: { person?: NavigationViewer | null }
           <div className="grid gap-1 px-1 py-1" style={{ gridTemplateColumns: `repeat(${mobileLinks.length + 1}, minmax(0, 1fr))` }}>
             {mobileLinks.map(({ href, label, shortLabel, icon: Icon }) => {
               const isActive = isNavItemActive(pathname, href);
+              const count = counts.get(href) ?? 0;
               return (
                 <NavigationLink person={person}
                   key={href}
@@ -343,9 +359,13 @@ export default function Sidebar({ person }: { person?: NavigationViewer | null }
                   className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-2 transition-colors ${
                     isActive ? 'bg-slate-900 text-amber-400' : 'text-slate-500 hover:text-slate-300'
                   }`}
-                  aria-label={label}
+                  aria-label={count ? `${label} · ${count} pending` : label}
                 >
-                  <Icon className="w-5 h-5" />
+                  <span className="relative">
+                    <Icon className="w-5 h-5" />
+                    {count > 0 &&
+                      <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-amber-400" />}
+                  </span>
                   <span className="text-[10px] font-medium leading-none text-center">{shortLabel}</span>
                 </NavigationLink>
               );

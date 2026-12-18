@@ -1,3 +1,4 @@
+import { tenantPaths, tenantGrants } from '../../extensions/policy';
 import type { Request } from 'express';
 import { getDb } from '../../db/client';
 import { knownOperation } from '../access/operations';
@@ -6,6 +7,8 @@ import { stable } from '../execution/authority';
 // These handlers resolve the tenant from the authenticated person. Global switches, host
 // files, provisioning, credential issuance and executable approvals use separate authority.
 const tenantResources = [
+  ...tenantPaths,
+  /^\/(?:workflow-definitions\/validate|workflows\/planning)$/,
   /^\/artifacts\/(?:tree|file|mkdir|rename|raw)$/,
   /^\/chat\/(?:config|canonical-session\/\d+|sessions(?:\/\d+\/messages)?|agents\/\d+\/(?:send|runtime-transcript|chat-session\/rotate)|instances\/\d+\/(?:send|abort)|attachments(?:\/\d+\/download)?)$/,
   /^\/sessions\/import\/instance\/\d+$/,
@@ -45,7 +48,7 @@ export const tenantDelegableCapabilities = new Set([
   'routing_rules.read_project_scope', 'routing_rules.manage_project_scope', 'routing_transitions.manage_project_scope',
   'projects.read_active_project', 'projects.read_project_board', 'projects.list_upload_assigned_files', 'projects.manage_active_files',
   'workflows.read_active_workflow', 'workflows.pause_active_workflow', 'workflows.complete_active_workflow',
-  'workflow.read_active_configuration', 'workflow.analyze_routing_graph', 'workflow.edit_routing_config',
+  ...tenantGrants, 'workflow.read_active_configuration', 'workflow.analyze_routing_graph', 'workflow.edit_routing_config',
   'workflow.manage_model_routing', 'workflow_definitions.read_project_scope', 'workflow_definitions.manage_project_scope',
   'recurring_task_series.read_project_scope', 'recurring_task_series.manage_project_scope',
   'transition_requirements.manage_project_scope', 'external.write_task_events', 'external.manage_project_task_events',

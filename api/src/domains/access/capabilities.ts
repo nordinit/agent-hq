@@ -1,5 +1,7 @@
+import { extraCapabilities } from '../../extensions/policy';
 /** Explicit authorities: no key role or broad business-admin grant implies these. */
 export const ACCESS_CAPABILITIES = [
+    ...extraCapabilities,
     ['people.read','Read people and roles','Read human account metadata, role definitions and assignments in the credential tenant.'],
     ['people.manage','Manage people','Invite, rename, disable or delete ordinary human accounts in this tenant. Owner accounts, delegated administrators and password recovery require a human owner.'],
     ['people.roles_manage','Manage human work roles','Define and assign non-administrative work roles within this tenant.'],
@@ -15,7 +17,7 @@ export const ACCESS_CAPABILITIES = [
     ['permissions.manage', 'Manage permission grants', 'Manage other identities within the caller’s existing authority. Cannot self-elevate or delegate missing grants.'],
     ['runs.dispatch', 'Delegate work to approved runtimes', 'Trigger dispatch, send runtime chat turns or run scheduled work using published runtime profiles.'],
 ].map(([key, label, description]) => ({ key, label, description, group: 'Access boundaries', endpoints: [] as string[], defaultEnabled: { scoped_runtime: false, trusted_admin: false } })) as Array<{
-    key: 'people.read' | 'people.manage' | 'people.roles_manage' | 'projects.read_all' | 'tools.read' | 'tools.register' | 'tools.publish' | 'tools.assign' | 'tools.execute' | 'host.configure' | 'host.execute' | 'host.files.read' | 'permissions.manage' | 'runs.dispatch';
+    key: typeof extraCapabilities[number][0] | 'people.read' | 'people.manage' | 'people.roles_manage' | 'projects.read_all' | 'tools.read' | 'tools.register' | 'tools.publish' | 'tools.assign' | 'tools.execute' | 'host.configure' | 'host.execute' | 'host.files.read' | 'permissions.manage' | 'runs.dispatch';
     label: string;
     description: string;
     group: string;

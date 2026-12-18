@@ -1,7 +1,10 @@
 'use client';
 
+import { extensions } from '@/features/extensions';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -364,7 +367,7 @@ function GettingStartedChooser({ completedParts }: { completedParts: GettingStar
               Getting Started
             </div>
             <h2 id="getting-started-chooser-title" className="mt-2 text-lg font-semibold text-white">Choose a tutorial</h2>
-            <p className="mt-1 text-xs text-slate-400">New to Agent HQ? Start with Part 1.</p>
+            <p className="mt-1 text-xs text-slate-400">{extensions.workflowAction ? 'Build a workflow or learn the basics in Part 1.' : 'New to Agent HQ? Start with Part 1.'}</p>
             <a href="https://github.com/nordinit/agent-hq/blob/main/docs/getting-started.md" target="_blank" rel="noreferrer" className="text-xs text-amber-300 underline">
               Read the written walkthrough
             </a>
@@ -379,6 +382,13 @@ function GettingStartedChooser({ completedParts }: { completedParts: GettingStar
         </div>
 
         <div className="space-y-3 overflow-y-auto px-5 py-4">
+          {extensions.workflowAction && <Link href={extensions.workflowAction.href()} onClick={dismissGettingStartedGuide}
+            className="block rounded-xl border border-amber-400/40 bg-amber-500/10 p-4 transition-colors hover:border-amber-400">
+            <span className="flex items-center gap-2 text-sm font-semibold text-amber-300">
+              <Sparkles size={16} /> {extensions.workflowAction.label} <ArrowRight size={15} />
+            </span>
+            <span className="mt-1 block text-sm text-slate-300">{extensions.workflowAction.description}</span>
+          </Link>}
           {GETTING_STARTED_PARTS.map(part => {
             const completed = completedParts.includes(part.id);
             return (

@@ -1,3 +1,4 @@
+import { instructions } from '../extensions/policy';
 /**
  * Instructions the remote MCP endpoint (/mcp) returns at initialize.
  *
@@ -17,7 +18,10 @@ Concepts (use them precisely):
 - Assignment rule: which agent owns a task type in a status. Work with no rule never dispatches.
 - Model routing: story-point rules that pick provider, model and thinking level. Agent: a durable role with instructions, runtime, model, skills and tools. A run is one execution attempt, not a task status.
 
-How to configure:
+${instructions}
+For operational input, agent_hq_request_decision records a request on the task. Read its status with agent_hq_list_task_decisions. This does not pause or resume execution or replace workflow evidence.
+
+For directly authorized configuration edits:
 1. Ask only the questions that change the configuration: the unit of work, roles, handoffs, evidence and exceptions.
 2. Read before writing: agent_hq_list_projects, agent_hq_get_workflow_config, agent_hq_get_routing_graph, agent_hq_list_assignment_rules, agent_hq_list_agents.
 3. Propose a short plan (task types, statuses, transitions, requirements, agents, assignment and model rules) and apply it only after the user approves.

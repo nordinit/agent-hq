@@ -49,3 +49,8 @@ When a document and the code disagree, the code is right; please open an issue o
 ## Upgrade history
 
 - [Migration 32](workflow-terminology-migration.md) renamed workflow tables, API fields, and MCP capabilities. The current schema baseline includes this change.
+
+## Operating workflows
+
+- [Workflow creation and human decisions](workflow-creation.md)
+- [Webhook workers](remote-workers.md)
