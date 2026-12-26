@@ -379,6 +379,35 @@ describe('CodexRuntime', () => {
     expect(fs.existsSync(adHocHome)).toBe(false);
   });
 
+  it.each([true, false])('persists final usage when available and drains a partial snapshot on abort (final=%s)', async final => {
+    let resolveEnd!: (event: RuntimeEndEvent) => void;
+    const ended = new Promise<RuntimeEndEvent>(resolve => { resolveEnd = resolve; });
+    const runtime = new CodexRuntime();
+    const db = createRuntimeDb();
+    const { runId } = await runtime.dispatch(params({ db, durableRunId: 'run-7', onRuntimeEnd: resolveEnd }));
+    const home = (spawnMock.mock.calls[0][2]!.env as NodeJS.ProcessEnv).CODEX_HOME!;
+    const id = '01943311-5533-7012-98bd-4c10259faeb5';
+    const timestamp = new Date().toISOString();
+    const dir = path.join(home, 'sessions', timestamp.slice(0, 10).replaceAll('-', '/'));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'rollout-test-' + id + '.jsonl'), [
+      JSON.stringify({ type: 'session_meta', payload: { id, timestamp } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: {
+        total_token_usage: { input_tokens: 300, cached_input_tokens: 200, output_tokens: 20 },
+      } } }),
+    ].join('\n') + '\n');
+    child.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: id }) + '\n');
+    if (final) child.stdout.write('{"type":"turn.completed","usage":{"input_tokens":310,"output_tokens":25,"cached_input_tokens":205}}\n');
+    else await runtime.abort(runId, '');
+    child.emit('close', final ? 0 : null, final ? null : 'SIGTERM');
+    const event = await ended;
+    const status = final ? 'recorded' : 'partial';
+    expect(event.tokenUsage).toMatchObject({ status, counts: { inputTokens: final ? 310 : 300 } });
+    expect(event.metadata?.cached_input_tokens).toBe(final ? 205 : 200);
+    expect(db.runs.filter(row => row.sql.includes('SET token_input')).at(-1)?.values.slice(0, 6))
+      .toEqual(final ? [310, 25, 335, 205, status, null] : [300, 20, 320, 200, status, 'final_usage_not_reported']);
+  });
+
   it('reports unavailable usage when the turn is stopped before a usage event', async () => {
     let resolveEnd!: (event: RuntimeEndEvent) => void;
     const ended = new Promise<RuntimeEndEvent>(resolve => { resolveEnd = resolve; });

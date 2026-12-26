@@ -1,3 +1,4 @@
+import { trackCodexUsage } from './sessionUsage';
 import type { NativeRuntimeEndEvent } from '../runtimeEvents';
 import { createRunTokenUsageReporter, runtimeTokenUsage, type RuntimeTokenUsage } from '../runTokenUsage';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
@@ -335,6 +336,7 @@ export class CodexRuntime implements AgentRuntime {
       skillListing: this.resolveSkillListing(params, cwd, codexHome, childEnv.HOME, instanceId),
       cwdIsAgentWorkspace,
     });
+    let dispatchStartedAt: number;
     let child: ChildProcessWithoutNullStreams;
     try {
       // Close the materialization/preflight TOCTOU window: an MCP process or a
@@ -360,6 +362,7 @@ export class CodexRuntime implements AgentRuntime {
       ) {
         throw new Error('Codex CLI executable changed after version verification');
       }
+      dispatchStartedAt = Date.now();
       child = spawn(executable.path, argv, {
         cwd,
         env: childEnv,
@@ -594,6 +597,8 @@ export class CodexRuntime implements AgentRuntime {
       tenantId: ownership.tenantId,
       state,
       exited,
+      codexHome,
+      dispatchStartedAt,
       accumulator,
       reportUsage,
       decoder,
@@ -675,6 +680,8 @@ export class CodexRuntime implements AgentRuntime {
     tenantId: number | null;
     state: ActiveCodexRun;
     exited: Promise<ProcessExitResult>;
+    codexHome: string;
+    dispatchStartedAt: number;
     accumulator: CodexStreamAccumulator;
     reportUsage: (usage: RuntimeTokenUsage) => Promise<void>;
     decoder: CodexJsonlDecoder;
@@ -691,6 +698,15 @@ export class CodexRuntime implements AgentRuntime {
     const { params, runId, db, state, accumulator, decoder, transcript, mcp } = args;
     const instanceId = params.instanceId ?? null;
     let event: NativeRuntimeEndEvent | null = null;
+    // A resumed thread can contain usage from an earlier turn. Keep the native
+    // final event authoritative and only sample fresh instance-owned sessions.
+    const drainUsage = db && instanceId != null && !args.resumedThread
+      ? trackCodexUsage(args.codexHome, args.dispatchStartedAt,
+          () => accumulator.usage ? null : accumulator.threadId,
+          counts => {
+            if (!accumulator.usage) void args.reportUsage(runtimeTokenUsage(null, counts));
+          })
+      : null;
     try {
       const result = await args.exited;
       state.exited = true;
@@ -790,7 +806,14 @@ export class CodexRuntime implements AgentRuntime {
       state.exited = true;
       localProcessSupervisor.unregister(runId, state.child);
       if (args.timeoutTimer) clearTimeout(args.timeoutTimer);
-      if (event) await args.reportUsage(event.tokenUsage);
+      const partial = await drainUsage?.();
+      if (event) {
+        event.tokenUsage = runtimeTokenUsage(accumulator.usage, partial);
+        if (event.metadata && 'counts' in event.tokenUsage) {
+          event.metadata.cached_input_tokens = event.tokenUsage.counts.cachedInputTokens;
+        }
+        await args.reportUsage(event.tokenUsage);
+      }
       if (instanceId != null && args.tenantId != null && event) {
         try {
           await this.handleRuntimeEnd(db, instanceId, args.tenantId, event);
