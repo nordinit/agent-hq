@@ -24,6 +24,8 @@ A changed definition or assignment requires another review. Reusing a key for di
 
 ## Task questions
 
+The **Questions** section shows both Pending and Resolved totals across all pages. Cancelled questions appear under Resolved.
+
 On a task, open **Questions → Ask a question**. Choose a person, any task editor, or an eligible agent. Task readers can see the question and answer. Naming a recipient limits who can respond.
 
 - **Ask a person** when you need a one-off decision. An authorized person replies on the task.
@@ -64,7 +66,7 @@ The dispatcher checks pending requests on its regular pass. Questions for busy a
 ### API and permissions
 
 - `GET /api/v1/decisions` lists visible requests. Filter by `recipient=me`, `status=pending` or `status=resolved`.
-- `GET /api/v1/decisions/task/{taskId}` reads one task. Signed-in users can add `include_options=1` for eligible agents, context access and wait permissions.
+- `GET /api/v1/decisions/task/{taskId}` reads one task. Signed-in users can add `include_options=1` for eligible agents, context access, wait permissions and `counts.pending` and `counts.resolved`. Both counts respect the recipient filter. `total` applies to the selected status.
 - `POST /api/v1/decisions/task/{taskId}` accepts `prompt`, optional `recipient_id` (person) or `recipient_agent_id`, and an optional stable `request_key`. Omit `kind` or send `"question"`. Other kinds return HTTP 400. Both `include_context` and `blocking` default to false. Only questions for agents can include a context snapshot.
 - With `include_context: true`, the optional `context_options` object accepts `title_description` and `status` (default true), `notes` (`none`, `recent` or `all`), and `run_summaries`, `attachments`, `related_tasks` and `requests` (default false). Select at least one field. Omitting `context_options` keeps the original excerpt.
 - People with assignment and note permissions can POST the options object directly to `/api/v1/decisions/task/{taskId}/context-preview`. It returns `context`, `bytes` and `digest` without writing a request. Pass the digest as `context_digest` on creation to detect changes (HTTP 409). Oversize selections return HTTP 413.

@@ -121,7 +121,6 @@ export async function listDecisions(db: Db, viewer: Viewer, filter: z.infer<type
     conditions.push('d.recipient_id=?');
     params.push(viewer.personId);
   }
-  if (filter.status) conditions.push(filter.status === 'pending' ? 'd.action IS NULL' : 'd.action IS NOT NULL');
   if (viewer.agent && !viewer.agent.trusted) {
     conditions.push('t.project_id=?');
     params.push(viewer.agent.projectId);
@@ -135,10 +134,18 @@ export async function listDecisions(db: Db, viewer: Viewer, filter: z.infer<type
   }
   const from = ` FROM task_decisions d JOIN tasks t ON t.id=d.task_id AND t.tenant_id=d.tenant_id
     LEFT JOIN projects p ON p.id=t.project_id AND p.tenant_id=t.tenant_id`;
-  const where = ' WHERE ' + conditions.join(' AND ');
-  const total = await db.value<number>('SELECT count(*)' + from + where, ...params);
-  const options = filter.include_options && task && !viewer.agent
-    ? { request_options: await requestOptions(db, viewer, task) } : {};
+  // Both tabs share the same visibility filters. Only the rows and pagination
+  // total depend on the selected status.
+  const scope = ' WHERE ' + conditions.join(' AND ');
+  const where = scope + (filter.status === 'pending' ? ' AND d.action IS NULL'
+    : filter.status === 'resolved' ? ' AND d.action IS NOT NULL' : '');
+  const counts = filter.include_options && task && !viewer.agent
+    ? await db.get<{ pending: number; resolved: number }>(
+      'SELECT count(*) FILTER (WHERE d.action IS NULL) AS pending, count(d.action) AS resolved' + from + scope, ...params)
+    : undefined;
+  const total = counts ? (filter.status ? counts[filter.status] : counts.pending + counts.resolved)
+    : await db.value<number>('SELECT count(*)' + from + where, ...params);
+  const options = counts && task ? { counts, request_options: await requestOptions(db, viewer, task) } : {};
   if (!filter.limit || !total) return { total: total ?? 0, decisions: [], ...options };
   const page = await db.all<Decision & Scope>(`SELECT ${columns}, t.title AS task_title, t.status AS task_status,
     t.project_id,t.workflow_id,p.name AS project_name,w.name AS workflow_name,coalesce(r.name,a.name) AS recipient_name,

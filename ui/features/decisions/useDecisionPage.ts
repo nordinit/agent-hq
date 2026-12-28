@@ -10,7 +10,12 @@ export function useDecisionPage({ taskId, status, mine, pageSize }: {
   pageSize: number;
 }) {
   const [page, setPage] = useState(0);
-  const [data, setData] = useState<DecisionPage>();
+  const [result, setResult] = useState<{
+    taskId?: number; mine?: boolean; status: typeof status; page: number; view: DecisionPage;
+  }>();
+  // Keep both totals visible while loading the other tab or another page.
+  const current = result && result.taskId === taskId && result.mine === mine ? result : undefined;
+  const data = current?.status === status && current.page === page ? current.view : undefined;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -27,14 +32,12 @@ export function useDecisionPage({ taskId, status, mine, pageSize }: {
       });
       if (controller.signal.aborted) return;
       setError('');
-      if (page && !view.decisions.length) {
-        setPage(page - 1);
-        setData(undefined);
-      } else setData(view);
+      setResult({ taskId, mine, page, status, view });
+      if (page && !view.decisions.length) setPage(page - 1);
     } catch (e) {
       if (!controller.signal.aborted) {
         setError(e instanceof Error ? e.message : 'Could not load questions.');
-        setData(undefined);
+        setResult(undefined);
       }
     }
   }, [mine, page, pageSize, status, taskId]);
@@ -47,7 +50,6 @@ export function useDecisionPage({ taskId, status, mine, pageSize }: {
 
   function changePage(next: number) {
     setNotice('');
-    setData(undefined);
     setPage(next);
   }
   function resolved(message: string) {
@@ -55,5 +57,5 @@ export function useDecisionPage({ taskId, status, mine, pageSize }: {
     void load();
   }
 
-  return { page, data, error, notice, setNotice, load, changePage, resolved };
+  return { page, data, counts: current?.view.counts, error, notice, setNotice, load, changePage, resolved };
 }

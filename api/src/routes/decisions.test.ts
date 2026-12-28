@@ -252,6 +252,28 @@ async function setupRequests() {
 const agentQuestion = { ...question, recipient_agent_id: 31, include_context: true, blocking: true, request_key: 'one' };
 const available = async () => false;
 
+it('counts both tabs for the visible task across pages, holds, replies and cancellations', async () => {
+  const reviewer = await member('Reviewer', ['tasks.edit']);
+  const read = (query: string) => api('decisions/task/21?include_options=1&' + query, undefined, reviewer.token);
+  expect((await read('status=resolved')).data).toMatchObject({ total: 0, counts: { pending: 0, resolved: 0 } });
+  await api('decisions/task/22', question);
+  const first = await api('decisions/task/21', { ...question, recipient_id: reviewer.id, blocking: true });
+  const second = await api('decisions/task/21', { ...question, prompt: 'When?' });
+  const third = await api('decisions/task/21', { ...question, prompt: 'Where?' });
+  expect((await read('status=pending&limit=1&offset=1')).data).toMatchObject({
+    total: 3, counts: { pending: 3, resolved: 0 }, decisions: [{ id: second.data.id }],
+  });
+  await api('decisions/' + first.data.id + '/resolve', { action: 'answered', response: 'West' }, reviewer.token);
+  await api('decisions/' + third.data.id + '/resolve', { action: 'cancelled' });
+  const counts = { pending: 1, resolved: 2 };
+  expect((await read('status=pending')).data).toMatchObject({ total: 1, counts, decisions: [{ id: second.data.id }] });
+  expect((await read('status=resolved&limit=0')).data).toMatchObject({ total: 2, counts, decisions: [] });
+  expect((await read('limit=1')).data).toMatchObject({ total: 3, counts });
+  expect((await read('status=pending&recipient=me')).data).toMatchObject({
+    total: 0, counts: { pending: 0, resolved: 1 }, decisions: [],
+  });
+});
+
 it('limits delegation and waiting independently of note access and only offers question options', async () => {
   await setupRequests();
   const options = (await api('decisions/task/21?include_options=1')).data;

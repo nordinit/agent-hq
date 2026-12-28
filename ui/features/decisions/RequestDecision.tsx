@@ -124,7 +124,7 @@ const pageSize = 4;
 export function RequestDecision(props: Props) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<'pending' | 'resolved'>('pending');
-  const { page, data, error, notice, load, changePage, resolved } =
+  const { page, data, counts, error, notice, load, changePage, resolved } =
     useDecisionPage({ taskId: props.taskId, status, pageSize });
   const link = extensions.taskDecisionLink?.(props.taskId);
   const scoped = useScopedSession();
@@ -170,8 +170,8 @@ export function RequestDecision(props: Props) {
           <button key={value} type="button" aria-pressed={value === status}
             className={value === status ? 'font-medium text-amber-300' : 'text-slate-400 hover:text-slate-200'}
             onClick={() => { if (value !== status) { changePage(0); setStatus(value); } }}>
-            {value === 'pending' ? 'Pending' : 'Resolved'}
-            {value === status && data ? ' (' + data.total + ')' : ''}
+            {value === 'pending' ? 'Pending' : 'Resolved'}{' '}
+            <span className="tabular-nums">({counts?.[value] ?? '…'})</span>
           </button>
         ))}
         {link && <Link href={link.href} className="ml-auto inline-flex items-center gap-1 text-slate-400 hover:text-amber-300">

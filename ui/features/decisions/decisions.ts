@@ -61,6 +61,7 @@ export interface RequestOptions {
   agents: { id: number; name: string; question: boolean }[];
 }
 export interface DecisionPage {
+  counts?: { pending: number; resolved: number };
   request_options?: RequestOptions;
   decisions: Decision[];
   total: number;

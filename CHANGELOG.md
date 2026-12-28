@@ -9,7 +9,14 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+### Added
+
+- [Task questions](docs/workflow-creation.md#task-questions) for people and agents. Both Pending and Resolved totals stay visible as you switch tabs. Choose what context an agent receives, follow the run in Chat, and optionally wait for an answer before the next run.
+- [Workflow validation and creation](docs/workflow-creation.md) for operators, plus task usage details and partial Codex usage reporting for interrupted runs.
+
 ### Changed
+
+- Before updating from 0.2.2, back up PostgreSQL and apply the included migrations 76, 77, 79, 80 and 81 in order.
 
 - All task field types, including URLs and multiline text, can be used for **Unique key** and **Check on reuse**. Migration 76 supports long values and keeps existing rules intact. Apply it before updating the API.
 
