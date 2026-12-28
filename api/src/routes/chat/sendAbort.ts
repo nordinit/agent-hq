@@ -24,6 +24,7 @@ import {gatewayWsPatchSession} from '../../runtimes/openclaw/gatewayClient';
  * join is what makes transport selection possible at all.
  */
 interface ChatInstanceRow {
+  run_stage: string | null;
   session_key: string;
   agent_session_key: string;
   durable_run_id: string | null;
@@ -44,7 +45,7 @@ interface ChatInstanceRow {
 async function loadChatInstance(instanceId: number): Promise<ChatInstanceRow | undefined> {
   const db = getDb();
   return await db.get(`
-    SELECT ji.session_key, ji.durable_run_id, ji.agent_id, ji.tenant_id, a.session_key AS agent_session_key,
+    SELECT ji.session_key, ji.run_stage, ji.durable_run_id, ji.agent_id, ji.tenant_id, a.session_key AS agent_session_key,
            a.runtime_type, a.runtime_config, a.name AS agent_name, a.job_title,
            a.openclaw_agent_id, a.preferred_provider, a.provider_connection_id,
            a.model, a.timeout_seconds, COALESCE(t.project_id, a.project_id) AS project_id
@@ -153,6 +154,9 @@ async function sendToInstance(
       const tenantId=await resolveTenantIdFromRequest(db,req);
       if (req.person && !await db.get('SELECT id FROM agents WHERE id = ? AND tenant_id = ? AND agent_kind <> ?', inst.agent_id, tenantId, 'external')) return res.status(404).json({error:'Agent runtime unavailable'});
       if(inst.tenant_id!==tenantId)return res.status(404).json({ok:false,error:'Instance not found'});
+      if (inst.run_stage === 'request') {
+        return res.status(409).json({ ok: false, error: 'Ask a follow-up from the source task or start a direct chat.' });
+      }
       await requirePublishedProfile(db,inst.agent_id,'agent_runtime',inst.agent_id);
       let gatewayKey = resolveOpenClawSessionKey(inst.session_key || '', inst.agent_session_key);
       let gatewayUrl: string | undefined;

@@ -24,6 +24,7 @@ interface Props {
 type NewKind = Exclude<Kind, 'handoff'>;
 
 function RequestForm({ taskId, projectId, workflowId, options, close }: Props & { close: (saved?: boolean) => void }) {
+  const scoped = useScopedSession();
   const [kind, setKind] = useState<NewKind>('question');
   const [recipient, setRecipient] = useState('');
   const [wait, setWait] = useState(false);
@@ -128,7 +129,7 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
             ? 'Creates a linked task in ' + options.entry_status + '. Only agents routed to that step are listed.'
             : 'Configure a workflow entry status to request work.'
             : kind === 'approval' ? 'Only a human can approve. Approval records intent and leaves workflow permissions unchanged.'
-            : isAgent ? 'Track the run and its answer here in Requests. It won’t appear in Chat.'
+            : isAgent ? (scoped ? 'The answer appears here.' : 'The answer appears here. Open the request run in Chat to see its history.')
             : 'A task editor can answer here.'}
           {' '}Task readers can see the request and reply.
           {canWait && wait && ' The current run continues.'}

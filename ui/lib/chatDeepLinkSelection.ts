@@ -1,3 +1,5 @@
+import type { ChatOrigin } from './chatRun';
+
 export function chatFilterHref(projectId: number | null, agentId: number | null, direct = false): string {
   const params = new URLSearchParams({ project_id: String(projectId ?? 'all') });
   if (agentId !== null) {
@@ -13,7 +15,8 @@ export interface DeepLinkJobInstance {
   created_at: string;
 }
 
-export interface DeepLinkChatSession {
+export interface DeepLinkChatSession extends ChatOrigin {
+  run_status?: DeepLinkFallbackJobInstance['status'] | null;
   instance_id: number | null;
   session_key?: string;
   agent_id?: number;
@@ -23,7 +26,7 @@ export interface DeepLinkChatSession {
   last_activity?: string;
 }
 
-export interface DeepLinkFallbackJobInstance extends DeepLinkJobInstance {
+export interface DeepLinkFallbackJobInstance extends DeepLinkJobInstance, ChatOrigin {
   template_id: number;
   project_id?: number | null;
   task_id?: number | null;
@@ -102,13 +105,18 @@ export function buildFallbackInstanceFromChatSession<T extends DeepLinkChatSessi
     template_id: 0,
     agent_id: session.agent_id,
     project_id: session.project_id,
-    task_id: null,
+    task_id: session.task_id ?? null,
+    run_stage: session.run_stage,
+    request_id: session.request_id,
+    request_prompt: session.request_prompt,
+    source_task_id: session.source_task_id,
+    source_task_title: session.source_task_title,
     task_title: null,
     task_status: null,
     job_title: `Run #${session.instance_id}`,
     agent_name: session.agent_name ?? undefined,
     agent_session_key: session.session_key,
-    status: 'dispatched',
+    status: session.run_status ?? 'dispatched',
     dispatched_at: null,
     started_at: null,
     completed_at: null,

@@ -1,3 +1,4 @@
+import { requestRunFields, requestRunJoin } from '../domains/chat/requestRuns';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../db/client';
 import { normalizeStopBehavior } from '../domains/runs/instanceStop';
@@ -64,7 +65,7 @@ router.get('/', async (req: Request, res: Response) => {
       params.push(agentId);
     }
     if (projectId !== null) {
-      filters.push('t.project_id = ?');
+      filters.push('COALESCE(t.project_id,origin.project_id) = ?');
       params.push(projectId);
     }
 
@@ -79,7 +80,8 @@ router.get('/', async (req: Request, res: Response) => {
         a.session_key AS agent_session_key,
         t.title AS task_title,
         t.status AS task_status,
-        t.project_id AS project_id,
+        COALESCE(t.project_id,origin.project_id) AS project_id,
+        ${requestRunFields},
         ia.current_stage,
         ia.last_agent_heartbeat_at,
         ia.last_meaningful_output_at,
@@ -104,6 +106,7 @@ router.get('/', async (req: Request, res: Response) => {
       FROM job_instances ji
       LEFT JOIN agents a ON a.id = ji.agent_id
       LEFT JOIN tasks t ON t.id = ji.task_id
+      ${requestRunJoin}
       LEFT JOIN instance_artifacts ia ON ia.instance_id = ji.id
       ${whereClause}
       ORDER BY ji.created_at DESC

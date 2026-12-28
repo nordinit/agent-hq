@@ -39,6 +39,7 @@ export type ContextSegmentKind =
   | 'project_context'
   | 'job_instructions'
   | 'task'
+  | 'request'
   | 'task_notes'
   | 'workspace_path'
   | 'callback_contract'

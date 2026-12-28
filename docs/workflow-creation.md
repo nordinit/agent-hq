@@ -27,9 +27,15 @@ Open **Requests → New request** on a task. Task readers can see the request an
 | Request | Delivery | What closes it |
 | --- | --- | --- |
 | Question for a person | Choose an eligible person or any task editor. | An authorized person answers on the task. |
-| Question for an agent | A separate managed Codex or Claude Code run uses the agent's published configuration and normal tools. The agent uses its configured working directory or agent workspace. Track the run under Requests on the source task. It does not take over the task or appear in Chat. | The dispatcher records the successful run's final text, up to 4,000 characters. |
+| Question for an agent | A separate managed Codex or Claude Code run uses the agent's published configuration and normal tools. The agent uses its configured working directory or agent workspace. Use **View in Chat** on the request to open the recorded run. The source task keeps its current owner. | The dispatcher records the successful run's final text, up to 4,000 characters. |
 | Work | A linked task starts in the source workflow's configured entry state and inherits its task type. Choose a person or an agent routed to that step. | A terminal status on the linked task returns the status and latest note. Check the status to distinguish success from other terminal outcomes. |
 | Approval | A human reviews the prompt. | Approve, decline or request changes. This does not authorize execution or satisfy a workflow evidence requirement. |
+
+### Run history in Chat
+
+Chat labels assigned work **Task**, an agent question **Request**, and a conversation with the agent **Direct**. Select a request to see its question, source task, status and recorded transcript. If launch failed before any output, the run shows a failure notice. The source task links to the run and the run links back.
+
+The dispatcher records the question prompt using the same context format as task runs. The agent receives the question and the selected snapshot, without taking a task assignment or resuming a direct chat. Its final answer goes back to the request. The transcript is read-only. Ask a follow-up from the source task to choose what to share again. A human approval or reply has no agent run. Linked work follows the normal task route.
 
 **Include task context** starts on when you select a recipient for linked work or ask an agent a question. By default it shares the task ID, title (up to 500 characters), description (up to 4,000 characters) and status. Notes start off. Choose **Customize** to change the fields.
 

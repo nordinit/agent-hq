@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { timeAgo } from '@/lib/date';
 import { parseCanonicalMessages, parseGatewayHistoryMessages, reconcileChatMessageSnapshot } from '@/lib/chatMessages';
 import { abortRuntimeChatTurn, loadRuntimeChatTranscript, resolveChatTransport, rotateRuntimeChatSession, sendRuntimeChatMessage } from '@/lib/runtimeChat';
+import { chatRunLabel, readRunHistory, type ChatOrigin } from '@/lib/chatRun';
 import { buildChatListItems, type ChatListItem } from '@/lib/chatListItems';
 import {
   buildFallbackInstanceFromChatSession,
@@ -40,6 +41,16 @@ import { useIsMobileViewport } from './useIsMobileViewport';
 // How many historical messages to load (older ones need "load more")
 const HISTORY_LIMIT = 80;
 const CHAT_RESPONSE_STALL_MS = 20 * 60 * 1000;
+function RunBadge({ run }: { run: ChatOrigin & { instance_id?: number | null } }) {
+  const label = chatRunLabel(run);
+  const tone = label === 'Request' ? 'border-sky-400/40 bg-sky-400/10 text-sky-300'
+    : label === 'Task' ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
+    : 'border-slate-600/70 text-slate-400';
+  return <span className={'shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ' + tone}>
+    {label}{label === 'Request' && run.request_id ? ' #' + run.request_id : ''}
+  </span>;
+}
+
 const CHAT_SESSION_INDEX_LIMIT = 200;
 const CHAT_RUN_INDEX_LIMIT = 200;
 
@@ -80,10 +91,9 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     hasDeepLinkInstance && overrideInstanceIdNum !== null ? overrideInstanceIdNum : null,
   );
 
-  // Resolved override session key (for ?instanceId= links without agentId)
-  const [overrideResolvedKey, setOverrideResolvedKey] = useState<string | null>(null);
-  // When agentId is provided alongside instanceId, stay on the run-selection flow.
-  const overrideSessionKey = hasDeepLinkAgent ? null : (overrideSessionKeyParam ?? overrideResolvedKey);
+  // Instance links use the run transcript even without an agent ID. Only
+  // explicit gateway session links should open the direct conversation layout.
+  const overrideSessionKey = hasDeepLinkInstance || hasDeepLinkAgent ? null : overrideSessionKeyParam;
 
   // ── Agent list ──
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -212,6 +222,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
   const selectedInstance = filteredInstances.find(i => i.id === selectedInstanceId)
     ?? agentInstances.find(i => i.id === selectedInstanceId)
     ?? null;
+  const isRequestRun = !!selectedInstance && chatRunLabel(selectedInstance) === 'Request';
   const runUsage = selectedInstance && (
     selectedInstance.token_usage_status != null || selectedInstance.token_total != null || selectedInstance.token_input != null || selectedInstance.token_output != null
   ) ? selectedInstance : selectedInstanceId !== null && canonicalSession?.instance_id === selectedInstanceId ? canonicalSession : null;
@@ -356,9 +367,6 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
 
     api.resolveSessionKey(overrideInstanceIdNum)
       .then(result => {
-        if (!hasDeepLinkAgent && result.sessionKey) {
-          setOverrideResolvedKey(result.sessionKey);
-        }
         if (result.agentId) {
           deepLinkAgentIdRef.current = result.agentId;
           if (!hasDeepLinkAgent) {
@@ -680,51 +688,55 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
 
   // ── Derived instance state ──
   const selectedInstanceLifecycle = selectedInstance ? getRunLifecycle(selectedInstance) : null;
-  const instanceIsFinished = selectedInstanceLifecycle ? ['done', 'failed'].includes(selectedInstanceLifecycle.displayStatus) : false;
-  const instanceIsRunning = selectedInstanceLifecycle ? ['running', 'starting'].includes(selectedInstanceLifecycle.displayStatus) : false;
+  const instanceIsFinished = selectedInstance?.status === 'done' || selectedInstance?.status === 'failed';
+  const instanceIsRunning = !instanceIsFinished && !!selectedInstanceLifecycle &&
+    (selectedInstance?.status === 'queued' || ['running', 'starting'].includes(selectedInstanceLifecycle.displayStatus));
   // Use canonical sessions API for all job-run instances
   const useCanonical = !!selectedInstanceId;
 
-  // ── Canonical session loader: ensure + fetch messages when instance is selected ──
+  // All run kinds share the canonical transcript. Reload once on completion
+  // so a final answer written between the last poll and shutdown is visible.
   useEffect(() => {
-    if (!useCanonical || !selectedInstanceId) return;
-
+    if (!selectedInstanceId) return;
     const instanceId = selectedInstanceId;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let rows: import('@/lib/api').CanonicalMessage[] = [];
+    let sessionId: number | undefined;
     setCanonicalLoading(true);
     setCanonicalError(null);
     setMessages([]);
     setHistoryTotal(0);
-    // Ensure the canonical session exists in Agent HQ (creates/updates it via adapter)
-    api.ensureSessionForInstance(instanceId)
-      .then(session => {
-        if (cancelled) return [];
-        setCanonicalSession(session);
-        if (session.message_count === 0) return [];
-        return api.getSessionMessages(session.id, { limit: 500 });
-      })
-      .then(messages => {
-        if (cancelled) return;
-        if (!Array.isArray(messages)) return;
-        const parsed = parseCanonicalMessages(messages);
-        setMessages(parsed);
-        setHistoryTotal(parsed.length);
-        scrollPendingRef.current = parsed.length > 0;
-      })
-      .catch(err => {
-        if (cancelled) return;
-        console.warn('[chat] Failed to load canonical session:', err);
-        setCanonicalError(err instanceof Error ? err.message : 'Session import failed');
-      })
-      .finally(() => {
-        if (!cancelled) setCanonicalLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [useCanonical, selectedInstanceId]);
 
-  // ── Live polling for in-progress instances via canonical sessions ──
+    async function load() {
+      try {
+        const session = sessionId == null
+          ? await api.ensureSessionForInstance(instanceId)
+          : (await api.getSessions({ instance_id: instanceId, limit: 1 }))[0];
+        if (cancelled || !session) return;
+        if (sessionId !== session.id) rows = [];
+        sessionId = session.id;
+        setCanonicalSession(session);
+        const next = await readRunHistory(page => api.getSessionMessages(session.id, page), rows, () => cancelled);
+        if (cancelled) return;
+        scrollPendingRef.current = next.length > rows.length;
+        rows = next;
+        const parsed = parseCanonicalMessages(rows);
+        setMessages(prev => reconcileChatMessageSnapshot(prev, parsed));
+        setHistoryTotal(parsed.length);
+        setCanonicalError(null);
+      } catch (err) {
+        if (!cancelled && !rows.length) setCanonicalError(err instanceof Error ? err.message : 'Session import failed');
+      } finally {
+        if (!cancelled) {
+          setCanonicalLoading(false);
+          if (instanceIsRunning) timer = setTimeout(load, 3000);
+        }
+      }
+    }
+    void load();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [selectedInstanceId, instanceIsRunning, instanceIsFinished]);
 
   // ── Runtime-backed agent chat: poll the canonical transcript ───────────────
   //
@@ -808,41 +820,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
 
     const instanceId = selectedInstanceId;
     let stopped = false;
-    // Poll canonical session messages — same interval for all runtimes since
-    // the canonical sessions API normalizes the underlying storage differences.
-    const POLL_MS = 3000;
-
-    const poll = () => {
-      if (stopped) return;
-      // Get current canonical session for this instance
-      api.getSessions({ instance_id: instanceId, limit: 1 })
-        .then(sessions => {
-          if (stopped || sessions.length === 0) return;
-          const session = sessions[0];
-          return api.getSessionMessages(session.id, { limit: 500 });
-        })
-        .then(msgs => {
-          if (stopped || !msgs || !Array.isArray(msgs)) return;
-          const parsed = parseCanonicalMessages(msgs as import('@/lib/api').CanonicalMessage[]);
-          setMessages(prev => {
-            const existingIds = new Set(prev.map(m => m.id));
-            const newMsgs = parsed.filter(m => !existingIds.has(m.id));
-            const updatedPrev = prev.map(existing => {
-              const updated = parsed.find(p => p.id === existing.id);
-              return updated && updated.content !== existing.content ? updated : existing;
-            });
-            if (newMsgs.length === 0 && updatedPrev.every((m, i) => m === prev[i])) return prev;
-            scrollPendingRef.current = newMsgs.length > 0;
-            return [...updatedPrev, ...newMsgs];
-          });
-          setHistoryTotal(parsed.length);
-        })
-        .catch(err => console.warn('[chat] Canonical live poll failed:', err));
-    };
-
-    const interval = setInterval(poll, POLL_MS);
-
-    // Also check instance status to stop polling when done
+    // The same status and usage updates apply to task and request runs.
     const statusInterval = setInterval(() => {
       if (stopped) return;
       api.getAgentInstances(selectedAgentId!, { projectId: selectedProjectId, limit: CHAT_RUN_INDEX_LIMIT })
@@ -868,7 +846,6 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
 
     return () => {
       stopped = true;
-      clearInterval(interval);
       clearInterval(statusInterval);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1107,6 +1084,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
   };
 
   const handleSend = () => {
+    if (isRequestRun) return;
     const text = inputText.trim();
     const readyAttachments = pendingAttachments.filter(a => a.uploadedId && !a.error);
     if ((!text && readyAttachments.length === 0) || sending || streaming) return;
@@ -1294,7 +1272,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
     }));
   };
 
-  const hasMoreHistory = historyTotal > messages.length;
+  const hasMoreHistory = !useCanonical && historyTotal > messages.length;
 
   const openChatListItem = useCallback((item: ChatListItem) => {
     directSelectionRef.current = null;
@@ -1321,6 +1299,10 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
       return;
     }
 
+    // Preserve an explicit selection when the per-agent index arrives later,
+    // including when the tapped request isn't the agent's most recent run.
+    deepLinkAgentIdRef.current = session.agent_id;
+    deepLinkInstanceIdRef.current = session.instance_id;
     const fallback = buildFallbackInstanceFromChatSession(session);
     if (fallback) {
       setDeepLinkedInstance(fallback);
@@ -1373,14 +1355,14 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
                 <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
               </div>
             ) : agents.map(agent => (
-              <button
+              <Link
+                href="/chat"
                 key={agent.id}
-                onClick={() => { window.location.href = `/chat`; }}
                 className="w-full text-left px-4 py-3 flex items-center gap-2 transition-colors hover:bg-slate-700/40 border-l-2 border-transparent"
               >
                 <Bot className="w-4 h-4 text-slate-400 shrink-0" />
                 <span className="text-slate-300 text-sm truncate">{agent.name}</span>
-              </button>
+              </Link>
             ))}
           </div>
         </div>
@@ -1556,14 +1538,14 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
                         <p className={`font-medium text-sm truncate ${isActive ? 'text-white' : 'text-slate-300'}`}>
                           {agentName}
                         </p>
-                        {isDirect ? (
-                          <span className="rounded border border-slate-600/70 px-1 py-0.5 text-[9px] uppercase leading-none text-slate-400">Direct</span>
-                        ) : null}
+                        <RunBadge run={session} />
                       </div>
                       <p className="text-slate-500 text-xs truncate">
                         {session.last_message || (isDirect ? 'Direct chat' : `Run #${session.instance_id}`)}
                       </p>
                       <p className="text-[11px] text-slate-600 truncate">
+                        {session.source_task_id && <>Task #{session.source_task_id} · </>}
+                        {session.run_status === 'failed' && <span className="text-red-300">Failed · </span>}
                         {timeAgo(session.last_activity)} · {session.message_count} msg{session.message_count === 1 ? '' : 's'}
                       </p>
                     </div>
@@ -1612,7 +1594,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
                 <MessageSquare className="w-3 h-3 text-amber-400 shrink-0" />
                 <span className="text-amber-300 text-xs font-medium">Direct Chat</span>
               </div>
-              <p className="text-slate-500 text-xs truncate pl-4">{resolvedSessionKey ?? selectedAgent.session_key}</p>
+              <p className="text-slate-500 text-xs truncate pl-4">Open conversation with {selectedAgent.name}</p>
             </button>
           )}
           {selectedAgent?.session_key && (
@@ -1675,6 +1657,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
                 onClick={() => {
                   if (canOpenRun) {
                     directSelectionRef.current = null;
+                    deepLinkInstanceIdRef.current = instance.id;
                     setSelectedInstanceId(instance.id);
                     setMobileView('chat');
                   }
@@ -1689,10 +1672,11 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
               >
                 <div className="flex items-center gap-1.5 w-full min-w-0">
                   <InstanceStatusDot status={instance.status} />
+                  <RunBadge run={instance} />
                   <span className={`text-xs font-medium truncate flex-1 ${
                     selectedInstanceId === instance.id ? 'text-white' : 'text-slate-300'
                   }`}>
-                    {instance.job_title || instance.agent_name || `Run #${instance.id}`}
+                    {instance.request_prompt || instance.job_title || instance.agent_name || `Run #${instance.id}`}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 pl-3.5">
@@ -1704,6 +1688,9 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
                   })()}
                   <span className="text-slate-500 text-xs ml-auto">{timeAgo(instance.created_at)}</span>
                 </div>
+                {instance.source_task_id && <span className="block truncate pl-3.5 text-xs text-sky-300/80">
+                  Task #{instance.source_task_id} · {instance.source_task_title}
+                </span>}
                 {instance.task_id && (
                   <div className="pl-3.5" onClick={e => e.stopPropagation()}>
                     <Link
@@ -1741,12 +1728,17 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
                   <Bot className="w-4 h-4 text-amber-400" />
                 </div>
                 <div className="min-w-0 flex-1 basis-full sm:basis-auto">
-                  <p className="font-semibold text-white text-sm truncate">
-                    {selectedAgent?.name} - {selectedInstance.job_title || selectedInstance.agent_name || `Run #${selectedInstance.id}`}
-                  </p>
-                  <p className="text-slate-500 text-xs font-mono truncate">
-                    {activeSessionKey}
-                  </p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="truncate text-sm font-semibold text-white">{selectedAgent?.name || selectedInstance.agent_name}</p>
+                    <RunBadge run={selectedInstance} />
+                    <span className="truncate text-xs text-slate-400">Run #{selectedInstance.id}</span>
+                  </div>
+                  {isRequestRun && selectedInstance.source_task_id ? (
+                    <Link href={`/tasks?id=${selectedInstance.source_task_id}`}
+                      className="mt-1 block truncate text-xs text-sky-300 hover:underline">
+                      Task #{selectedInstance.source_task_id} · {selectedInstance.source_task_title}
+                    </Link>
+                  ) : <p className="truncate font-mono text-xs text-slate-500">{activeSessionKey}</p>}
                   {selectedInstance.task_id && (
                     <Link
                       href={`/tasks?id=${selectedInstance.task_id}`}
@@ -1829,7 +1821,14 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
           </div>
         )}
 
+        {isRequestRun && selectedInstance?.request_prompt && (
+          <div className="max-h-32 shrink-0 overflow-auto border-b border-sky-400/20 bg-sky-400/5 px-4 py-3 text-sm text-slate-200 md:px-5">
+            <p className="mb-1 text-xs font-medium text-sky-300">Question · {selectedInstance.status === 'failed' ? 'Run failed' : 'Follow up on the source task'}</p>
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{selectedInstance.request_prompt}</p>
+          </div>
+        )}
         <ChatPanel
+          readOnly={isRequestRun}
           messages={messages}
           runUsage={runUsage}
           streamContent={streamContent}

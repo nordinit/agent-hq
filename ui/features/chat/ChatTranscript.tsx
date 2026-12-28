@@ -133,6 +133,7 @@ export interface ChatPanelProps {
   transcriptError: string | null;
   agentName: string | undefined;
   hasSession: boolean;
+  readOnly?: boolean;
   hasMoreHistory: boolean;
   onLoadOlder: () => void;
   pendingAttachments: PendingAttachment[];
@@ -165,6 +166,7 @@ export function ChatPanel({
   transcriptError,
   agentName,
   hasSession,
+  readOnly = false,
   hasMoreHistory,
   onLoadOlder,
   pendingAttachments,
@@ -177,7 +179,7 @@ export function ChatPanel({
   onMobileBack,
   showMobileHeader,
 }: ChatPanelProps) {
-  const { onDragOver, onDrop } = useDragDrop(onAddFiles, hasSession && !sending);
+  const { onDragOver, onDrop } = useDragDrop(onAddFiles, hasSession && !readOnly && !sending);
   const hasUploading = pendingAttachments.some(a => a.uploading);
   const canSend = (inputText.trim().length > 0 || pendingAttachments.some(a => a.uploadedId))
     && !sending && !hasUploading;
@@ -289,7 +291,7 @@ export function ChatPanel({
         </div>
       )}
 
-      {hasSession && (
+      {hasSession && !readOnly && (
         <div
           className="border-t border-slate-700/50 shrink-0 bg-slate-900/90 backdrop-blur-sm"
           onDragOver={onDragOver}

@@ -1,3 +1,4 @@
+import type { ChatOrigin } from '../chatRun';
 export interface ClaudeCodeRuntimeConfig {
   workingDirectory?: string;
   claudeBin?: string;
@@ -268,7 +269,7 @@ export interface RunActivity {
   stage: string | null;
 }
 
-export interface JobInstance {
+export interface JobInstance extends ChatOrigin {
   id: number;
   template_id: number;
   agent_id: number;
@@ -1273,7 +1274,7 @@ export interface ChatConfig {
   gatewayUrl: string;
 }
 
-export interface ChatSession {
+export interface ChatSession extends ChatOrigin {
   instance_id: number | null;
   session_key: string;
   agent_id: number;
@@ -1289,7 +1290,7 @@ export interface ChatSession {
   project_id: number | null;
   project_name: string | null;
   project_slug: string | null;
-  project_source: 'task' | 'none';
+  project_source: 'task' | 'request' | 'none';
   message_count: number;
   started_at: string;
   last_activity: string;

@@ -351,6 +351,11 @@ it('uses the native dispatch boundary for an agent question without claiming its
     message: expect.stringContaining('How many records?'),
     runtimeBoundary: expect.objectContaining({ version: 1 }),
   }));
+  const saved = await db.get<{ prompt_text: string; task_id: number | null; segments_json: unknown }>(
+    'SELECT prompt_text,task_id,segments_json FROM dispatch_context_bundles WHERE instance_id=?', dispatch.mock.calls[0][0].instanceId);
+  expect(saved?.task_id).toBeNull();
+  expect(saved?.prompt_text).toBe(dispatch.mock.calls[0][0].message);
+  expect(JSON.stringify(saved?.segments_json)).toContain('"request"');
   expect(await db.value('SELECT active_instance_id FROM tasks WHERE id=7')).toBeNull();
 });
 

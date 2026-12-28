@@ -114,7 +114,14 @@ export function DecisionCard({ decision: d, showTask, onResolved }: {
             Task #{d.linked_task_id} · {d.linked_status} <ChevronRight className="h-3.5 w-3.5" />
           </Link>
         ) : <p className="text-sm text-slate-400">Linked task unavailable</p>)}
-        {d.responding_instance_id && <p className="text-xs text-slate-400">Run #{d.responding_instance_id} · {d.run_status}</p>}
+        {d.responding_instance_id && <p className="text-xs text-slate-400">
+          Run #{d.responding_instance_id} · {d.run_status}
+          {!scoped && d.recipient_agent_id && <Link
+            href={`/chat?agentId=${d.recipient_agent_id}&instanceId=${d.responding_instance_id}`}
+            className="ml-2 inline-flex items-center text-sky-300 hover:underline">
+            View in Chat <ChevronRight className="h-3.5 w-3.5" />
+          </Link>}
+        </p>}
         {!d.action && d.delivery_error && <p role="alert" className="text-sm text-red-300">{d.delivery_error}</p>}
         {!d.action && !d.delivery_error && d.recipient_agent_id && d.kind === 'question' && !d.responding_instance_id &&
           <p className="text-xs text-slate-400">Queued for the next available run in an active workflow</p>}

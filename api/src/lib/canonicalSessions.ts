@@ -1,3 +1,4 @@
+import { requestRunJoin } from '../domains/chat/requestRuns';
 import { getDb } from '../db/client';
 import { tableHasColumn } from './durableRunIdentity';
 import { resolveTranscriptProvider } from '../domains/runs/transcriptProvider';
@@ -95,6 +96,8 @@ interface InstanceContextRow {
   task_id: number | null;
   project_id: number | null;
   task_title: string | null;
+  request_id: number | null;
+  source_task_id: number | null;
   agent_name: string | null;
   agent_session_key: string | null;
   runtime_type: string | null;
@@ -127,6 +130,7 @@ function inferRuntime(sessionKey: string | null, runtimeType: string | null): st
 }
 
 function deriveTitle(row: InstanceContextRow): string {
+  if (row.request_id) return `Request #${row.request_id} · Task #${row.source_task_id}`;
   if (row.task_title?.trim()) return row.task_title.trim();
   if (row.agent_name?.trim()) return `${row.agent_name.trim()} session`;
   return `Session ${row.id}`;
@@ -137,6 +141,7 @@ function buildMetadata(row: InstanceContextRow): string {
     run_id: row.run_id ?? null,
     runtime_type: row.runtime_type ?? null,
     agent_session_key: row.agent_session_key ?? null,
+    ...(row.request_id ? { request_id: row.request_id, source_task_id: row.source_task_id } : {}),
   });
 }
 
@@ -202,13 +207,15 @@ async function getInstanceContext(db: Db, instanceId: number): Promise<InstanceC
       ${instanceTenantSelect} AS tenant_id,
       ji.agent_id,
       ji.task_id,
-      COALESCE(t.project_id, NULL) AS project_id,
+      COALESCE(t.project_id, origin.project_id) AS project_id,
+      question.id AS request_id, origin.id AS source_task_id,
       t.title AS task_title,
       a.name AS agent_name,
       a.session_key AS agent_session_key,
       a.runtime_type
     FROM job_instances ji
     LEFT JOIN tasks t ON t.id = ji.task_id
+    ${requestRunJoin}
     LEFT JOIN agents a ON a.id = ji.agent_id
     WHERE ji.id = ?
   `, instanceId) as InstanceContextRow | undefined;
@@ -252,6 +259,7 @@ async function insertFailurePlaceholderMessage(
   const content = [
     `Runtime failure: ${error}`,
     `Instance ID: ${row.id}`,
+    row.request_id ? `Request #${row.request_id} on task #${row.source_task_id}` : null,
     row.task_id != null ? `Task ID: ${row.task_id}` : null,
     row.agent_name?.trim() ? `Agent: ${row.agent_name.trim()}` : null,
     `Session key: ${row.session_key?.trim() || 'unavailable'}`,

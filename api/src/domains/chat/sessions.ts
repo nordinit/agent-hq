@@ -1,3 +1,4 @@
+import { listRequestRuns } from './requestRuns';
 import { randomUUID } from 'crypto';
 import { getDb } from '../../db/client';
 import {
@@ -119,10 +120,11 @@ export async function listChatSessions(
   const sharedDirectChats = query.sharedDirectChats === true && projectId !== null;
   const memberAgent = (column: string) =>
     `EXISTS (SELECT 1 FROM agent_project_memberships m WHERE m.agent_id = ${column} AND m.project_id = ?)`;
-  // Question runs have project-scoped context and are never direct chat.
-  const excludeQuestions = hasJobInstanceDurableRunId ? "coalesce(ji.durable_run_id,'') NOT LIKE 'request-%'" : 'TRUE';
+  // Requests have their own project link, including before any transcript exists.
+  // Never apply shared direct-chat membership to a question for a different project.
+  const ordinarySession = "ji.run_stage IS DISTINCT FROM 'request'";
   const canonicalFilters = [
-    excludeQuestions,
+    ordinarySession,
     '(?::text IS NULL OR s.agent_id = ?)',
     '(?::text IS NULL OR s.instance_id = ?)',
     sharedDirectChats
@@ -135,7 +137,7 @@ export async function listChatSessions(
   const canonicalRows = await db.all(`
     WITH canonical_sessions AS (
       SELECT
-        s.instance_id,
+        s.instance_id, ji.run_stage, COALESCE(ji.task_id,s.task_id) AS task_id, ji.status AS run_status,
         ${hasJobInstanceDurableRunId ? 'ji.durable_run_id' : 'NULL'} AS durable_run_id,
         s.external_key AS session_key,
         s.agent_id,
@@ -209,7 +211,7 @@ export async function listChatSessions(
     filters.push(rawTenant.sql);
     params.push(...rawTenant.params);
   }
-  filters.push(excludeQuestions);
+  filters.push(ordinarySession);
   filters.push(`NOT EXISTS (
     SELECT 1
     FROM sessions sx
@@ -236,7 +238,7 @@ export async function listChatSessions(
     WITH raw_source AS (
       SELECT
         cm.id,
-        cm.instance_id,
+        cm.instance_id, ji.run_stage, ji.task_id, ji.status AS run_status,
         ${rawSourceDurableRunSelect},
         ${rawSourceSessionKeySelect},
         cm.agent_id,
@@ -266,6 +268,7 @@ export async function listChatSessions(
     raw_groups AS (
       SELECT
         MAX(instance_id) AS instance_id,
+        MAX(run_stage) AS run_stage, MAX(task_id) AS task_id, MAX(run_status) AS run_status,
         ${rawGroupDurableRunSelect},
         MAX(cm_session_key) AS session_key,
         agent_id,
@@ -297,7 +300,7 @@ export async function listChatSessions(
       WHERE row_number = 1
     )
     SELECT
-      rg.instance_id,
+      rg.instance_id, rg.run_stage, rg.task_id, rg.run_status,
       rg.durable_run_id,
       rg.session_key,
       rg.agent_id,
@@ -326,7 +329,8 @@ export async function listChatSessions(
     project_source: row.project_source === 'task' ? 'task' : 'none',
   }));
 
-  return [...canonicalRows, ...rawMapped]
+  const requests = await listRequestRuns(db, { tenantId, agentId, instanceId, projectId, limit: queryLimit });
+  return [...canonicalRows, ...rawMapped, ...requests]
     .sort((a, b) => String(b.last_activity ?? '').localeCompare(String(a.last_activity ?? '')))
     .slice(offset, offset + limit);
 }

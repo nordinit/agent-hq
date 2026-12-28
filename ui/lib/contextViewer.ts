@@ -74,6 +74,7 @@ export const SEGMENT_ACCENTS: Record<ContextSegmentKind, { border: string; text:
   project_context: { border: 'border-l-cyan-500', text: 'text-cyan-300', dot: 'bg-cyan-500' },
   job_instructions: { border: 'border-l-amber-500', text: 'text-amber-300', dot: 'bg-amber-500' },
   task: { border: 'border-l-emerald-500', text: 'text-emerald-300', dot: 'bg-emerald-500' },
+  request: { border: 'border-l-sky-500', text: 'text-sky-300', dot: 'bg-sky-500' },
   task_notes: { border: 'border-l-orange-500', text: 'text-orange-300', dot: 'bg-orange-500' },
   workspace_path: { border: 'border-l-teal-500', text: 'text-teal-300', dot: 'bg-teal-500' },
   callback_contract: { border: 'border-l-rose-500', text: 'text-rose-300', dot: 'bg-rose-500' },
