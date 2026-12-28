@@ -3,7 +3,9 @@ import { createDurableRunId } from '../lib/durableRunIdentity';
 import { nowTimestamp } from '../lib/timestamps';
 import { taskHasConfiguredTerminalStatus } from '../lib/taskLifecycle';
 import { createTaskNoteRecord } from '../domains/tasks/writeModel';
-import { requirePublishedProfile } from '../domains/execution/authority';
+import { ExecutionDenied } from '../domains/execution/authority';
+import { missingWorkspace, questionDirectory, QuestionProfileError, requireQuestionProfile, type QuestionWorkspace } from '../domains/decisions/questionLaunch';
+import { launchFailureCode } from '../runtimes/runtimeFailure';
 import { supportsQuestions, taskExcerpt, type RequestTask } from '../domains/decisions/delegation';
 import type { DispatchInstanceParams } from './dispatcher';
 
@@ -14,8 +16,8 @@ type Request = {
   recipient_agent_id: number | null; responding_instance_id: number | null; linked_task_id: number | null;
   answer_draft: string | null; include_context: boolean; context_snapshot: string | null;
 };
-type Agent = {
-  id: number; name: string; runtime_type: string; runtime_config: unknown; session_key: string;
+type Agent = QuestionWorkspace & {
+  id: number; name: string; runtime_type: string; session_key: string;
   timeout_seconds: number | null; provider_connection_id: number | null; preferred_provider: string | null;
   model: string | null; job_instructions: string | null;
 };
@@ -34,7 +36,18 @@ async function finish(db: Db, d: Request, actor: string, response: string) {
     (action === 'answered' ? 'Answered' : 'Linked work finished') + ' · Request #' + d.id + '\n' + response);
 }
 
-async function reconcileOne(tx: Db, id: number, busy: Busy): Promise<DispatchInstanceParams | undefined> {
+function launchMessage(error: unknown) {
+  if (error instanceof QuestionProfileError) return error.message;
+  if (error instanceof ExecutionDenied) return 'Execution approval failed. Ask an operator to review the agent and its tools.';
+  switch (launchFailureCode(error)) {
+    case 'sign_in_required': return 'The agent needs to sign in to its provider before answering.';
+    case 'provider_limit': return 'The provider reached a usage limit. Try again when capacity is available.';
+    case 'timeout': return 'The question run timed out during launch.';
+    default: return 'The question run failed to launch. Check the run logs before trying again.';
+  }
+}
+
+async function reconcileOne(tx: Db, id: number, busy: Busy, launchError?: string): Promise<DispatchInstanceParams | undefined> {
   const d = await tx.get<Request>(`SELECT * FROM task_decisions WHERE id=? AND action IS NULL
     AND delivery_error IS NULL FOR UPDATE SKIP LOCKED`, id);
   if (!d) return;
@@ -66,19 +79,26 @@ async function reconcileOne(tx: Db, id: number, busy: Busy): Promise<DispatchIns
     if (run && ['queued','dispatched','running'].includes(run.status)) return;
     if (run?.status === 'done' && run.runtime_end_success === 1 && d.answer_draft?.trim()) {
       await finish(tx, d, 'agent:' + d.recipient_agent_id, d.answer_draft);
+    } else if (!run || run.status !== 'done') {
+      await deliveryError(tx, d, launchError ?? 'The question run failed. Check the run logs before trying again.');
     } else {
       await deliveryError(tx, d, 'Agent run ended without a final answer. Cancel and ask again.');
     }
     return;
   }
   if (task.workflow_status !== 'active') return;
-  const agent = await tx.get<Agent>(`SELECT a.id,a.name,a.runtime_type,a.runtime_config,a.session_key,a.model,
+  const agent = await tx.get<Agent>(`SELECT a.id,a.name,a.runtime_type,a.runtime_config,a.workspace_path,a.session_key,a.model,
     a.timeout_seconds,a.provider_connection_id,a.preferred_provider,a.job_instructions
     FROM agents a JOIN agent_project_memberships m ON m.agent_id=a.id AND m.tenant_id=a.tenant_id
     WHERE a.id=? AND a.tenant_id=? AND m.project_id=? AND a.agent_kind='managed'
       AND a.enabled=1 AND a.deleted_at IS NULL FOR UPDATE OF a`, d.recipient_agent_id, d.tenant_id, task.project_id);
   if (!agent || !supportsQuestions(agent.runtime_type)) {
     await deliveryError(tx, d, 'The selected agent is no longer eligible. Cancel and choose another agent.');
+    return;
+  }
+  const repoWorkspacePath = questionDirectory(agent);
+  if (!repoWorkspacePath) {
+    await deliveryError(tx, d, missingWorkspace);
     return;
   }
   if (await busy(tx, agent.id)) return;
@@ -98,7 +118,7 @@ async function reconcileOne(tx: Db, id: number, busy: Busy): Promise<DispatchIns
   ].filter(Boolean).join('\n\n');
   return { instanceId: instance.id, requestId: d.id, agentId: agent.id, sessionKey: agent.session_key,
     jobTitle: agent.name, message, projectId: task.project_id, workflowId: task.workflow_id,
-    runtimeType: agent.runtime_type, runtimeConfig: agent.runtime_config, model: agent.model,
+    runtimeType: agent.runtime_type, runtimeConfig: agent.runtime_config, repoWorkspacePath, model: agent.model,
     preferredProvider: agent.preferred_provider, providerConnectionId: agent.provider_connection_id,
     timeoutSeconds: agent.timeout_seconds ?? undefined };
 }
@@ -115,12 +135,15 @@ export async function deliverRequests(db: Db, projectId: number | undefined, bus
       const launch = await db.withTransaction(tx => reconcileOne(tx, row.id, busy));
       if (!launch) continue;
       try {
-        if (launch.workflowId) await requirePublishedProfile(db, launch.agentId, 'workflow_setup', launch.workflowId);
+        if (launch.workflowId) await requireQuestionProfile(db, launch.agentId, 'workflow_setup', launch.workflowId);
         await dispatch(launch);
-      } catch {
-        await db.run(`UPDATE job_instances SET status='failed',completed_at=?,error='Question launch failed'
-          WHERE id=? AND status IN ('queued','dispatched')`, nowTimestamp(), launch.instanceId);
-        await db.withTransaction(tx => reconcileOne(tx, row.id, busy));
+      } catch (error) {
+        const reason = launchMessage(error);
+        await db.withTransaction(async tx => {
+          await tx.run(`UPDATE job_instances SET status='failed',completed_at=?,error=?
+            WHERE id=? AND status IN ('queued','dispatched')`, nowTimestamp(), reason, launch.instanceId);
+          await reconcileOne(tx, row.id, busy, reason);
+        });
       }
     } catch {
       console.warn('[requests] Could not process request #' + row.id + ' this tick');

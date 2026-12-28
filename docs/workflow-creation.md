@@ -27,7 +27,7 @@ Open **Requests → New request** on a task. Task readers can see the request an
 | Request | Delivery | What closes it |
 | --- | --- | --- |
 | Question for a person | Choose an eligible person or any task editor. | An authorized person answers on the task. |
-| Question for an agent | A separate managed Codex or Claude Code run uses the agent's published configuration and normal tools. It has no parent task ownership or direct chat history. | The dispatcher records the successful run's final text, up to 4,000 characters. |
+| Question for an agent | A separate managed Codex or Claude Code run uses the agent's published configuration and normal tools. The agent uses its configured working directory or agent workspace. Track the run under Requests on the source task. It does not take over the task or appear in Chat. | The dispatcher records the successful run's final text, up to 4,000 characters. |
 | Work | A linked task starts in the source workflow's configured entry state and inherits its task type. Choose a person or an agent routed to that step. | A terminal status on the linked task returns the status and latest note. Check the status to distinguish success from other terminal outcomes. |
 | Approval | A human reviews the prompt. | Approve, decline or request changes. This does not authorize execution or satisfy a workflow evidence requirement. |
 
@@ -46,6 +46,8 @@ Open **Preview context** to check the fields and size before sending. If selecte
 Linked work always identifies its source task. The snapshot becomes part of the linked task description and is visible to its readers. For an agent question the snapshot goes into the separate run. The question asks the agent to answer without acting and leaves its tool permissions unchanged.
 
 **Wait for a response** holds future automatic dispatch on the source task. Running work continues. All blocking requests must close before the next normal dispatch. Workflow state, manual pauses, other dependencies, published profiles and routing still apply. There is no automatic status transition or forced restart. Failed questions remain pending with an error. Cancel and ask again to retry. Cancelling removes the request hold and keeps the linked task or existing run intact.
+
+Agent questions require active execution approvals for the workflow and the agent runtime, plus a configured working directory or workspace. Agent HQ checks these before saving the request and rechecks them at launch. A project membership alone does not grant execution approval.
 
 The dispatcher checks pending requests on its regular pass. Questions for busy agents wait for availability and an active workflow. The next routed task prompt includes up to eight recent requests and responses, with older entries abbreviated. The request history preserves the full stored replies. Existing handoffs retain their complete and decline actions.
 

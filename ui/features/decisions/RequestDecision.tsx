@@ -128,7 +128,7 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
             ? 'Creates a linked task in ' + options.entry_status + '. Only agents routed to that step are listed.'
             : 'Configure a workflow entry status to request work.'
             : kind === 'approval' ? 'Only a human can approve. Approval records intent and leaves workflow permissions unchanged.'
-            : isAgent ? 'Queues a separate agent run. Its answer will appear here.'
+            : isAgent ? 'Track the run and its answer here in Requests. It won’t appear in Chat.'
             : 'A task editor can answer here.'}
           {' '}Task readers can see the request and reply.
           {canWait && wait && ' The current run continues.'}

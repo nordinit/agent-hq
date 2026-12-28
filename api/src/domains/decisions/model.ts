@@ -1,6 +1,7 @@
 import { createRequestedWork, requestOptions, requestPermissions, supportsQuestions, type RequestTask } from './delegation';
 import { isDeepStrictEqual } from 'node:util';
 import { contextOptionsSchema, type ContextOptions } from './contextOptions';
+import { missingWorkspace, questionDirectory, requireQuestionProfile, type QuestionWorkspace } from './questionLaunch';
 import { sharedContext } from './sharedContext';
 import { z } from 'zod';
 import type { Db } from '../../db/adapter/types';
@@ -202,12 +203,20 @@ export async function requestDecision(db: Db, viewer: Viewer, taskId: number, in
     return { created: false, decision: existing };
   }
   if (input.recipient_agent_id) {
-    const agent = await db.get<{ runtime_type: string }>(`SELECT a.runtime_type FROM agents a JOIN agent_project_memberships m
+    const agent = await db.get<QuestionWorkspace & { runtime_type: string }>(`SELECT a.runtime_type,a.workspace_path,a.runtime_config
+      FROM agents a JOIN agent_project_memberships m
       ON a.id=m.agent_id AND m.tenant_id=a.tenant_id WHERE a.id=? AND a.tenant_id=? AND m.project_id=?
       AND a.enabled=1 AND a.deleted_at IS NULL AND a.agent_kind='managed'`, input.recipient_agent_id, viewer.tenantId, task.project_id);
     if (!agent) fail(400, 'Choose an eligible project agent');
-    if (input.kind === 'question' && !supportsQuestions(agent.runtime_type))
-      fail(400, 'Direct questions require an agent with a supported final answer runtime');
+    if (input.kind === 'question') {
+      if (!supportsQuestions(agent.runtime_type)) fail(400, 'Direct questions require an agent with a supported final answer runtime');
+      if (!task.workflow_id) fail(400, 'Agent questions require a workflow');
+      // Reject known setup failures before writing a request, a hold or a run.
+      // Delivery rechecks both profiles because grants may change while queued.
+      await requireQuestionProfile(db, input.recipient_agent_id, 'workflow_setup', task.workflow_id);
+      await requireQuestionProfile(db, input.recipient_agent_id, 'agent_runtime', input.recipient_agent_id);
+      if (!questionDirectory(agent)) fail(422, missingWorkspace);
+    }
   }
   if (input.recipient_id) await requireEligiblePerson(db, input.recipient_id, viewer.tenantId, task.project_id, task.workflow_id);
   const shared = options ? await sharedContext(db, viewer, task, options) : null;

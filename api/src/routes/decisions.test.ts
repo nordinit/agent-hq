@@ -3,7 +3,7 @@ import { stageRequestAnswer, requestContext } from '../domains/decisions/context
 import { deliverRequests } from '../services/requestDelivery';
 import { getMatchingAssignmentRules } from '../services/dispatch/routing/assignmentRules';
 import { runDispatcher, type DispatchInstanceParams } from '../services/dispatcher';
-import { requirePublishedProfile } from '../domains/execution/authority';
+import { ExecutionDenied, requirePublishedProfile } from '../domains/execution/authority';
 
 jest.mock('../domains/execution/authority', () => ({
   ...jest.requireActual('../domains/execution/authority'), requirePublishedProfile: jest.fn(async () => ({})),
@@ -210,9 +210,10 @@ it('shares one resolution between task and queue readers when two people reply c
 
 async function setupRequests() {
   await db.exec(`UPDATE workflows SET status='active' WHERE id=11;
-    UPDATE agents SET runtime_type='codex',enabled=1 WHERE id=31;
+    UPDATE agents SET runtime_type='codex',enabled=1,workspace_path='/tmp/questions/codex' WHERE id=31;
     INSERT INTO agents(id,tenant_id,project_id,name,session_key,runtime_type,enabled)
       VALUES (32,1,1,'Backup','backup','claude-code',1),(33,1,2,'Outside','outsider','codex',1);
+    UPDATE agents SET workspace_path='/tmp/questions/claude' WHERE id=32;
     INSERT INTO workflow_type_task_statuses(tenant_id,workflow_type_key,status_key,label,terminal,is_default_entry)
       VALUES (1,'generic','todo','To do',0,1),(1,'generic','closed','Closed',1,0);`);
 }
@@ -245,6 +246,49 @@ it('limits delegation and waiting independently of note access and never accepts
   });
 });
 
+it('rejects missing workflow approval or workspace before creating a blocking request or a run', async () => {
+  await setupRequests();
+  const launch = { ...agentQuestion, recipient_agent_id: 32 };
+  jest.mocked(requirePublishedProfile).mockRejectedValueOnce(new ExecutionDenied('private diagnostics', 'not_approved'));
+  const denied = await api('decisions/task/21', launch);
+  expect(denied.status).toBe(403);
+  expect(denied.data).toMatchObject({ error: expect.stringContaining('no active execution approval for this workflow') });
+  expect(JSON.stringify(denied.data)).not.toContain('private diagnostics');
+  await db.run("UPDATE agents SET workspace_path='' WHERE id=32");
+  const missing = await api('decisions/task/21', launch);
+  expect(missing.status).toBe(422);
+  expect(missing.data).toMatchObject({ error: expect.stringContaining('workspace') });
+  for (const table of ['task_decisions','task_notes','job_instances']) {
+    expect(await db.value('SELECT count(*) FROM ' + table)).toBe(0);
+  }
+});
+
+it('checks approval again when the agent becomes available and reports revocation without dispatching', async () => {
+  await setupRequests();
+  const saved = await api('decisions/task/21', agentQuestion);
+  expect(saved.status).toBe(201);
+  jest.mocked(requirePublishedProfile).mockRejectedValueOnce(new ExecutionDenied('private diagnostics', 'not_approved'));
+  const launch = jest.fn();
+  await deliverRequests(db, 1, available, launch);
+  expect(launch).not.toHaveBeenCalled();
+  const decision = await db.get<{delivery_error: string}>('SELECT delivery_error FROM task_decisions WHERE id=?', saved.data.id);
+  expect(decision?.delivery_error).toContain('no active execution approval for this workflow');
+  expect(await db.get('SELECT status,error FROM job_instances')).toEqual({status:'failed',error:decision?.delivery_error});
+  expect(await db.value('SELECT count(*) FROM task_notes WHERE content LIKE ?', '%private diagnostics%')).toBe(0);
+});
+
+it('prefers the configured runtime directory for a Claude question and keeps the parent task unclaimed', async () => {
+  await setupRequests();
+  await db.run('UPDATE agents SET runtime_config=? WHERE id=32', JSON.stringify({ workingDirectory: '/tmp/explicit-claude' }));
+  expect((await api('decisions/task/21', { ...agentQuestion, recipient_agent_id: 32 })).status).toBe(201);
+  const launch = jest.fn();
+  await deliverRequests(db, 1, available, launch);
+  expect(launch).toHaveBeenCalledWith(expect.objectContaining({
+    agentId: 32, runtimeType: 'claude-code', repoWorkspacePath: '/tmp/explicit-claude',
+  }));
+  expect(await db.value('SELECT active_instance_id FROM tasks WHERE id=21')).toBeNull();
+});
+
 it('reserves one separate agent question run, stages only its answer and delivers it to the next prompt', async () => {
   await setupRequests();
   const request = await api('decisions/task/21', agentQuestion);
@@ -260,6 +304,7 @@ it('reserves one separate agent question run, stages only its answer and deliver
   expect(send).toHaveBeenCalledTimes(1);
   const params = send.mock.calls[0][0];
   expect(params.agentId).toBe(31);
+  expect(params.repoWorkspacePath).toBe('/tmp/questions/codex');
   expect(params.message).toContain('Sales task');
   expect(params.message).toContain(question.prompt);
   expect(await db.get('SELECT task_id,run_stage FROM job_instances WHERE id=?', params.instanceId))
@@ -289,7 +334,7 @@ it('keeps a failed agent request on hold and permits cancellation without redeli
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.calls[0][0].message).not.toContain('Sales task');
   expect((await api('decisions/task/21')).data).toMatchObject({ decisions: [
-    { action: null, blocking: true, can_cancel: true, delivery_error: expect.any(String) },
+    { action: null, blocking: true, can_cancel: true, delivery_error: expect.stringContaining('failed to launch') },
   ] });
   expect((await api('decisions/' + id + '/resolve', { action: 'cancelled' })).status).toBe(200);
   expect(await requestContext(db, 21, 1)).toBe('');

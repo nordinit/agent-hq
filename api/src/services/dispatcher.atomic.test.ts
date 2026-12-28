@@ -346,6 +346,8 @@ it('uses the native dispatch boundary for an agent question without claiming its
   expect(dispatch).toHaveBeenCalledTimes(1);
   expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
     taskId: null, requestId: expect.any(Number), providerConnectionId: 3, resumeSessionId: null,
+    repoWorkspacePath: '/tmp', workspaceRoot: '/tmp', activeRepoRoot: '/tmp',
+    runtimeConfig: expect.objectContaining({ workingDirectory: '/tmp' }),
     message: expect.stringContaining('How many records?'),
     runtimeBoundary: expect.objectContaining({ version: 1 }),
   }));
