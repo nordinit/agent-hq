@@ -43,11 +43,11 @@ const HISTORY_LIMIT = 80;
 const CHAT_RESPONSE_STALL_MS = 20 * 60 * 1000;
 function RunBadge({ run }: { run: ChatOrigin & { instance_id?: number | null } }) {
   const label = chatRunLabel(run);
-  const tone = label === 'Request' ? 'border-sky-400/40 bg-sky-400/10 text-sky-300'
+  const tone = label === 'Question' ? 'border-sky-400/40 bg-sky-400/10 text-sky-300'
     : label === 'Task' ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
     : 'border-slate-600/70 text-slate-400';
   return <span className={'shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ' + tone}>
-    {label}{label === 'Request' && run.request_id ? ' #' + run.request_id : ''}
+    {label}{label === 'Question' && run.request_id ? ' #' + run.request_id : ''}
   </span>;
 }
 
@@ -222,7 +222,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
   const selectedInstance = filteredInstances.find(i => i.id === selectedInstanceId)
     ?? agentInstances.find(i => i.id === selectedInstanceId)
     ?? null;
-  const isRequestRun = !!selectedInstance && chatRunLabel(selectedInstance) === 'Request';
+  const isRequestRun = !!selectedInstance && chatRunLabel(selectedInstance) === 'Question';
   const runUsage = selectedInstance && (
     selectedInstance.token_usage_status != null || selectedInstance.token_total != null || selectedInstance.token_input != null || selectedInstance.token_output != null
   ) ? selectedInstance : selectedInstanceId !== null && canonicalSession?.instance_id === selectedInstanceId ? canonicalSession : null;

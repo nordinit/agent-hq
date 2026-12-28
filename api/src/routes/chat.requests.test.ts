@@ -80,7 +80,7 @@ it('uses canonical transcripts, keeps one Chat row per question and never resume
   const failed = await api('/sessions/import/instance/51', {});
   expect(failed.data).toMatchObject({ status: 'failed', project_id: 7 });
   expect((await api('/sessions/' + failed.data.id + '/messages')).data).toEqual([
-    expect.objectContaining({ role: 'system', event_type: 'error', content: expect.stringContaining('Request #41') }),
+    expect.objectContaining({ role: 'system', event_type: 'error', content: expect.stringContaining('Question #41') }),
   ]);
   expect((await api('/chat/instances/52/send', { message: 'continue' })).status).toBe(409);
   expect(await listRuntimeChatMessages(db, 31, { tenantId: 1 })).toEqual([]);

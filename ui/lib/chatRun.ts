@@ -8,7 +8,7 @@ export interface ChatOrigin {
 }
 
 export function chatRunLabel(row: ChatOrigin & { instance_id?: number | null }) {
-  if (row.run_stage === 'request' || row.request_id) return 'Request';
+  if (row.run_stage === 'request' || row.request_id) return 'Question';
   if (row.task_id) return 'Task';
   if (row.run_stage === 'chat' || row.instance_id === null) return 'Direct';
   return 'Run';

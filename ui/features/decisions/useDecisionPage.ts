@@ -33,7 +33,7 @@ export function useDecisionPage({ taskId, status, mine, pageSize }: {
       } else setData(view);
     } catch (e) {
       if (!controller.signal.aborted) {
-        setError(e instanceof Error ? e.message : 'Could not load decisions.');
+        setError(e instanceof Error ? e.message : 'Could not load questions.');
         setData(undefined);
       }
     }

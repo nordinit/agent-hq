@@ -133,6 +133,37 @@ describe('MCP Streamable HTTP transport', () => {
     log.mockRestore();
   });
 
+  it('offers only questions and rejects retired request kinds before the MCP tool contacts the API', async () => {
+    const posted: unknown[] = [];
+    const api = express();
+    api.use(express.json());
+    api.post('/api/v1/decisions/task/21', (req, res) => {
+      posted.push(req.body);
+      res.status(201).json({ id: 1, kind: 'question' });
+    });
+    const server: Server = await new Promise(resolve => { const s = api.listen(0, '127.0.0.1', () => resolve(s)); });
+    const { port } = server.address() as { port: number };
+    try {
+      harness = await startHarness({ apiBaseUrl: 'http://127.0.0.1:' + port, capabilities: ['tasks.write_project_notes'] });
+      const client = await connectClient(harness.baseUrl, VALID_KEY);
+      try {
+        const name = 'agent_hq_request_decision';
+        const tool = (await client.listTools()).tools.find(t => t.name === name);
+        expect(tool?.inputSchema.properties?.kind).toMatchObject({ const: 'question' });
+        const ask = (kind?: string) => client.callTool({ name, arguments: { task_id: 21, prompt: 'Which region?', kind } });
+        for (const kind of ['approval', 'handoff', 'work']) expect((await ask(kind)).isError).toBe(true);
+        expect(posted).toEqual([]);
+        expect((await ask()).isError).toBeFalsy();
+        expect((await ask('question')).isError).toBeFalsy();
+        expect(posted).toEqual([{ prompt: 'Which region?' }, { prompt: 'Which region?', kind: 'question' }]);
+      } finally {
+        await client.close();
+      }
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
   it('serves tools permitted for the authenticated identity', async () => {
     harness = await startHarness();
     const client = await connectClient(harness.baseUrl, VALID_KEY);

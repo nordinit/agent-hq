@@ -197,8 +197,8 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
   {
     key: 'tasks.delegate_requests',
     group: 'Task lifecycle',
-    label: 'Delegate task requests',
-    description: 'With task note access, allows asking managed agents to run a question and holding future dispatch until a reply. Linked work also requires task creation. Does not grant approval or resolution rights.',
+    label: 'Ask agents and wait for answers',
+    description: 'With task note access, allows asking managed agents questions and holding future task runs until a reply. Does not grant approval or resolution rights.',
     endpoints: ['POST /api/v1/decisions/task/:taskId'],
     defaultEnabled: { scoped_runtime: false, trusted_admin: false },
   },

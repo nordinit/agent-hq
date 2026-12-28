@@ -992,7 +992,7 @@
       "canonical_path": "/api/v1/decisions",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 57,
+      "line": 56,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1004,7 +1004,7 @@
       "canonical_path": "/api/v1/decisions/:id/resolve",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 79,
+      "line": 81,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1016,7 +1016,7 @@
       "canonical_path": "/api/v1/decisions/task/:taskId",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 62,
+      "line": 61,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1028,7 +1028,7 @@
       "canonical_path": "/api/v1/decisions/task/:taskId",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 72,
+      "line": 71,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1040,7 +1040,7 @@
       "canonical_path": "/api/v1/decisions/task/:taskId/context-preview",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 67,
+      "line": 66,
       "public": false,
       "compatibility": false,
       "retired": false,
@@ -10074,7 +10074,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_list_task_decisions": {
-      "source_contract_digest": "c7b1b8660fdb5e1251ff4add5301a819fd6017fca8fb03609e170894aa398bb2",
+      "source_contract_digest": "43711fb5706a8eb57929a9945902f9e1079c90ba30d8d18df428b60888d75e0b",
       "methods": [
         "GET"
       ],
@@ -10733,7 +10733,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_request_decision": {
-      "source_contract_digest": "922d2364329dbe16aa8083ea7a3233cee2adf6178ccb56e118a2f2df01a18b5d",
+      "source_contract_digest": "d5288e3cf31326041a4ad06b856dfc5b80d4e2e77ddf05cda110c123bb402d5e",
       "methods": [
         "POST"
       ],

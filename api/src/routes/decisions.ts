@@ -25,7 +25,6 @@ async function viewer(db: Db, req: Request, allowAgent: boolean): Promise<Viewer
       agent: {
         trusted: isTrustedMcpIdentity(agent), projectId: req.assignedRequestProjectId ?? null,
         delegate: grants.has('tasks.delegate_requests'),
-        create: grants.has('tasks.create') || grants.has('tasks.manage_project_tasks') || grants.has('admin.full_access'),
       },
     };
   }
@@ -70,6 +69,9 @@ router.post('/task/:taskId/context-preview', route(async (req, res) => {
 }));
 
 router.post('/task/:taskId', route(async (req, res) => {
+  if (['work', 'approval', 'handoff'].includes(req.body?.kind)) {
+    fail(400, 'Only questions can be created here. Create a task for new work or use a workflow review step for sign-off.');
+  }
   const input = requestSchema.parse(req.body);
   const taskId = positive(req.params.taskId);
   const result = await getDb().withTransaction(async db => requestDecision(db, await viewer(db, req, true), taskId, input));

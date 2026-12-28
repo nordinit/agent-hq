@@ -1,4 +1,4 @@
-import { createRequestedWork, requestOptions, requestPermissions, supportsQuestions, type RequestTask } from './delegation';
+import { requestOptions, requestPermissions, supportsQuestions, type RequestTask } from './delegation';
 import { isDeepStrictEqual } from 'node:util';
 import { contextOptionsSchema, type ContextOptions } from './contextOptions';
 import { missingWorkspace, questionDirectory, requireQuestionProfile, type QuestionWorkspace } from './questionLaunch';
@@ -14,7 +14,7 @@ import { createTaskNoteRecord } from '../tasks/writeModel';
 const defaultContext = contextOptionsSchema.parse({});
 const boundedText = (max: number) => z.string().trim().min(1).max(max).refine(s => !s.includes('\0'));
 export const requestSchema = z.strictObject({
-  kind: z.enum(['question', 'approval', 'handoff', 'work']),
+  kind: z.literal('question').default('question'),
   prompt: boundedText(2000),
   request_key: boundedText(120).optional(),
   recipient_id: z.int().positive().optional(),
@@ -40,7 +40,8 @@ type Reply = z.infer<typeof replySchema>;
 type Decision = {
   id: number;
   task_id: number;
-  kind: Input['kind'];
+  // Stored rows retain their original actions, even after retiring a kind from creation.
+  kind: Input['kind'] | 'approval' | 'handoff' | 'work';
   prompt: string;
   recipient_id: number | null;
   recipient_agent_id: number | null;
@@ -62,7 +63,7 @@ export interface Viewer {
   owner: boolean;
   personId?: number;
   grants: Grant[];
-  agent?: { projectId: number | null; trusted: boolean; delegate?: boolean; create?: boolean };
+  agent?: { projectId: number | null; trusted: boolean; delegate?: boolean };
 }
 
 function mayResolve(viewer: Viewer, task: Scope, decision: Decision) {
@@ -81,8 +82,8 @@ function mayCancel(viewer: Viewer, task: Scope, d: Decision) {
 // The authorization middleware verifies task-specific MCP grants. Recheck the
 // tenant and current project here, including under the write lock.
 async function taskContext(db: Db, viewer: Viewer, taskId: number, write: boolean) {
-  const task = await db.get<Task>(`SELECT t.id,t.project_id,t.workflow_id,t.title,t.description,t.status,t.task_type,w.workflow_type
-    FROM tasks t LEFT JOIN workflows w ON w.id=t.workflow_id AND w.tenant_id=t.tenant_id LEFT JOIN projects p ON p.id=t.project_id AND p.tenant_id=t.tenant_id
+  const task = await db.get<Task>(`SELECT t.id,t.project_id,t.workflow_id,t.title,t.description,t.status
+    FROM tasks t LEFT JOIN projects p ON p.id=t.project_id AND p.tenant_id=t.tenant_id
     WHERE t.id=? AND t.tenant_id=? AND p.archived_at IS NULL
       AND (t.project_id IS NULL OR p.id IS NOT NULL) ${write ? 'FOR UPDATE OF t' : ''}`,
     taskId, viewer.tenantId);
@@ -172,14 +173,9 @@ export async function requestDecision(db: Db, viewer: Viewer, taskId: number, in
   const task = await taskContext(db, viewer, taskId, true);
   const permissions = requestPermissions(viewer, task);
   if (input.recipient_agent_id && input.recipient_id) fail(400, 'Choose one recipient');
-  if (input.kind === 'work' && !input.recipient_agent_id && !input.recipient_id) fail(400, 'Work requires a recipient');
-  if (input.kind === 'approval' || input.kind === 'handoff') {
-    if (input.recipient_agent_id || input.blocking || input.include_context)
-      fail(400, 'Approvals and legacy handoffs are human requests only');
-  }
-  if (input.include_context && !input.recipient_agent_id && input.kind !== 'work') fail(400, 'Context requires an agent or linked task');
-  if ((input.kind === 'work' && !permissions.work) || (input.recipient_agent_id && !permissions.ask_agent)
-      || (input.blocking && !permissions.wait)) fail(403, 'You cannot delegate or hold this task');
+  if (input.include_context && !input.recipient_agent_id) fail(400, 'Only questions for agents can include task context');
+  if ((input.recipient_agent_id && !permissions.ask_agent) || (input.blocking && !permissions.wait))
+    fail(403, 'You cannot ask this agent or hold this task');
   if (!input.include_context && (input.context_options || input.context_digest)) fail(400, 'Enable task context to choose what to share');
   const options = input.include_context ? input.context_options ?? defaultContext : null;
   const selection = options && JSON.stringify(options);
@@ -208,15 +204,13 @@ export async function requestDecision(db: Db, viewer: Viewer, taskId: number, in
       ON a.id=m.agent_id AND m.tenant_id=a.tenant_id WHERE a.id=? AND a.tenant_id=? AND m.project_id=?
       AND a.enabled=1 AND a.deleted_at IS NULL AND a.agent_kind='managed'`, input.recipient_agent_id, viewer.tenantId, task.project_id);
     if (!agent) fail(400, 'Choose an eligible project agent');
-    if (input.kind === 'question') {
-      if (!supportsQuestions(agent.runtime_type)) fail(400, 'Direct questions require an agent with a supported final answer runtime');
-      if (!task.workflow_id) fail(400, 'Agent questions require a workflow');
-      // Reject known setup failures before writing a request, a hold or a run.
-      // Delivery rechecks both profiles because grants may change while queued.
-      await requireQuestionProfile(db, input.recipient_agent_id, 'workflow_setup', task.workflow_id);
-      await requireQuestionProfile(db, input.recipient_agent_id, 'agent_runtime', input.recipient_agent_id);
-      if (!questionDirectory(agent)) fail(422, missingWorkspace);
-    }
+    if (!supportsQuestions(agent.runtime_type)) fail(400, 'Direct questions require an agent with a supported final answer runtime');
+    if (!task.workflow_id) fail(400, 'Agent questions require a workflow');
+    // Reject known setup failures before writing a request, a hold or a run.
+    // Delivery rechecks both profiles because grants may change while queued.
+    await requireQuestionProfile(db, input.recipient_agent_id, 'workflow_setup', task.workflow_id);
+    await requireQuestionProfile(db, input.recipient_agent_id, 'agent_runtime', input.recipient_agent_id);
+    if (!questionDirectory(agent)) fail(422, missingWorkspace);
   }
   if (input.recipient_id) await requireEligiblePerson(db, input.recipient_id, viewer.tenantId, task.project_id, task.workflow_id);
   const shared = options ? await sharedContext(db, viewer, task, options) : null;
@@ -226,15 +220,13 @@ export async function requestDecision(db: Db, viewer: Viewer, taskId: number, in
     (tenant_id,task_id,requested_by,kind,prompt,request_key,recipient_id,recipient_agent_id,blocking,include_context,context_options,context_snapshot)
     VALUES (?,?,?,?,?,?,?,?,?,?,?::jsonb,?) RETURNING ${columns}`, ...who, input.kind, input.prompt, input.request_key ?? null, input.recipient_id ?? null,
     input.recipient_agent_id ?? null, input.blocking, input.include_context, selection,
-    input.kind === 'question' ? shared?.snapshot ?? null : null);
+    shared?.snapshot ?? null);
   if (!decision) fail(500, 'Could not create decision');
-  if (decision.kind === 'work') decision.linked_task_id = await createRequestedWork(db, viewer, task, decision, shared?.snapshot);
-  const label = { work: 'Work requested · Task #' + decision.linked_task_id, approval: 'Approval requested', question: 'Question', handoff: 'Handoff requested' }[input.kind];
-  await createTaskNoteRecord(db, taskId, viewer.actor, `${label} · Request #${decision.id}\n${decision.prompt}`);
+  await createTaskNoteRecord(db, taskId, viewer.actor, `Question #${decision.id}\n${decision.prompt}`);
   return { created: true, decision };
 }
 
-const allowed: Record<Input['kind'], Reply['action'][]> = {
+const allowed: Record<Decision['kind'], Reply['action'][]> = {
   approval: ['approved', 'changes_requested', 'declined'],
   question: ['answered'],
   handoff: ['completed', 'declined'],
@@ -266,6 +258,7 @@ export async function resolveDecision(db: Db, viewer: Viewer, id: number, reply:
     reply.action, reply.response ?? null, viewer.actor, id, viewer.tenantId);
   if (!resolved) fail(409, 'This request has already been resolved');
   const label = { cancelled: 'Request cancelled', answered: 'Answered', changes_requested: 'Changes requested', approved: 'Approved', completed: 'Handoff completed', declined: 'Declined' }[reply.action];
-  await createTaskNoteRecord(db, current.task_id, viewer.actor, `${label} · Request #${id}${reply.response ? '\n' + reply.response : ''}`);
+  const heading = current.kind === 'question' ? (cancel ? 'Cancelled' : 'Answered') + ' · Question' : label + ' · Request';
+  await createTaskNoteRecord(db, current.task_id, viewer.actor, `${heading} #${id}${reply.response ? '\n' + reply.response : ''}`);
   return resolved;
 }

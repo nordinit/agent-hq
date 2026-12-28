@@ -16,7 +16,7 @@ const labels = {
   run_summaries: 'Previous run summaries',
   attachments: 'Attachment names and details',
   related_tasks: 'Related tasks in this workflow',
-  requests: 'Previous requests and responses',
+  requests: 'Questions and earlier requests',
 };
 const fields = Object.keys(labels) as (keyof typeof labels)[];
 type Preview = {
@@ -91,7 +91,7 @@ function PreviewContent({ context: c }: { context: Preview['context'] }) {
     ['Attachments', c.attachments?.map(a => ['#' + a.id, a.filename, a.mime_type, a.size + ' bytes'].filter(Boolean).join(' · '))],
     ['Related tasks', c.related_tasks?.map(r =>
       '#' + r.source_task_id + ' → #' + r.target_task_id + ' · ' + r.relationship_type_key + ' · ' + r.title + ' · ' + r.status)],
-    ['Previous requests', c.requests?.map(r =>
+    ['Questions and earlier requests', c.requests?.map(r =>
       '#' + r.id + ' · ' + r.kind + ' · ' + (r.action || 'pending') + '\n' + r.prompt + (r.response ? '\n' + r.response : ''))],
   ] as const;
   return (
@@ -106,11 +106,10 @@ function PreviewContent({ context: c }: { context: Preview['context'] }) {
   );
 }
 
-export function TaskContext({ state, access, pending, work }: {
+export function TaskContext({ state, access, pending }: {
   state: ReturnType<typeof useTaskContext>;
   access: RequestOptions['context_access'];
   pending: boolean;
-  work: boolean;
 }) {
   const id = useId();
   const { enabled, expanded, selection, preview, error } = state;
@@ -165,10 +164,9 @@ export function TaskContext({ state, access, pending, work }: {
           <p className="text-slate-400">
             {selection.title_description && 'Includes up to 500 title and 4,000 description characters. '}
             {selection.attachments && 'File contents stay on the source task. '}
-            {!work && 'The agent receives this snapshot with your question.'}
+            The agent receives this snapshot with your question.
           </p>
         </div>
-        {work && <p className="text-slate-400">Anyone who can read the linked task can see this context.</p>}
         {error ? <p role="alert" className="text-amber-300">{error}{' '}
           <button type="button" className="underline" onClick={state.refresh}>Review selection</button>
         </p> : <div className="border-t border-slate-800 pt-1.5">

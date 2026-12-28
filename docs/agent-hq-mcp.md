@@ -1058,7 +1058,7 @@ The People domain includes user CRUD, role definitions and scoped assignments. G
 
 ## Human input on a task
 
-Use `agent_hq_request_decision` with task-note permission. For a human question, omit both recipients for any eligible task editor or specify a person's `recipient_id`. Use `agent_hq_list_task_decisions` to read the replies.
+Use `agent_hq_request_decision` with task-note permission to ask a question. Omit `kind` or use `"question"`. For a human question, omit both recipients for any eligible task editor or specify a person's `recipient_id`. Use `agent_hq_list_task_decisions` to read the replies.
 
 With `tasks.delegate_requests`, an agent can ask a managed agent a question or hold future dispatch. For example, the following call requests an answer without holding the task.
 
@@ -1076,4 +1076,4 @@ With `tasks.delegate_requests`, an agent can ask a managed agent a question or h
 
 Customizing `context_options` also requires task read access. Use `notes: "recent"` for the latest six notes or `notes: "all"` for the full history in chronological order. Notes default to `"none"`. The title and description excerpt and the status are on when `include_context` is true. Set `title_description` or `status` to false to omit them. You can add `run_summaries`, `related_tasks` and `requests`. Attachment references are available only to people with file access. Context over 192 KiB is rejected without creating the request.
 
-Use `kind: "work"` with one recipient to create a linked task. This also requires task creation or project task management. Reuse the same key and body after a timeout. `blocking: true` only holds future dispatch. Always finish the current run under the normal workflow contract. Approvals stay human-only. See [workflow creation and task requests](workflow-creation.md#task-requests).
+Reuse the same key and body after a timeout. `blocking: true` only holds future dispatch. Always finish the current run under the normal workflow contract. Use `agent_hq_create_task` for new work and route recurring reviews to a person through the workflow. A question cannot authorize execution. See [task questions](workflow-creation.md#task-questions).

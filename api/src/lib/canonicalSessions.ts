@@ -130,7 +130,7 @@ function inferRuntime(sessionKey: string | null, runtimeType: string | null): st
 }
 
 function deriveTitle(row: InstanceContextRow): string {
-  if (row.request_id) return `Request #${row.request_id} · Task #${row.source_task_id}`;
+  if (row.request_id) return `Question #${row.request_id} · Task #${row.source_task_id}`;
   if (row.task_title?.trim()) return row.task_title.trim();
   if (row.agent_name?.trim()) return `${row.agent_name.trim()} session`;
   return `Session ${row.id}`;
@@ -259,7 +259,7 @@ async function insertFailurePlaceholderMessage(
   const content = [
     `Runtime failure: ${error}`,
     `Instance ID: ${row.id}`,
-    row.request_id ? `Request #${row.request_id} on task #${row.source_task_id}` : null,
+    row.request_id ? `Question #${row.request_id} on task #${row.source_task_id}` : null,
     row.task_id != null ? `Task ID: ${row.task_id}` : null,
     row.agent_name?.trim() ? `Agent: ${row.agent_name.trim()}` : null,
     `Session key: ${row.session_key?.trim() || 'unavailable'}`,

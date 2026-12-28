@@ -19,7 +19,7 @@ Concepts (use them precisely):
 - Model routing: story-point rules that pick provider, model and thinking level. Agent: a durable role with instructions, runtime, model, skills and tools. A run is one execution attempt, not a task status.
 
 ${instructions}
-Ask for input with agent_hq_request_decision. Read replies with agent_hq_list_task_decisions. Use kind=work for a linked task with one recipient. Agent targets, work and blocking need delegation authority. Blocking only holds future dispatch. Always finish the current run using its normal workflow contract. Replies never replace workflow evidence.
+Ask a person or managed agent a question with agent_hq_request_decision. Read replies with agent_hq_list_task_decisions. Use agent_hq_create_task for new work and workflow review steps for required sign-off. Agent targets and blocking need delegation authority. Blocking only holds future dispatch. Always finish the current run using its normal workflow contract. Replies never replace workflow evidence.
 
 For directly authorized configuration edits:
 1. Ask only the questions that change the configuration: the unit of work, roles, handoffs, evidence and exceptions.

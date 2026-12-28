@@ -1,4 +1,4 @@
-# Workflow creation and task requests
+# Workflow creation and task questions
 
 ## Validate a workflow before creating it
 
@@ -20,24 +20,28 @@ Inspect the returned `normalized` definition, sample paths, warnings and assignm
 
 A changed definition or assignment requires another review. Reusing a key for different input or creating an existing workflow type returns HTTP 409. Callers without operator access cannot create workflows through this endpoint.
 
-## Task requests
+<a id="task-requests"></a>
 
-Open **Requests → New request** on a task. Task readers can see the request and reply. A named recipient limits who can respond, not who can read it.
+## Task questions
 
-| Request | Delivery | What closes it |
-| --- | --- | --- |
-| Question for a person | Choose an eligible person or any task editor. | An authorized person answers on the task. |
-| Question for an agent | A separate managed Codex or Claude Code run uses the agent's published configuration and normal tools. The agent uses its configured working directory or agent workspace. Use **View in Chat** on the request to open the recorded run. The source task keeps its current owner. | The dispatcher records the successful run's final text, up to 4,000 characters. |
-| Work | A linked task starts in the source workflow's configured entry state and inherits its task type. Choose a person or an agent routed to that step. | A terminal status on the linked task returns the status and latest note. Check the status to distinguish success from other terminal outcomes. |
-| Approval | A human reviews the prompt. | Approve, decline or request changes. This does not authorize execution or satisfy a workflow evidence requirement. |
+On a task, open **Questions → Ask a question**. Choose a person, any task editor, or an eligible agent. Task readers can see the question and answer. Naming a recipient limits who can respond.
+
+- **Ask a person** when you need a one-off decision. An authorized person replies on the task.
+- **Ask an agent** for information. A managed Codex or Claude Code run uses the agent’s published configuration, normal tools and configured working directory or workspace. The task keeps its current owner. The dispatcher records the successful run’s final answer, up to 4,000 characters.
+- **Create a task** for separate work. Use the normal task form or `agent_hq_create_task`.
+- **Route recurring reviews through the workflow**. For example, add an Awaiting review status and a rule assigning that task type and status to a person. A reply to a question cannot grant execution permission or satisfy workflow evidence requirements.
+
+Existing approvals, handoffs and work requests keep their original labels, links and resolution actions. A linked task can still return its final status and latest note. New requests are limited to questions.
 
 ### Run history in Chat
 
-Chat labels assigned work **Task**, an agent question **Request**, and a conversation with the agent **Direct**. Select a request to see its question, source task, status and recorded transcript. If launch failed before any output, the run shows a failure notice. The source task links to the run and the run links back.
+Chat labels assigned work **Task**, an agent question **Question**, and a conversation with the agent **Direct**. Use **View in Chat** on a question to see its source task, run status and recorded transcript. If launch failed before any output, the run shows a failure notice. A question answered by a person has no agent run.
 
-The dispatcher records the question prompt using the same context format as task runs. The agent receives the question and the selected snapshot, without taking a task assignment or resuming a direct chat. Its final answer goes back to the request. The transcript is read-only. Ask a follow-up from the source task to choose what to share again. A human approval or reply has no agent run. Linked work follows the normal task route.
+The dispatcher uses the same context format as task runs. The agent receives the question and the selected snapshot without taking ownership of the task or resuming a direct chat. The transcript is read-only. Ask a follow-up on the source task to choose what to share again.
 
-**Include task context** starts on when you select a recipient for linked work or ask an agent a question. By default it shares the task ID, title (up to 500 characters), description (up to 4,000 characters) and status. Notes start off. Choose **Customize** to change the fields.
+### Context and timing
+
+**Include task context** starts on when you ask an agent. By default it shares the task ID, title (up to 500 characters), description (up to 4,000 characters) and status. Notes start off. Choose **Customize** to change the fields.
 
 | Task notes | What gets shared |
 | --- | --- |
@@ -47,23 +51,23 @@ The dispatcher records the question prompt using the same context format as task
 
 You can also select previous run summaries, attachment references (name, type, size and ID only), related tasks in the same workflow, and prior requests and replies. Run summaries require run history access. Attachment references require file access. Request notes can repeat information selected under previous requests.
 
-Open **Preview context** to check the fields and size before sending. If selected content changes, review the refreshed preview and send again. The snapshot is fixed at send time. The request form rejects selections larger than 192 KiB and lets you choose fewer fields. Long histories can increase agent usage.
+Open **Preview context** to check the fields and size before sending. If selected content changes, review the refreshed preview and send again. The snapshot is fixed at send time. The question form rejects selections larger than 192 KiB and lets you choose fewer fields. Long histories can increase agent usage.
 
-Linked work always identifies its source task. The snapshot becomes part of the linked task description and is visible to its readers. For an agent question the snapshot goes into the separate run. The question asks the agent to answer without acting and leaves its tool permissions unchanged.
+The question asks the agent to answer without acting and leaves its tool permissions unchanged.
 
-**Wait for a response** holds future automatic dispatch on the source task. Running work continues. All blocking requests must close before the next normal dispatch. Workflow state, manual pauses, other dependencies, published profiles and routing still apply. There is no automatic status transition or forced restart. Failed questions remain pending with an error. Cancel and ask again to retry. Cancelling removes the request hold and keeps the linked task or existing run intact.
+**Wait for an answer before the next run** holds future automatic dispatch on the source task. Running work continues. All blocking requests must close before the next normal dispatch. Workflow state, manual pauses, other dependencies, published profiles and routing still apply. There is no automatic status transition or forced restart. Failed questions remain pending with an error. Cancel and ask again to retry. Cancelling releases the hold. An agent run already in progress continues.
 
 Agent questions require active execution approvals for the workflow and the agent runtime, plus a configured working directory or workspace. Agent HQ checks these before saving the request and rechecks them at launch. A project membership alone does not grant execution approval.
 
-The dispatcher checks pending requests on its regular pass. Questions for busy agents wait for availability and an active workflow. The next routed task prompt includes up to eight recent requests and responses, with older entries abbreviated. The request history preserves the full stored replies. Existing handoffs retain their complete and decline actions.
+The dispatcher checks pending requests on its regular pass. Questions for busy agents wait for availability and an active workflow. The next routed task prompt includes up to eight recent requests and responses, with older entries abbreviated. The task history preserves the full stored replies.
 
 ### API and permissions
 
 - `GET /api/v1/decisions` lists visible requests. Filter by `recipient=me`, `status=pending` or `status=resolved`.
-- `GET /api/v1/decisions/task/{taskId}` reads one task. Signed-in users can add `include_options=1` for eligible agents, available actions and a link to the source of delegated work.
-- `POST /api/v1/decisions/task/{taskId}` accepts `kind`, `prompt`, optional `recipient_id` (person) or `recipient_agent_id`, and an optional stable `request_key`. Both `include_context` and `blocking` default to false. Work requires exactly one recipient. The legacy `handoff` kind is still accepted.
+- `GET /api/v1/decisions/task/{taskId}` reads one task. Signed-in users can add `include_options=1` for eligible agents, context access and wait permissions.
+- `POST /api/v1/decisions/task/{taskId}` accepts `prompt`, optional `recipient_id` (person) or `recipient_agent_id`, and an optional stable `request_key`. Omit `kind` or send `"question"`. Other kinds return HTTP 400. Both `include_context` and `blocking` default to false. Only questions for agents can include a context snapshot.
 - With `include_context: true`, the optional `context_options` object accepts `title_description` and `status` (default true), `notes` (`none`, `recent` or `all`), and `run_summaries`, `attachments`, `related_tasks` and `requests` (default false). Select at least one field. Omitting `context_options` keeps the original excerpt.
 - People with assignment and note permissions can POST the options object directly to `/api/v1/decisions/task/{taskId}/context-preview`. It returns `context`, `bytes` and `digest` without writing a request. Pass the digest as `context_digest` on creation to detect changes (HTTP 409). Oversize selections return HTTP 413.
-- `POST /api/v1/decisions/{id}/resolve` accepts human actions. Only the linked run or task can supply an agent answer or work result. A requester with note access, eligible editor or owner can cancel a question or work request with `{"action":"cancelled"}`.
-- People need note permission to ask, assignment permission to target an agent, creation and assignment permissions for work, and edit permission to hold dispatch. Named human replies require the named editor or an owner/operator.
-- MCP agents need task-note access. The additional `tasks.delegate_requests` capability enables agent targets, holds and delegation. Work also requires task creation or project task management. Agents cannot resolve requests through the human endpoint.
+- `POST /api/v1/decisions/{id}/resolve` accepts human actions. Only the linked agent run can supply its answer. A requester with note access, an eligible editor or an owner can cancel a question with `{"action":"cancelled"}`.
+- People need note permission to ask, assignment permission to target an agent, and edit permission to hold dispatch. Named human replies require the named editor or an owner/operator.
+- MCP agents need task-note access. The additional `tasks.delegate_requests` capability enables agent targets and holds. Agents cannot resolve requests through the human endpoint.

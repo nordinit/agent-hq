@@ -57,10 +57,8 @@ export interface RequestOptions {
   origin?: { id: number; task_id: number };
   context_access?: { run_summaries: boolean; attachments: boolean };
   ask_agent: boolean;
-  work: boolean;
   wait: boolean;
-  entry_status: string | null;
-  agents: { id: number; name: string; question: boolean; work: boolean }[];
+  agents: { id: number; name: string; question: boolean }[];
 }
 export interface DecisionPage {
   request_options?: RequestOptions;

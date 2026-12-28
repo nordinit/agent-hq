@@ -34,24 +34,26 @@ function Respond({ decision, onResolved }: { decision: Decision; onResolved: (me
     setError('');
     try {
       await postDecision('/' + decision.id + '/resolve', { action, response: response || undefined });
-      onResolved('Request #' + decision.id + ' saved in task notes.');
+      onResolved(kinds[decision.kind] + ' #' + decision.id + ' saved in task notes.');
     } catch (e) {
       setBusy(false);
       if (e instanceof ApiError && [403, 404, 409].includes(e.status)) {
-        onResolved(e.status === 409 ? 'This request has already been answered. Showing the latest requests.' : e.message);
+        onResolved(e.status === 409 ? 'Someone already responded. Showing the latest reply.' : e.message);
         return;
       }
       setError(e instanceof Error ? e.message : 'Unable to respond.');
     }
   }
 
+  const actionLabel = (value: Action) => value === 'cancelled' && decision.kind === 'question'
+    ? 'Cancel question' : actions[value][0];
   const available: Action[] = decision.can_resolve ? [...choices[decision.kind]] : [];
   if (decision.can_cancel) available.push('cancelled');
   if (!action) return (
     <div className="flex flex-wrap gap-2">
       {available.map((value, index) => (
         <button key={value} type="button" onClick={() => setAction(value)} className={index === 0 && value !== 'cancelled' ? primary : secondary}>
-          {value === 'answered' ? 'Reply' : actions[value][0]}
+          {value === 'answered' ? 'Reply' : actionLabel(value)}
         </button>
       ))}
     </div>
@@ -66,14 +68,16 @@ function Respond({ decision, onResolved }: { decision: Decision; onResolved: (me
       </label>
       <p className="text-xs leading-relaxed text-slate-400">
         {action === 'cancelled'
-          ? 'Closes this request and removes its hold. Any existing linked task or running agent continues.'
-          : decision.blocking ? 'This releases the request hold. Other workflow rules still apply.'
+          ? decision.kind === 'question'
+            ? 'Closes this question and releases any hold. A running agent continues.'
+            : 'Closes this request and releases its hold. The linked task continues.'
+          : decision.blocking ? 'This releases the hold on the next run. Other workflow rules still apply.'
           : 'Your response will be visible to task readers and included in the next run.'}
       </p>
       {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={busy} className={primary}>
-          {busy ? 'Saving…' : actions[action][0]}
+          {busy ? 'Saving…' : actionLabel(action)}
         </button>
         <button type="button" disabled={busy} className={secondary} onClick={() => { setAction(undefined); setError(''); }}>
           Cancel
