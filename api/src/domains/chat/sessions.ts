@@ -169,8 +169,8 @@ export async function listChatSessions(
       lm.content AS last_message,
       lm.role AS last_role
     FROM canonical_sessions cs
-    LEFT JOIN chat_messages lm ON lm.id = (
-      SELECT cm_last.id
+    LEFT JOIN LATERAL (
+      SELECT cm_last.content, cm_last.role
       FROM chat_messages cm_last
       WHERE (
         (cs.instance_id IS NOT NULL AND cm_last.instance_id = cs.instance_id)
@@ -179,7 +179,7 @@ export async function listChatSessions(
       AND cm_last.agent_id = cs.agent_id AND ${previewTenant.sql}
       ORDER BY cm_last.timestamp DESC
       LIMIT 1
-    )
+    ) lm ON TRUE
     ORDER BY cs.last_activity DESC
   `, agentId, agentId, instanceId, instanceId, projectId, projectId, ...canonicalTenant.params, queryLimit, ...previewTenant.params) as Array<Record<string, unknown>>;
 
@@ -190,15 +190,18 @@ export async function listChatSessions(
   const hasDurableRunId = cols.includes('durable_run_id');
 
   const params: unknown[] = [];
-  const filters: string[] = [];
+  const messageFilters: string[] = [];
   if (agentId) {
-    filters.push('cm.agent_id = ?');
+    messageFilters.push('cm.agent_id = ?');
     params.push(agentId);
   }
   if (instanceId) {
-    filters.push('cm.instance_id = ?');
+    messageFilters.push('cm.instance_id = ?');
     params.push(instanceId);
   }
+  // Apply narrow lookups inside the materialized step. Excluding indexed sessions
+  // first avoids rechecking ownership for every message in their transcripts.
+  const filters: string[] = [];
   if (projectId) {
     filters.push(sharedDirectChats
       ? `(t.project_id = ? OR (ji.task_id IS NULL AND ${memberAgent('cm.agent_id')}))`
@@ -212,12 +215,6 @@ export async function listChatSessions(
     params.push(...rawTenant.params);
   }
   filters.push(ordinarySession);
-  filters.push(`NOT EXISTS (
-    SELECT 1
-    FROM sessions sx
-    WHERE sx.agent_id = cm.agent_id AND ((cm.instance_id IS NOT NULL AND sx.instance_id = cm.instance_id)
-       OR (${hasSessionKey ? 'cm.session_key IS NOT NULL AND cm.session_key != \'\' AND sx.external_key = cm.session_key' : '0'}))
-  )`);
   params.push(rawLimit);
 
   const rawWhere = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
@@ -235,7 +232,20 @@ export async function listChatSessions(
     : `${hasJobInstanceDurableRunId ? 'MAX(ji_durable_run_id)' : 'NULL'} AS durable_run_id`;
 
   const rawRows = await db.all(`
-    WITH raw_source AS (
+    WITH uncatalogued AS MATERIALIZED (
+      SELECT cm.id, cm.agent_id, cm.instance_id, cm.role, cm.content, cm.timestamp
+        ${hasSessionKey ? ', cm.session_key' : ''}
+        ${hasDurableRunId ? ', cm.durable_run_id' : ''}
+        ${cols.includes('tenant_id') ? ', cm.tenant_id' : ''}
+      FROM chat_messages cm
+      WHERE ${messageFilters.length ? messageFilters.join(' AND ') + ' AND' : ''} NOT EXISTS (
+        SELECT 1 FROM sessions sx WHERE sx.agent_id = cm.agent_id AND sx.instance_id = cm.instance_id
+      )
+      ${hasSessionKey ? `AND NOT EXISTS (
+        SELECT 1 FROM sessions sx WHERE sx.agent_id = cm.agent_id AND cm.session_key <> '' AND sx.external_key = cm.session_key
+      )` : ''}
+    ),
+    raw_source AS (
       SELECT
         cm.id,
         cm.instance_id, ji.run_stage, ji.task_id, ji.status AS run_status,
@@ -258,7 +268,7 @@ export async function listChatSessions(
           ELSE 'none'
         END AS project_source,
         ${sessionKeyGroupBy} AS session_group_key
-      FROM chat_messages cm
+      FROM uncatalogued cm
       LEFT JOIN agents a ON a.id = cm.agent_id
       LEFT JOIN job_instances ji ON ji.id = cm.instance_id
       LEFT JOIN tasks t ON t.id = ji.task_id

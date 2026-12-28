@@ -158,6 +158,30 @@ describe('GET /api/v1/chat/sessions', () => {
     });
   });
 
+  it('deduplicates by either instance or session key and preserves the latest preview for legacy chats', async () => {
+    await db.exec(`
+      INSERT INTO agents (id, tenant_id, name, session_key) VALUES (1, 1, 'Atlas', 'agent:atlas:main');
+      INSERT INTO job_instances (id, tenant_id, agent_id, session_key, status)
+        VALUES (33, 1, 1, 'current', 'done');
+      INSERT INTO sessions (id, tenant_id, external_key, runtime, agent_id, instance_id, status, title)
+        VALUES (1, 1, 'current', 'openclaw', 1, 33, 'completed', 'Atlas run');
+      INSERT INTO chat_messages (id, tenant_id, agent_id, instance_id, session_key, role, content, timestamp)
+        VALUES ('m1', 1, 1, 33, 'old-key', 'assistant', 'Run answer', '2026-05-01T12:00:00Z'),
+               ('m2', 1, 1, NULL, 'current', 'user', 'By key only', '2026-05-01T11:59:00Z'),
+               ('m3', 1, 1, NULL, 'legacy', 'user', 'Question', '2026-05-01T11:55:00Z'),
+               ('m4', 1, 1, NULL, 'legacy', 'assistant', 'Answer', '2026-05-01T11:56:00Z');
+    `);
+    const app = express();
+    app.use('/api/v1/chat', chatRouter);
+    const res = await getJson(app, '/api/v1/chat/sessions?agent_id=1');
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(2);
+    expect(res.body).toEqual(expect.arrayContaining([
+      expect.objectContaining({ instance_id: 33, session_key: 'current', last_message: 'Run answer' }),
+      expect.objectContaining({ session_key: 'legacy', message_count: 2, last_role: 'assistant', last_message: 'Answer' }),
+    ]));
+  });
+
   it('does not infer project metadata from a task when the canonical session is unassigned', async () => {
     await db.run(`INSERT INTO agents (id, tenant_id, name, session_key) VALUES (1, 1, 'Atlas', 'agent:atlas:main')`);
     await seedProject(9, 'Backend Bugs');
