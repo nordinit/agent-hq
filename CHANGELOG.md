@@ -9,6 +9,8 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Added
 
 - [Task questions](docs/workflow-creation.md#task-questions) for people and agents. Both Pending and Resolved totals stay visible as you switch tabs. Choose what context an agent receives, follow the run in Chat, and optionally wait for an answer before the next run.
@@ -17,7 +19,7 @@ change the API, the database schema, or configuration; when it does, its entry s
 ### Changed
 
 - Before updating from 0.2.2, back up PostgreSQL and apply the included migrations 76, 77, 79, 80 and 81 in order.
-
+- Updated Hono to 4.13.26 and tightened webhook acknowledgement handling for external workers.
 - All task field types, including URLs and multiline text, can be used for **Unique key** and **Check on reuse**. Migration 76 supports long values and keeps existing rules intact. Apply it before updating the API.
 
 ## [0.2.2] - 2026-12-17
@@ -195,7 +197,8 @@ migration from the preview database.
   each waiting change next to the approved setup and approve it.
 - Updated the locked versions of `cross-spawn` and `ws` to address dependency advisories. CI audits the API and UI lockfiles on each run.
 
-[Unreleased]: https://github.com/nordinit/agent-hq/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/nordinit/agent-hq/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/nordinit/agent-hq/releases/tag/v0.3.0
 [0.2.2]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.2
 [0.2.1]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.1
 [0.2.0]: https://github.com/nordinit/agent-hq/releases/tag/v0.2.0

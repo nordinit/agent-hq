@@ -4,6 +4,7 @@ import type { Db } from '../db/adapter/types';
 import { getDb } from '../db/client';
 import { getMcpIdentityFromRequest, isTrustedMcpIdentity, resolveEffectiveAgentMcpPermissionState } from '../lib/mcpApiAuth';
 import { fail } from '../domains/people/accounts';
+import { requireNumericId } from '../lib/routeParams';
 import { OPERATOR_ACTOR } from '../lib/operatorActor';
 import { access, positive } from './people';
 import {
@@ -11,6 +12,8 @@ import {
 } from '../domains/decisions/model';
 
 const router = Router();
+router.param('id', requireNumericId);
+router.param('taskId', requireNumericId);
 
 async function viewer(db: Db, req: Request, allowAgent: boolean): Promise<Viewer> {
   const agent = getMcpIdentityFromRequest(req);

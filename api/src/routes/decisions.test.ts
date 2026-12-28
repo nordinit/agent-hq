@@ -117,6 +117,8 @@ it('records one decision and two notes through concurrent retries, without chang
 
 it('enforces correct responses, tenant isolation, unkeyed retries and request field limits', async () => {
   expect((await api('decisions/task/23', question)).status).toBe(404);
+  expect((await api('decisions/task/not-a-task', question)).data).toMatchObject({ code: 'invalid_id' });
+  expect((await api('decisions/not-an-id/resolve', { action: 'cancelled' })).data).toMatchObject({ code: 'invalid_id' });
   expect((await api('decisions/task/21', { ...question, requested_by: 'operator' })).status).toBe(400);
   expect((await api('decisions/task/21', { ...question, prompt: ' '.repeat(10) })).status).toBe(400);
   expect((await api('decisions/task/21', { ...question, prompt: 'x'.repeat(2001) })).status).toBe(400);
@@ -271,6 +273,15 @@ it('counts both tabs for the visible task across pages, holds, replies and cance
   expect((await read('limit=1')).data).toMatchObject({ total: 3, counts });
   expect((await read('status=pending&recipient=me')).data).toMatchObject({
     total: 0, counts: { pending: 0, resolved: 1 }, decisions: [],
+  });
+  // The same user cannot see the other project's pending question.
+  const across = (query: string) => api('decisions?include_options=1&limit=0&' + query, undefined, reviewer.token);
+  expect((await across('status=pending')).data).toEqual({ total: 1, counts, decisions: [] });
+  expect((await across('status=resolved&recipient=me')).data).toEqual({
+    total: 1, counts: { pending: 0, resolved: 1 }, decisions: [],
+  });
+  expect((await api('decisions?include_options=1&limit=0')).data).toEqual({
+    total: 4, counts: { pending: 2, resolved: 2 }, decisions: [],
   });
 });
 

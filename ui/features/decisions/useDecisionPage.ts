@@ -24,7 +24,7 @@ export function useDecisionPage({ taskId, status, mine, pageSize }: {
     const controller = new AbortController();
     request.current = controller;
     const query = new URLSearchParams({ status, limit: String(pageSize), offset: String(page * pageSize) });
-    if (taskId) query.set('include_options', '1');
+    query.set('include_options', '1');
     if (mine) query.set('recipient', 'me');
     try {
       const view = await apiFetch<DecisionPage>(decisionsApi + (taskId ? '/task/' + taskId : '') + '?' + query, {

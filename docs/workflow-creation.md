@@ -65,7 +65,7 @@ The dispatcher checks pending requests on its regular pass. Questions for busy a
 
 ### API and permissions
 
-- `GET /api/v1/decisions` lists visible requests. Filter by `recipient=me`, `status=pending` or `status=resolved`.
+- `GET /api/v1/decisions` lists visible requests. Filter by `recipient=me`, `status=pending` or `status=resolved`. Add `include_options=1` for both status counts across the tasks you can see.
 - `GET /api/v1/decisions/task/{taskId}` reads one task. Signed-in users can add `include_options=1` for eligible agents, context access, wait permissions and `counts.pending` and `counts.resolved`. Both counts respect the recipient filter. `total` applies to the selected status.
 - `POST /api/v1/decisions/task/{taskId}` accepts `prompt`, optional `recipient_id` (person) or `recipient_agent_id`, and an optional stable `request_key`. Omit `kind` or send `"question"`. Other kinds return HTTP 400. Both `include_context` and `blocking` default to false. Only questions for agents can include a context snapshot.
 - With `include_context: true`, the optional `context_options` object accepts `title_description` and `status` (default true), `notes` (`none`, `recent` or `all`), and `run_summaries`, `attachments`, `related_tasks` and `requests` (default false). Select at least one field. Omitting `context_options` keeps the original excerpt.

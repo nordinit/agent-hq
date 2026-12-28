@@ -139,13 +139,16 @@ export async function listDecisions(db: Db, viewer: Viewer, filter: z.infer<type
   const scope = ' WHERE ' + conditions.join(' AND ');
   const where = scope + (filter.status === 'pending' ? ' AND d.action IS NULL'
     : filter.status === 'resolved' ? ' AND d.action IS NOT NULL' : '');
-  const counts = filter.include_options && task && !viewer.agent
+  const counts = filter.include_options && !viewer.agent
     ? await db.get<{ pending: number; resolved: number }>(
       'SELECT count(*) FILTER (WHERE d.action IS NULL) AS pending, count(d.action) AS resolved' + from + scope, ...params)
     : undefined;
   const total = counts ? (filter.status ? counts[filter.status] : counts.pending + counts.resolved)
     : await db.value<number>('SELECT count(*)' + from + where, ...params);
-  const options = counts && task ? { counts, request_options: await requestOptions(db, viewer, task) } : {};
+  const options = {
+    ...(counts && { counts }),
+    ...(counts && task && { request_options: await requestOptions(db, viewer, task) }),
+  };
   if (!filter.limit || !total) return { total: total ?? 0, decisions: [], ...options };
   const page = await db.all<Decision & Scope>(`SELECT ${columns}, t.title AS task_title, t.status AS task_status,
     t.project_id,t.workflow_id,p.name AS project_name,w.name AS workflow_name,coalesce(r.name,a.name) AS recipient_name,
