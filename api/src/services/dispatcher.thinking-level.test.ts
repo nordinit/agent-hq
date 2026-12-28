@@ -809,7 +809,7 @@ describe('runDispatcher thinking-level routing', () => {
     expect(first.dispatched).toBe(0);
     expect(first.skipped).toBe(1);
     expect(second.dispatched).toBe(0);
-    expect(second.skipped).toBe(1);
+    expect(second.skipped).toBe(0);
 
     const task = await db.get(`SELECT status, failure_detail, previous_status FROM tasks WHERE id = 932`) as Record<string, unknown>;
     expect(task.status).toBe('ready');
@@ -852,8 +852,8 @@ describe('runDispatcher thinking-level routing', () => {
     await db.run(`INSERT INTO workflow_task_routing_rules (tenant_id, workflow_id, project_id, workflow_type, task_type, status, agent_id, priority)
       VALUES (1, 10, 86, 'dev', 'backend', 'ready', 2, 5)`);
 
-    // Failures before instance creation keep retrying beyond the old limit,
-    // including workflows that ignore the startup-failure status event.
+    // A permanent setup error holds immediately even if a fallback is available.
+    expect(await db.value("SELECT dispatch_retry->>'hold' FROM tasks WHERE id = 932")).toBe('setup');
     for (let attempt = 3; attempt <= 6; attempt += 1) {
       await db.run("UPDATE tasks SET dispatched_at = '2000-01-01 00:00:00' WHERE id = 932");
       await runDispatcher(db, 86);
@@ -861,10 +861,10 @@ describe('runDispatcher thinking-level routing', () => {
     const retrying = await db.get<{ retry_count: number; paused_at: string | null; status: string }>(
       'SELECT retry_count, paused_at, status FROM tasks WHERE id = 932',
     );
-    expect(retrying).toEqual({ retry_count: 6, status: 'ready', paused_at: null });
+    expect(retrying).toEqual({ retry_count: 1, status: 'ready', paused_at: null });
     // A second dispatcher pass must honor the persisted cooldown.
     expect((await runDispatcher(db, 86)).dispatched).toBe(0);
-    expect((await db.get('SELECT count(*) AS n FROM task_notes WHERE task_id = 932') as { n: number }).n).toBe(6);
+    expect((await db.get('SELECT count(*) AS n FROM task_notes WHERE task_id = 932') as { n: number }).n).toBe(1);
 
     await teardownTestDb();
   });
@@ -874,9 +874,9 @@ describe('runDispatcher thinking-level routing', () => {
     { attemptsBefore: 2, mapping: 'absent' },
     { attemptsBefore: 2, mapping: 'ignore' },
     { attemptsBefore: 2, mapping: 'status' },
-    { attemptsBefore: 4, mapping: 'ignore' },
+    { attemptsBefore: 3, mapping: 'ignore' },
     { attemptsBefore: 20, mapping: 'ignore' },
-  ])('keeps retrying with capped backoff and $mapping mapping after $attemptsBefore failures', async ({ attemptsBefore, mapping }) => {
+  ])('bounds retries with $mapping mapping after $attemptsBefore failures', async ({ attemptsBefore, mapping }) => {
     jest.clearAllMocks();
 
     const db = await setupTestDb();
@@ -900,6 +900,7 @@ describe('runDispatcher thinking-level routing', () => {
       mapping, mapping === 'status' ? 'ready' : null);
     }
     const expectedAttempts = attemptsBefore + 1;
+    const held = expectedAttempts >= 4;
 
     const { createTaskWorktree } = jest.requireMock('./worktreeManager') as { createTaskWorktree: jest.Mock };
     createTaskWorktree.mockReturnValue({
@@ -936,7 +937,7 @@ describe('runDispatcher thinking-level routing', () => {
       return row.retry_count === expectedAttempts
         && row.active_instance_id === null
         && Number(row.note_count) === 1
-        && Number(row.notification_count) === 1
+        && Number(row.notification_count) === (held ? 1 : 0)
         && row.instance_status === 'failed'
         && row.instance_error === 'Gateway connect timeout';
     }, 'all durable task #444 dispatch failure effects');
@@ -966,8 +967,8 @@ describe('runDispatcher thinking-level routing', () => {
     const note = await db.get(`SELECT content FROM task_notes WHERE task_id = 444 ORDER BY id DESC LIMIT 1`) as { content: string };
     expect(note.content).toContain(`Summary: Dispatch startup failed after routing matched Cinder (attempt ${expectedAttempts})`);
     const delaySeconds = dispatchFailureBackoffSeconds(expectedAttempts);
-    expect(delaySeconds).toBe(Math.min(expectedAttempts * 120, 600));
-    expect(note.content).toContain(`Automatic dispatch can retry after ${delaySeconds} seconds`);
+    expect(delaySeconds).toBe(expectedAttempts === 1 ? 120 : 1800);
+    expect(note.content).toContain(held ? 'Automatic dispatch is held for review' : `Automatic dispatch can retry after ${delaySeconds} seconds`);
     expect(note.content).toContain('Result: partial');
     expect(note.content).toContain('Evidence: workflow_event=dispatch_startup_failed');
     expect(note.content).toContain('legacy_outcome=infra_failed');
@@ -991,17 +992,20 @@ describe('runDispatcher thinking-level routing', () => {
       expect((await runDispatcher(db, 86)).dispatched).toBe(0);
       await db.run('UPDATE tasks SET paused_at = NULL, pause_reason = NULL WHERE id = 444');
 
-      // A subsequent pass uses the stored count/timestamp, and succeeds exactly
-      // at the deadline even after far more than three startup failures.
+      // An expired deadline cannot release a hold.
+      expect(await db.value("SELECT dispatch_retry->>'hold' FROM tasks WHERE id = 444")).toBe(held ? 'retry_limit' : null);
       dispatchMock.mockResolvedValue({ runId: 'recovered-run-444' });
-      expect((await runDispatcher(db, 86)).dispatched).toBe(1);
+      expect((await runDispatcher(db, 86)).dispatched).toBe(held ? 0 : 1);
     } finally {
       clock.mockRestore();
     }
-    await waitFor(async () => (await db.value('SELECT retry_count FROM tasks WHERE id = 444')) === 0, 'successful dispatch resets failure streak');
-    await new Promise<void>(resolve => setImmediate(resolve));
-    expect(dispatchMock).toHaveBeenCalledTimes(2);
-    expect(await db.value('SELECT count(*) FROM job_instances WHERE task_id = 444')).toBe(2);
+    if (!held) {
+      const active = await db.value<number>('SELECT active_instance_id FROM tasks WHERE id = 444');
+      await waitForInstanceDispatchPersistence(db, active!);
+    }
+    expect(await db.value('SELECT retry_count FROM tasks WHERE id = 444')).toBe(expectedAttempts);
+    expect(dispatchMock).toHaveBeenCalledTimes(held ? 1 : 2);
+    expect(await db.value('SELECT count(*) FROM job_instances WHERE task_id = 444')).toBe(held ? 1 : 2);
     await teardownTestDb();
   });
 

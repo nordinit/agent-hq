@@ -77,7 +77,7 @@ export interface PermissionItem {
 export const approvalsClient = {
   permissionReviews: () => apiFetch<{items:PermissionItem[]}>('/api/v1/execution/permission-reviews'),
   decidePermission: (input:{agent_id:number;key:string;revision:string;decision:'approve'|'deny'|'dismiss'}) =>
-    apiFetch<{retry:{task_id:number;instance_id:number}|null}>('/api/v1/execution/permission-reviews',{method:'POST',body:JSON.stringify(input)}),
+    apiFetch<{retry:{task_id:number;instance_id:number;dispatch_hold?:boolean}|null}>('/api/v1/execution/permission-reviews',{method:'POST',body:JSON.stringify(input)}),
   getApprovals: (agentId?: number) =>
     apiFetch<{ agents: AgentApprovals[] }>(`/api/v1/execution/approvals${agentId ? `?agent_id=${agentId}` : ''}`),
   getMcpServerReview: (agentId: number, serverId: number) =>

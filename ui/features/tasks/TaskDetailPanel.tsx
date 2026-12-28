@@ -422,6 +422,8 @@ function RelatedTasksSection({
 export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onCancel, onPause, onUnpause, variant = 'panel' }: Props) {
   const isPage = variant === 'page';
   const [assigneeError,setAssigneeError]=useState('');
+  const [retryError, setRetryError] = useState('');
+  const [retryPending, setRetryPending] = useState(false);
   const [localTask, setLocalTask] = useState<Task>(task);
   const [notesVersion, setNotesVersion] = useState(0);
   const [mode, setMode] = useState<'view' | 'edit'>('view');
@@ -770,6 +772,42 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
           paused
         </span>
       )}
+    </div>
+  );
+
+  const retry = localTask.dispatch_retry;
+  const retryBanner = retry && !localTask.active_instance_id && (
+    <div className="rounded-lg border border-amber-600/40 bg-amber-900/20 px-3 py-2.5 text-xs text-amber-200 space-y-1">
+      <p className="font-semibold">{retry.hold ? 'Automatic dispatch held' : retry.granted ? 'One retry authorized' : 'Waiting to retry'}</p>
+      <p>{retry.code.replaceAll('_', ' ')} · {retry.count} consecutive {retry.count === 1 ? 'failure' : 'failures'}</p>
+      <p>
+        {retry.firstInstanceId !== retry.instanceId && <>
+          <Link className="underline" href={`/chat?agentId=${retry.firstAgentId}&instanceId=${retry.firstInstanceId}`}>First run #{retry.firstInstanceId}</Link>
+          {' · '}{formatDateTime(retry.firstAt)}<br />
+        </>}
+        <Link className="underline" href={`/chat?agentId=${retry.agentId}&instanceId=${retry.instanceId}`}>Latest run #{retry.instanceId}</Link>
+        {' · '}{formatDateTime(retry.lastAt)}
+      </p>
+      {!retry.hold && (retry.nextAt || retry.providerUntil) && (
+        <p>Eligible after {formatDateTime(new Date(retry.nextAt ?? retry.providerUntil!).toISOString())}</p>
+      )}
+      {retry.hold === 'review_required' ? (
+        <p>Check the work already performed and record its outcome before continuing. Repeating this stage may duplicate an external action.</p>
+      ) : retry.hold && !localTask.paused_at && (
+        <button type="button" className="underline font-semibold disabled:opacity-50" disabled={retryPending}
+          onClick={async () => {
+            setRetryPending(true);
+            setRetryError('');
+            try {
+              setLocalTask((await api.retryDispatchOnce(localTask.id, retry.instanceId)).task);
+            } catch (error) {
+              setRetryError(error instanceof Error ? error.message : 'Could not authorize retry.');
+            } finally {
+              setRetryPending(false);
+            }
+          }}>Retry once</button>
+      )}
+      {retryError && <p role="alert">{retryError}</p>}
     </div>
   );
 
@@ -1396,6 +1434,7 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
                       {titleBlock}
                       {badgesBlock}
                       {pausedBanner}
+                      {retryBanner}
                     </div>
                   </section>
                   {descriptionBlock}
@@ -1530,6 +1569,7 @@ export function TaskDetailPanel({ task, statuses, onClose, onSave, onDelete, onC
               {badgesBlock}
               {detailRows}
               {pausedBanner}
+              {retryBanner}
               {observabilityBlock}
               <NeedsAttentionSection task={localTask} />
               <RuntimeRecoveryBanner recovery={localTask.runtime_recovery} />

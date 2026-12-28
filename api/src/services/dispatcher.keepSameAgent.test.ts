@@ -178,7 +178,7 @@ describe('dispatch during a provider cooldown', () => {
     await db.run('UPDATE tasks SET assigned_agent_id = ?, retry_count = 5, dispatched_at = ? WHERE id = ?',
       DEV_TWO, timestampFromEpochMs(Date.now()), TASK);
     expect(await runDispatcher(db, 86)).toMatchObject({ dispatched: 0, errors: [] });
-    await db.run('UPDATE tasks SET dispatched_at = ? WHERE id = ?', timestampFromEpochMs(Date.now() - 601_000), TASK);
+    await db.run('UPDATE tasks SET dispatched_at = ? WHERE id = ?', timestampFromEpochMs(Date.now() - 1_801_000), TASK);
     expect(await runDispatcher(db, 86)).toMatchObject({ dispatched: 1, errors: [] });
     expect(await dispatchedAgentIds()).toEqual([DEV_TWO, DEV_ONE]);
     const instanceId = await db.value<number>('SELECT active_instance_id FROM tasks WHERE id = ?', TASK);

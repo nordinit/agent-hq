@@ -35,7 +35,7 @@ import { syncAssignedMcpForAgent } from '../runtimes/mcpMaterialization';
 import { getDb } from '../db/client';
 import { loadTaskRecurrenceMetadata } from '../domains/tasks/recurrence';
 import { nowTimestamp, parseTimestamp } from '../lib/timestamps';
-import { dispatchFailureBackoffSeconds } from '../lib/dispatchBackoff';
+import { dispatchFailureBackoffSeconds, recordDispatchFailure, type DispatchRetry } from '../lib/dispatchBackoff';
 import { buildHookSessionKey, resolveRuntimeAgentSlug } from '../lib/sessionKeys';
 import { createDurableRunId, ensureJobInstanceDurableRunId, tableHasColumn as durableTableHasColumn } from '../lib/durableRunIdentity';
 import { insertRuntimeLog, resolveRuntimeTenantId, tenantInsertColumns } from '../lib/runtimeTenantScope';
@@ -154,7 +154,7 @@ function requiredOpenClawMcpToolsByServerName(serverNames: string[]): Record<str
   return Object.fromEntries(entries);
 }
 
-// Startup and runtime failures share one capped, never-ending backoff (lib/dispatchBackoff.ts).
+// Startup and runtime failures share a bounded retry policy (lib/dispatchBackoff.ts).
 export {
   DISPATCH_FAILURE_BACKOFF_SECONDS,
   MAX_DISPATCH_FAILURE_BACKOFF_SECONDS,
@@ -162,11 +162,16 @@ export {
 } from '../lib/dispatchBackoff';
 
 interface DispatchRetryState {
+  dispatch_retry: DispatchRetry | null;
   retry_count: number;
   dispatched_at: string | null;
 }
 
 function dispatchBackoffElapsed(task: DispatchRetryState, now = Date.now()): boolean {
+  const retry = task.dispatch_retry;
+  if (retry?.hold || (retry?.providerUntil ?? 0) > now) return false;
+  if (retry?.granted) return true;
+  if (retry?.nextAt != null) return now >= retry.nextAt;
   if (!task.dispatched_at) return true;
   const lastDispatch = parseTimestamp(task.dispatched_at)?.getTime();
   return lastDispatch != null
@@ -448,26 +453,22 @@ async function persistDispatchStartupFailure(
     reason: string;
     /** The cause the runtime reported for this launch failure, when it named one. */
     failureCode?: RuntimeFailureCode | null;
-    retryCount?: number;
-    expectedInstanceId?: number;
+    expectedInstanceId: number;
     tenantId?: number | null;
   },
 ): Promise<string> {
-  if (params.expectedInstanceId != null) {
-    if (!db.inTransaction) return db.withTransaction(tx => persistDispatchStartupFailure(tx, params));
-    const task = await db.get<{ active_instance_id: number | null; status: string }>(
-      'SELECT active_instance_id, status FROM tasks WHERE id = ? FOR UPDATE', params.taskId);
-    if (!task || task.active_instance_id !== params.expectedInstanceId) return task?.status ?? params.priorStatus;
-    await db.run(`UPDATE job_instances SET status = 'failed', error = ?, completed_at = ?,
-        failure_code = COALESCE(?, failure_code)
-      WHERE id = ? AND status IN ('queued', 'dispatched')`, params.reason, nowTimestamp(), params.failureCode ?? null, params.expectedInstanceId);
-  }
-  // Preparation failures receive the same increasing cooldown as runtime failures.
-  if (params.retryCount == null && await tableHasColumn(db, 'tasks', 'retry_count')) {
-    const retryState = await db.get<{ retry_count: number }>(
-      'SELECT retry_count FROM tasks WHERE id = ?', params.taskId,
-    );
-    params = { ...params, retryCount: (retryState?.retry_count ?? 0) + 1 };
+  if (!db.inTransaction) return db.withTransaction(tx => persistDispatchStartupFailure(tx, params));
+  const task = await db.get<{ active_instance_id: number | null; status: string; workflow_id: number }>(
+    'SELECT active_instance_id, status, workflow_id FROM tasks WHERE id = ? FOR UPDATE', params.taskId);
+  const claim = await db.run(`UPDATE job_instances SET status = 'failed', error = ?, completed_at = ?,
+      failure_code = COALESCE(?, failure_code)
+    WHERE id = ? AND task_id = ? AND status IN ('queued', 'dispatched', 'running')
+      AND runtime_ended_at IS NULL AND lifecycle_outcome_posted_at IS NULL AND task_outcome IS NULL`,
+    params.reason, nowTimestamp(), params.failureCode ?? null, params.expectedInstanceId, params.taskId);
+  if (!claim.changes || !task || task.active_instance_id !== params.expectedInstanceId) return task?.status ?? params.priorStatus;
+  if (task.status !== params.priorStatus || task.workflow_id !== params.workflowId) {
+    await db.run('UPDATE tasks SET active_instance_id = NULL, agent_id = NULL WHERE id = ?', params.taskId);
+    return task.status;
   }
   const classification = classifyDispatchStartupFailure(params.reason, params.failureCode);
   const hasWorkflowEventMappings = await tableHasColumn(db, 'external_event_mappings', 'event_name');
@@ -487,10 +488,15 @@ async function persistDispatchStartupFailure(
   const nextStatus = mapping?.action_kind === 'status' && mapping.action_target
     ? mapping.action_target
     : params.priorStatus;
-  // Workflow mappings still own visible status. Failures never create a runtime
-  // pause; operator pauses and routing gates continue to control eligibility.
-  const retryDelaySeconds = dispatchFailureBackoffSeconds(params.retryCount ?? 1);
-  const nextAction = `${classification.nextAction} Automatic dispatch can retry after ${retryDelaySeconds} seconds when routing is eligible and the task is not paused.`;
+  const permanent = ['permissions', 'runtime sign-in'].includes(classification.category)
+    || /repo_access_mode|repo_path|repo_url|not a git repository|missing origin|repository configuration is required/i.test(params.reason);
+  const retry = await recordDispatchFailure(db, {
+    taskId: params.taskId, instanceId: params.expectedInstanceId, startup: true,
+    code: params.failureCode ?? classification.category, permanent, moved: nextStatus !== params.priorStatus,
+  });
+  const held = retry.hold && (nextStatus === params.priorStatus || retry.hold === 'daily_limit');
+  const nextAction = held ? `${classification.nextAction} Automatic dispatch is held for review.`
+    : `${classification.nextAction} Automatic dispatch can retry after ${retry.backoffSeconds} seconds when routing is eligible and the task is not paused.`;
 
   const failureDetail = [
     'Dispatcher startup failure workflow event',
@@ -543,22 +549,13 @@ async function persistDispatchStartupFailure(
     assignments.push('previous_status = ?');
     values.push(params.priorStatus);
   }
-  if (params.retryCount != null && await tableHasColumn(db, 'tasks', 'retry_count')) {
-    assignments.push('retry_count = ?');
-    values.push(params.retryCount);
-  }
-
   await db.run(`
     UPDATE tasks
     SET ${assignments.join(',\n        ')}
     WHERE id = ?
   `, ...values, params.taskId);
-  if (params.expectedInstanceId != null) {
-    await writeTaskHistory(db, params.taskId, 'dispatcher', 'active_instance_id', params.expectedInstanceId, null);
-  }
-  const attemptSuffix = params.retryCount != null
-    ? ` (attempt ${params.retryCount})`
-    : '';
+  await writeTaskHistory(db, params.taskId, 'dispatcher', 'active_instance_id', params.expectedInstanceId, null);
+  const attemptSuffix = ` (attempt ${retry.retryCount})`;
   const resultLabel = nextStatus === 'stalled' ? 'blocked' : (nextStatus === params.priorStatus ? 'partial' : 'failed');
 
   const startupFailureNoteTenant = await tenantInsertColumns(
@@ -581,7 +578,7 @@ async function persistDispatchStartupFailure(
 
   // MCP recovery owns a single, delayed escalation for the shared agent/gateway incident.
   const recoveringMcp = params.matchedAgentId != null && await getAgentMcpRecovery(db, params.matchedAgentId);
-  if (!recoveringMcp) await recordDispatchStartupFailureNotification(db, {
+  if ((held || nextStatus !== params.priorStatus) && !recoveringMcp) await recordDispatchStartupFailureNotification(db, {
         taskId: params.taskId,
         tenantId: (await resolveRuntimeTenantId(db, { taskId: params.taskId })) ?? params.tenantId ?? null,
         matchedAgentId: params.matchedAgentId,
@@ -964,7 +961,7 @@ async function getAllDispatchableTasks(db: Db, projectId?: number | null, annota
            t.${assignmentColumn} as agent_id,
            ${await tableHasColumn(db, 'tasks', 'tenant_id') ? 't.tenant_id' : 'NULL'} AS tenant_id,
            t.project_id, t.task_type, t.workflow_id, s.name as workflow_name, s.workflow_type,
-           t.created_at, t.story_points, t.active_instance_id, t.retry_count, t.dispatched_at,
+           t.created_at, t.story_points, t.active_instance_id, t.retry_count, t.dispatched_at, t.dispatch_retry,
            ${legacyBlockingCountSelect}
     FROM tasks t
     LEFT JOIN workflows s ON s.id = t.workflow_id
@@ -972,6 +969,8 @@ async function getAllDispatchableTasks(db: Db, projectId?: number | null, annota
       AND t.assigned_person_id IS NULL
       AND t.active_instance_id IS NULL
       AND t.paused_at IS NULL
+      AND (t.dispatch_retry->>'code' IS DISTINCT FROM 'missing_required_outcome'
+           OR t.status = ANY(s.safe_outcome_retry_statuses))
       AND NOT EXISTS (SELECT 1 FROM task_decisions d
         WHERE d.task_id=t.id AND d.tenant_id=t.tenant_id AND d.blocking AND d.action IS NULL)
       AND (t.workflow_id IS NULL OR EXISTS (
@@ -1644,13 +1643,9 @@ async function fireAgentRun(
       ` — sessionKey=${sessionKey} model=${model ?? 'gateway-default'}${runId ? ` runId=${runId}` : ''}`
     );
 
-    // A successful startup ends a startup-failure streak. If this run then dies at runtime,
-    // recordRuntimeFailureBackoff recounts the streak from run history. Only touch the task while
-    // this instance still owns it; a later run must retain its own retry state.
-    await db.run(`UPDATE tasks SET retry_count = 0 WHERE active_instance_id = ? AND retry_count > 0`, instanceId);
-    // Store run handle for audit / future abort
-    await db.run(`UPDATE job_instances SET response = ? WHERE id = ?`, JSON.stringify({ runId }), instanceId);
-
+    // A fast completion may already have saved provider reset metadata.
+    await db.run(`UPDATE job_instances SET response = ? WHERE id = ? AND runtime_ended_at IS NULL AND response IS NULL`,
+      JSON.stringify({ runId }), instanceId);
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     console.error(`[dispatcher] Instance #${instanceId} dispatch failed — ${errorMsg}`);
@@ -1663,29 +1658,15 @@ async function fireAgentRun(
     }
 
     const failureCode = launchFailureCode(err);
-    await db.run(`
-      UPDATE job_instances
-      SET status = 'failed', error = ?, failure_code = COALESCE(?, failure_code),
-          completed_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')
-      WHERE id = ? AND status IN ('dispatched', 'running')
-    `, errorMsg, failureCode, instanceId);
-
-    // Keep retrying startup failures with increasing, capped waits. Persist the
-    // count and failure timestamp so restarting the API cannot bypass the wait.
     const taskRoutingReasonSelect = await tableHasColumn(db, 'tasks', 'routing_reason')
       ? 'routing_reason'
       : 'NULL AS routing_reason';
-    const taskRow = await db.get(`SELECT id, retry_count, ${taskRoutingReasonSelect},
+    const taskRow = await db.get(`SELECT id, ${taskRoutingReasonSelect},
               ${await tableHasColumn(db, 'tasks', 'tenant_id') ? 'tenant_id' : 'NULL'} AS tenant_id,
               project_id, workflow_id, task_type
        FROM tasks
-       WHERE active_instance_id = ?`, instanceId) as { id: number; retry_count: number; routing_reason: string | null; tenant_id: number | null; project_id: number | null; workflow_id: number | null; task_type: string | null } | undefined;
+       WHERE active_instance_id = ?`, instanceId) as { id: number; routing_reason: string | null; tenant_id: number | null; project_id: number | null; workflow_id: number | null; task_type: string | null } | undefined;
 
-    const newRetryCount = (taskRow?.retry_count ?? 0) + 1;
-    console.warn(
-      `[dispatcher] Task (active_instance_id=${instanceId}) dispatch failure` +
-      ` — retry_count=${newRetryCount}, retry backoff=${dispatchFailureBackoffSeconds(newRetryCount)}s.`
-    );
     if (taskRow?.id != null) {
       await persistDispatchStartupFailure(db, {
         expectedInstanceId: instanceId,
@@ -1696,12 +1677,15 @@ async function fireAgentRun(
         priorStatus: taskStatusAtDispatch,
         tenantId: taskRow.tenant_id ?? null,
         projectId: taskRow.project_id ?? null,
-        workflowId: taskRow.workflow_id ?? null,
+        workflowId: modelScope?.workflowId ?? taskRow.workflow_id ?? null,
         taskType: taskRow.task_type ?? null,
         reason: errorMsg,
         failureCode,
-        retryCount: newRetryCount,
       });
+    } else {
+      await db.run(`UPDATE job_instances SET status = 'failed', error = ?, failure_code = COALESCE(?, failure_code),
+        completed_at = ? WHERE id = ? AND status IN ('dispatched', 'running') AND runtime_ended_at IS NULL`,
+      errorMsg, failureCode, nowTimestamp(), instanceId);
     }
   }
 }
@@ -1720,7 +1704,7 @@ async function claimTaskDispatch(db: Db, job: JobRow, task: CandidateTask, routi
     if (!agent?.enabled) return null;
     if (task.project_id != null && !await db.get(
       'SELECT 1 FROM agent_project_memberships WHERE agent_id = ? AND project_id = ?', job.agent_id, task.project_id)) return null;
-    const current = await db.get<CandidateTask>('SELECT * FROM tasks WHERE id = ? FOR UPDATE', task.id);
+    const current = await db.get<CandidateTask & DispatchRetryState>('SELECT * FROM tasks WHERE id = ? FOR UPDATE', task.id);
     if (!current || current.assigned_person_id != null || current.active_instance_id != null || current.status !== task.status
       || current.workflow_id !== task.workflow_id || current.task_type !== task.task_type
       || current.project_id !== task.project_id || current.tenant_id !== task.tenant_id) return null;
@@ -1801,7 +1785,13 @@ async function claimTaskDispatch(db: Db, job: JobRow, task: CandidateTask, routi
     );
 
 
-    return { instanceId, durableRunId, sessionKey, nextTaskStatus };
+    const retry = current.dispatch_retry;
+    if (retry?.granted) {
+      await db.run(`UPDATE tasks SET dispatch_retry = ?::jsonb WHERE id = ?`,
+        JSON.stringify({ ...retry, hold: 'retry_limit', instanceId }), task.id);
+      await writeTaskHistory(db, task.id, 'dispatcher', 'dispatch_retry_consumed', retry.instanceId, instanceId);
+    }
+    return { instanceId, durableRunId, sessionKey, nextTaskStatus, retry };
   });
 }
 
@@ -2098,7 +2088,9 @@ export async function dispatchTaskToJob(
         ...await loadTaskRecurrenceMetadata(db, task.id),
         id: task.id,
         title: task.title,
-        description: task.description,
+        description: claim.retry?.code === 'missing_required_outcome'
+          ? `Outcome recovery for run #${claim.retry.instanceId}. Inspect existing work and report its workflow outcome. Do not repeat the work or external actions. If uncertain, report a blocker.\n\n${task.description}`
+          : task.description,
         priority: task.priority,
         status: task.status,
         workflowName: task.workflow_name ?? null,
@@ -2178,6 +2170,17 @@ export async function dispatchTaskToJob(
           source: job.agent_name ?? job.title,
         });
     return true;
+  } catch (error) {
+    if (claim && !launched) {
+      await persistDispatchStartupFailure(db, {
+        expectedInstanceId: claim.instanceId, taskId: task.id, matchedAgentId: job.agent_id,
+        matchedAgentLabel: job.agent_name ?? job.title, routingReason, priorStatus: task.status,
+        tenantId: task.tenant_id, projectId: task.project_id, workflowId: task.workflow_id,
+        workflowType: task.workflow_type, taskType: task.task_type,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+    throw error;
   } finally {
     try {
       if (claim && !launched) await db.withTransaction(async tx => {
@@ -2356,7 +2359,7 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
         // Do not let another matching route bypass a preparation failure's
         // new cooldown in this same pass.
         const retryState = await db.get<DispatchRetryState>(
-          'SELECT retry_count, dispatched_at FROM tasks WHERE id = ?', task.id,
+          'SELECT retry_count, dispatched_at, dispatch_retry FROM tasks WHERE id = ?', task.id,
         );
         if (retryState && !dispatchBackoffElapsed(retryState)) break;
       }
@@ -2785,7 +2788,7 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
     await db.run(`
       UPDATE job_instances
       SET status = 'failed', error = ?, completed_at = ?, failure_code = COALESCE(?, failure_code)
-      WHERE id = ?
+      WHERE id = ? AND status IN ('queued', 'dispatched', 'running') AND runtime_ended_at IS NULL
     `, errorMsg, nowTimestamp(), launchFailureCode(err), params.instanceId);
 
     await insertRuntimeLog(db, {

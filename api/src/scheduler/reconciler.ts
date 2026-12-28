@@ -441,6 +441,7 @@ async function reconcileMissingLifecycleOutcomeAfterRuntimeEnd(db: Db): Promise<
       t.agent_id,
       t.active_instance_id,
       ji.status AS instance_status,
+      ji.runtime_end_success,
       ji.runtime_ended_at,
       ji.runtime_end_error,
       ji.runtime_end_source,
@@ -451,6 +452,8 @@ async function reconcileMissingLifecycleOutcomeAfterRuntimeEnd(db: Db): Promise<
     WHERE t.paused_at IS NULL
       AND t.status IN (${placeholders})
       AND ji.runtime_ended_at IS NOT NULL
+      AND COALESCE(ji.semantic_outcome_missing, 0) = 0
+      AND ji.runtime_end_success IS DISTINCT FROM 0
       AND ji.lifecycle_outcome_posted_at IS NULL
       AND COALESCE(ji.task_outcome, '') = ''
   `, ...eligibleStatuses) as Array<{
@@ -462,6 +465,7 @@ async function reconcileMissingLifecycleOutcomeAfterRuntimeEnd(db: Db): Promise<
     agent_id: number | null;
     active_instance_id: number;
     instance_status: string | null;
+    runtime_end_success: number | null;
     runtime_ended_at: string;
     runtime_end_error: string | null;
     runtime_end_source: string | null;
@@ -492,7 +496,7 @@ async function reconcileMissingLifecycleOutcomeAfterRuntimeEnd(db: Db): Promise<
             priorTaskStatus: task.status,
             runtimeEnd: {
               source: task.runtime_end_source,
-              success: task.instance_status === 'done' ? true : task.runtime_end_error ? false : null,
+              success: task.runtime_end_success === 1 || task.instance_status === 'done' ? true : task.runtime_end_error ? false : null,
               endedAt: withZ,
               error: task.runtime_end_error,
             },

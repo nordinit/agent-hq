@@ -96,7 +96,7 @@ describe('instance completion lifecycle handoff recovery', () => {
         throw new Error(await response.text());
       }
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toEqual({ ok: true, id: 2045, status: 'done' });
+      await expect(response.json()).resolves.toEqual({ ok: true, id: 2045, status: 'failed' });
 
       const db = getDb();
       const task = await db.get(`SELECT status, previous_status FROM tasks WHERE id = 403`) as {
@@ -119,7 +119,7 @@ describe('instance completion lifecycle handoff recovery', () => {
         task_outcome: string | null;
       };
       expect(instance).toEqual({
-        status: 'done',
+        status: 'failed',
         runtime_end_success: 1,
         runtime_end_error: 'Runtime ended without required lifecycle outcome',
         lifecycle_handoff_status: 'missing',

@@ -58,6 +58,9 @@ export async function emitTaskEvent(db: Db, input: TaskEventInput): Promise<void
           agentId: input.agentId,
           projectId: input.projectId,
         });
+    // task_events.tenant_id is mandatory. A rejected insert would abort the
+    // entire enclosing PostgreSQL transaction even when caught below.
+    if (tenantId == null) return;
     const tenant = await tenantInsertColumns(db, 'task_events', tenantId);
     await db.run(`
       INSERT INTO task_events

@@ -9,6 +9,14 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+### Fixed
+
+- A successful process exit without a required workflow result now fails the run with `missing_required_outcome`. Repeated completions and stale callbacks cannot spend the retry budget twice or change a newer run.
+
+### Changed
+
+- Back up PostgreSQL and apply migration 82 before starting the updated API. Automatic dispatch now uses [bounded retries and review holds](docs/INFRASTRUCTURE.md#dispatch-retries). Existing workflows require review for missing results unless a stage is explicitly approved for recovery. Task details show the affected runs and offer **Retry once** for eligible holds.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

@@ -1,3 +1,5 @@
+import { lockCompletion } from '../domains/runs/completion';
+import { recordDispatchFailure } from '../lib/dispatchBackoff';
 import { getDb } from '../db/client';
 import { notifyTelegram } from '../integrations/telegram';
 import { START_CHECKIN_GRACE_MS } from '../domains/runs/observability';
@@ -338,10 +340,14 @@ async function abortStuckInstanceExecution(db: Db, inst: WatchdogRow, reason: st
 
 async function failStuckInstance(db: Db, candidate: WatchdogRow, now: Date): Promise<void> {
   const expired = await db.withTransaction(async tx => {
+    const authoritative = await lockCompletion(tx, candidate.id);
     // The activity UPDATE takes this same row lock. After waiting for it, read
     // again in a fresh statement so a call arriving during the scan wins.
-    const locked = await tx.get(`SELECT id FROM job_instances WHERE id = ?
-      AND status IN ('running', 'dispatched', 'queued') FOR UPDATE`, candidate.id);
+    const locked = await tx.get<{ has_outcome: boolean }>(`SELECT
+      (task_outcome IS NOT NULL OR lifecycle_outcome_posted_at IS NOT NULL) AS has_outcome
+      FROM job_instances WHERE id = ?
+      AND status IN ('running', 'dispatched', 'queued') AND runtime_ended_at IS NULL
+      AND stop_requested_at IS NULL FOR UPDATE`, candidate.id);
     if (!locked) return null;
     const currentInst = await tx.get<WatchdogRow>(`${WATCHDOG_ROW_SELECT} WHERE ji.id = ?`, candidate.id);
     if (!currentInst) return null;
@@ -352,6 +358,9 @@ async function failStuckInstance(db: Db, candidate: WatchdogRow, now: Date): Pro
       runtime_ended_at = COALESCE(runtime_ended_at, ?), runtime_end_success = COALESCE(runtime_end_success, 0),
       runtime_end_error = COALESCE(runtime_end_error, ?), runtime_end_source = COALESCE(runtime_end_source, 'watchdog')
       WHERE id = ?`, `Watchdog: ${decision.reason}`, completedAt, completedAt, `Watchdog: ${decision.reason}`, currentInst.id);
+    if (authoritative && !locked.has_outcome && currentInst.task_id) {
+      await recordDispatchFailure(tx, { taskId: currentInst.task_id, instanceId: currentInst.id, code: 'watchdog_timeout' });
+    }
     return { currentInst, decision, decisionReason: decision.reason };
   });
   if (!expired) return;

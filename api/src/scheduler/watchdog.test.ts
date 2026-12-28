@@ -110,6 +110,7 @@ describe('watchdog uses inbound Agent HQ activity only', () => {
     await runWatchdogPass(db, NOW);
     expect(await db.value('SELECT status FROM job_instances WHERE id = 42')).toBe('failed');
     expect(await db.value('SELECT active_instance_id FROM tasks WHERE id = 478')).toBeNull();
+    expect(await db.value('SELECT retry_count FROM tasks WHERE id = 478')).toBe(0);
     expect(evaluateOpenClawInstanceSessionState).not.toHaveBeenCalled();
     expect(evaluateRuntimeInstanceLiveness).not.toHaveBeenCalled();
     expect(abortInstanceExecutionTransport).toHaveBeenCalledTimes(1);
@@ -130,7 +131,9 @@ describe('watchdog uses inbound Agent HQ activity only', () => {
   });
 
   it('allows only one overlapping watchdog pass to expire and abort the run', async () => {
+    await db.run('UPDATE job_instances SET lifecycle_outcome_posted_at = NULL WHERE id = 42');
     await Promise.all([runWatchdogPass(db, NOW), runWatchdogPass(db, NOW)]);
+    expect(await db.value('SELECT retry_count FROM tasks WHERE id = 478')).toBe(1);
     expect(await db.value('SELECT status FROM job_instances WHERE id = 42')).toBe('failed');
     expect(abortInstanceExecutionTransport).toHaveBeenCalledTimes(1);
   });
@@ -146,7 +149,7 @@ describe('watchdog uses inbound Agent HQ activity only', () => {
     await db.run(`UPDATE job_instances SET started_at = NULL, first_agent_call_at = NULL WHERE id = 42`);
     await runWatchdogPass(db, NOW);
     expect(await db.value('SELECT error FROM job_instances WHERE id = 42')).toContain('startup timeout');
-    await db.run(`UPDATE job_instances SET status = 'running', first_agent_call_at = '2026-05-13 10:00:00',
+    await db.run(`UPDATE job_instances SET status = 'running', runtime_ended_at = NULL, first_agent_call_at = '2026-05-13 10:00:00',
       last_agent_call_at = '2026-05-13 10:59:59' WHERE id = 42`);
     await runWatchdogPass(db, NOW);
     expect(await db.value('SELECT error FROM job_instances WHERE id = 42')).toContain('execution timeout');

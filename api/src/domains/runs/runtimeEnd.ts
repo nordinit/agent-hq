@@ -1,3 +1,4 @@
+import { claimCompletion, lockCompletion, missingRequiredOutcome, MISSING_OUTCOME } from './completion';
 import { scheduleEndedActiveInstanceLinkageCleanup } from '../../lib/taskLifecycle';
 import { resolveWorkflow } from '../../services/contracts/workflowContract';
 import { getCanonicalTaskRecord } from '../tasks/evidence';
@@ -47,8 +48,8 @@ export function derivePostRuntimeInstanceStatus(
   runtimeEndSuccess: boolean,
   requiresSemanticOutcome: boolean,
 ): string {
-  if (runtimeEndedAt && !lifecycleOutcomePostedAt && !taskOutcome && (status === 'running' || status === 'dispatched' || status === 'queued')) {
-    if (requiresSemanticOutcome) return 'failed';
+  if (runtimeEndedAt && (status === 'running' || status === 'dispatched' || status === 'queued')) {
+    if (requiresSemanticOutcome && !lifecycleOutcomePostedAt && !taskOutcome) return 'failed';
     return runtimeEndSuccess ? 'done' : 'failed';
   }
   return status;
@@ -98,8 +99,8 @@ export async function markRuntimeEnded(
         token_input = COALESCE(?, token_input),
         token_output = COALESCE(?, token_output),
         token_total = COALESCE(?, token_total)
-    WHERE id = ?
-  `, params.nextStatus, params.endedAt, params.endedAt, params.endedAt, params.success ? 1 : 0, params.error ?? null, params.source, params.tokenInput ?? null, params.tokenOutput ?? null, params.tokenTotal ?? null, params.instanceId);
+    WHERE id = ? AND runtime_ended_at IS NULL AND status = ?
+  `, params.nextStatus, params.endedAt, params.endedAt, params.endedAt, params.success ? 1 : 0, params.error ?? null, params.source, params.tokenInput ?? null, params.tokenOutput ?? null, params.tokenTotal ?? null, params.instanceId, params.nextStatus);
 }
 
 export async function applyRuntimeEndToJobInstance(
@@ -110,8 +111,12 @@ export async function applyRuntimeEndToJobInstance(
     runtimeName: string;
     runtimeEndSource?: string | null;
     changedBy?: string | null;
+    /** A durable terminal execution can repair a matching partial projection. */
+    partialEndedAt?: string | null;
   },
 ): Promise<{ changed: boolean; nextStatus?: string; missingRequiredLifecycleOutcome?: boolean }> {
+  if (db.inTransaction === false) return db.withTransaction(tx => applyRuntimeEndToJobInstance(tx, params));
+  const authoritative = await lockCompletion(db, params.instanceId);
   const existing = await db.get(`
     SELECT status, lifecycle_outcome_posted_at, task_outcome, task_id, session_key
     FROM job_instances
@@ -125,6 +130,15 @@ export async function applyRuntimeEndToJobInstance(
   } | undefined;
   if (!existing) return { changed: false };
 
+  if (params.partialEndedAt) {
+    // Clear only the exact half-written projection inspected by reconciliation.
+    // Rollback restores it if any part of the terminal decision fails.
+    await db.run(`UPDATE job_instances SET runtime_ended_at = NULL, runtime_end_success = NULL,
+      runtime_end_error = NULL, runtime_end_source = NULL
+      WHERE id = ? AND runtime_ended_at = ? AND status IN ('queued','dispatched','running')
+        AND lifecycle_outcome_posted_at IS NULL AND task_outcome IS NULL AND stop_requested_at IS NULL`,
+    params.instanceId, params.partialEndedAt);
+  }
   const requiresSemanticOutcome = await taskRequiresSemanticOutcome(db, existing.task_id);
   const runtimeEndError = params.event.error ?? (params.event.success ? null : (params.event.reason ?? 'error'));
   const runtimeEndSource = params.runtimeEndSource ?? params.event.source ?? 'instance_complete';
@@ -143,37 +157,21 @@ export async function applyRuntimeEndToJobInstance(
     requiresSemanticOutcome,
   );
 
-  const claim = await db.run(`
-    UPDATE job_instances
-    SET status = ?,
-        started_at = COALESCE(started_at, ?),
-        completed_at = COALESCE(completed_at, ?),
-        runtime_ended_at = COALESCE(runtime_ended_at, ?),
-        runtime_end_success = COALESCE(runtime_end_success, ?),
-        runtime_end_error = COALESCE(?, runtime_end_error),
-        runtime_end_source = COALESCE(?, runtime_end_source),
-        failure_code = COALESCE(?, failure_code),
-        token_input = COALESCE(?, token_input),
-        token_output = COALESCE(?, token_output),
-        token_total = COALESCE(?, token_total)
-    WHERE id = ?
-      AND status IN ('queued', 'dispatched', 'running')
-      AND runtime_ended_at IS NULL
-  `, nextStatus, endedAt, endedAt, endedAt, params.event.success ? 1 : 0, runtimeEndError, runtimeEndSource, runtimeEndFailureCode(params.event), tokenUsage.input, tokenUsage.output, tokenUsage.total, params.instanceId);
+  const missingRequiredLifecycleOutcome = missingRequiredOutcome(existing, params.event.success, requiresSemanticOutcome);
+  const failureCode = missingRequiredLifecycleOutcome ? MISSING_OUTCOME : runtimeEndFailureCode(params.event);
+  const claim = await claimCompletion(db, {
+    instanceId: params.instanceId, status: nextStatus, success: params.event.success, endedAt,
+    error: runtimeEndError, source: runtimeEndSource, failureCode, tokenUsage,
+  });
   if (!claim.changes) return { changed: false, nextStatus };
 
+  if (!authoritative) return { changed: true, nextStatus, missingRequiredLifecycleOutcome };
   if (existing.task_id) {
     await scheduleEndedActiveInstanceLinkageCleanup(db, existing.task_id, params.instanceId, {
             changedBy: 'task_lifecycle',
           });
   }
 
-  const missingRequiredLifecycleOutcome = Boolean(
-    requiresSemanticOutcome
-      && params.event.success
-      && !existing.lifecycle_outcome_posted_at
-      && !existing.task_outcome,
-  );
   const shouldPostTerminalFailureOutcome = Boolean(
     !missingRequiredLifecycleOutcome
       && !existing.lifecycle_outcome_posted_at
@@ -193,7 +191,7 @@ export async function applyRuntimeEndToJobInstance(
         stage: 'completion',
         summary: failureSummary
           ?? `${params.runtimeName} runtime ${params.event.type} (${params.event.reason ?? (params.event.success ? 'completed' : 'error')})`,
-        outcome: shouldPostTerminalFailureOutcome
+        outcome: shouldPostTerminalFailureOutcome || missingRequiredLifecycleOutcome
           ? 'failed'
           : (params.event.reason ?? (params.event.success ? 'completed' : 'error')),
         runtimeEndSuccess: params.event.success,
@@ -266,6 +264,8 @@ export async function applyRuntimeEndToJobInstance(
           summary: failureSummary ?? `${params.runtimeName} runtime failed`,
           runtimeEndSource,
           runtimeEndError: params.event.error ?? null,
+          failureCode,
+          providerUntil: params.event.metadata?.retry_not_before,
         });
       }
     }

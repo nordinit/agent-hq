@@ -17,7 +17,7 @@ import { resolveRequiredStatusOwner } from '../services/dispatch/routing/keepSam
 import { insertRuntimeLog, resolveRuntimeTenantId, tenantInsertColumns } from './runtimeTenantScope';
 import { assertTaskStatusDefinedForWorkflow, WorkflowAllowedValuesError } from './taskStatusValidation';
 import { nowTimestamp } from './timestamps';
-import { type Db } from "../db/adapter/types";
+import { afterCommit, type Db } from "../db/adapter/types";
 import { randomUUID } from 'crypto';
 import { withMetricsCausation } from '../domains/metrics/capture';
 import { tableExists as sharedTableExists, columnExists as sharedColumnExists, tableColumns as sharedTableColumns, indexExists as sharedIndexExists } from "../db/introspection";
@@ -279,6 +279,7 @@ async function resolveOutcomeAuthority(
     task.agent_id != null
     && task.agent_id === callbackInstance.agent_id
     && callbackInstance.task_id === task.id
+    && !(await db.value('SELECT 1 FROM job_instances WHERE task_id = ? AND id > ? LIMIT 1', task.id, callbackInstance.id))
   ) {
     return { kind: 'allow', mode: 'linked_instance' };
   }
@@ -369,7 +370,7 @@ export async function applyTaskOutcome(db: Db, input: ApplyTaskOutcomeInput): Pr
       ${evidenceSelect},
       ${customFieldsSelect}
     FROM tasks
-    WHERE id = ?
+    WHERE id = ? ${db.inTransaction ? 'FOR UPDATE' : ''}
   `, input.taskId) as TaskOutcomeTaskRow | undefined;
 
   if (!existing) {
@@ -533,6 +534,10 @@ export async function applyTaskOutcome(db: Db, input: ApplyTaskOutcomeInput): Pr
         WHERE id = ?
       `, nextStatus, nextAssignedAgentId, input.taskId);
     }
+    // Only an accepted agent outcome ends a same-stage failure streak.
+    if (!isRuntimeFailureOutcome(effectiveOutcome)) {
+      await db.run('UPDATE tasks SET retry_count = 0, dispatch_retry = NULL WHERE id = ?', input.taskId);
+    }
     await syncTaskActiveAgentFromInstance(db, input.taskId);
 
     // Record the task outcome on the authoritative instance so the Jobs UI can
@@ -644,12 +649,13 @@ export async function applyTaskOutcome(db: Db, input: ApplyTaskOutcomeInput): Pr
     }
 
     if (!input.dryRun) {
-      await notifyTaskStatusChange(db, {
-              taskId: input.taskId,
-              fromStatus: priorStatus,
-              toStatus: nextStatus,
-              source: changedBy,
-            });
+      const event = { taskId: input.taskId, fromStatus: priorStatus, toStatus: nextStatus, source: changedBy };
+      if (isRuntimeFailureOutcome(effectiveOutcome)) {
+        afterCommit(db, pool => { void notifyTaskStatusChange(pool, event).catch(error =>
+          console.error('[taskOutcome] Runtime failure notification failed', error)); });
+      } else {
+        await notifyTaskStatusChange(db, event);
+      }
     }
 
     return {

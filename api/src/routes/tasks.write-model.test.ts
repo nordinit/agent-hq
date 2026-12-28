@@ -142,6 +142,14 @@ describe('tasks route write-model handoff', () => {
     await teardownTestDb();
   });
 
+  it('rejects retry grants from callers without human operator authority', async () => {
+    const response = await fetch(`${baseUrl}/api/v1/tasks/102/unpause`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dispatch_retry_instance_id: 42, changed_by: 'Operator' }),
+    });
+    expect(response.status).toBe(403);
+  });
+
   it.each([
     { reason: `${DISPATCH_RETRY_PAUSE_PREFIX} (3/3). Fix the runtime, then resume.`, expectedRetries: 0 },
     { reason: 'Waiting on review', expectedRetries: 3 },

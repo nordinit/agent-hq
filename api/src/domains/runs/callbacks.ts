@@ -1,3 +1,4 @@
+import { claimCompletion, lockCompletion, missingRequiredOutcome, MISSING_OUTCOME } from './completion';
 import { resolveWorkflow } from '../../services/contracts/workflowContract';
 import { upsertCanonicalSessionForInstance } from '../../lib/canonicalSessions';
 import { insertRuntimeLog } from '../../lib/runtimeTenantScope';
@@ -184,6 +185,13 @@ export async function recordInstanceCheckIn(
   instanceId: number,
   body: Record<string, unknown>,
 ) {
+  // Completion check-ins used to write runtime_ended_at directly, bypassing
+  // the completion endpoint and preventing a subsequent terminal claim.
+  if (body.stage === 'completion') {
+    const failed = ['failed', 'runtime_failed', 'infra_failed'].includes(String(body.outcome));
+    const result = await finishCallback(db, instanceId, { ...body, status: failed ? 'failed' : body.status });
+    return { ok: true, id: instanceId, task_id: result.taskId, note_created: result.noteCreated };
+  }
   const instance = await getInstanceOrThrow(db, instanceId);
 
   const stage = (body.stage as 'heartbeat' | 'progress' | 'blocker' | 'completion' | undefined) ?? 'heartbeat';
@@ -248,18 +256,30 @@ export async function completeRunInstance(
   db: Db,
   instanceId: number,
   body: Record<string, unknown>,
-) {
+): Promise<{ ok: boolean; id: number; status: string }> {
+  const result = await finishCallback(db, instanceId, body);
+  return { ok: true, id: instanceId, status: result.status };
+}
+
+async function finishCallback(db: Db, instanceId: number, body: Record<string, unknown>): Promise<{
+  status: string; taskId: number | null; noteCreated: boolean;
+}> {
+  if (db.inTransaction === false) return db.withTransaction(tx => finishCallback(tx, instanceId, body));
+  const authoritative = await lockCompletion(db, instanceId);
   const instance = await getInstanceOrThrow(db, instanceId);
 
   const requestedStatus = typeof body.status === 'string' ? body.status : 'done';
-  const finalStatus = ['done', 'failed'].includes(requestedStatus) ? requestedStatus : 'done';
+  const runtimeSuccess = requestedStatus !== 'failed';
+  const previous = { taskId: instance.task_id as number | null, noteCreated: false, status: String(instance.status) };
+  if (instance.stop_requested_at || instance.runtime_ended_at || !isLiveInstanceStatus(previous.status)) return previous;
   const summary = typeof body.summary === 'string' ? body.summary : null;
   const commitHash = typeof body.commit_hash === 'string' ? body.commit_hash : null;
   const branchName = typeof body.branch_name === 'string' ? body.branch_name : null;
   const outcome = typeof body.outcome === 'string' ? body.outcome : null;
   const taskId = Number(instance.task_id ?? null);
   const requiresOutcome = await taskRequiresSemanticOutcome(db, taskId);
-  const runtimeEndedWithoutLifecycleOutcome = finalStatus === 'done' && requiresOutcome && !instance.lifecycle_outcome_posted_at;
+  const runtimeEndedWithoutLifecycleOutcome = missingRequiredOutcome(instance, runtimeSuccess, requiresOutcome);
+  const finalStatus = runtimeSuccess && !runtimeEndedWithoutLifecycleOutcome ? 'done' : 'failed';
   const runtimeEndError = runtimeEndedWithoutLifecycleOutcome
     ? 'Runtime ended without required lifecycle outcome'
     : finalStatus === 'failed'
@@ -306,19 +326,13 @@ export async function completeRunInstance(
     instance.response ? (() => { try { return JSON.parse(String(instance.response)); } catch { return null; } })() : null,
   );
 
-  await db.run(`
-    UPDATE job_instances
-    SET status = ?,
-        completed_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'),
-        runtime_ended_at = COALESCE(runtime_ended_at, to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')),
-        runtime_end_success = COALESCE(runtime_end_success, ?),
-        runtime_end_error = COALESCE(runtime_end_error, ?),
-        runtime_end_source = COALESCE(runtime_end_source, 'instance_complete'),
-        token_input = COALESCE(?, token_input),
-        token_output = COALESCE(?, token_output),
-        token_total = COALESCE(?, token_total)
-    WHERE id = ?
-  `, finalStatus, finalStatus === 'done' ? 1 : 0, runtimeEndError, tokenUsage.input, tokenUsage.output, tokenUsage.total, instanceId);
+  const claim = await claimCompletion(db, {
+    instanceId, status: finalStatus, success: runtimeSuccess, endedAt: nowTimestamp(),
+    error: runtimeEndError, source: 'instance_complete', tokenUsage,
+    failureCode: runtimeEndedWithoutLifecycleOutcome ? MISSING_OUTCOME : null,
+  });
+  if (!claim.changes) return previous;
+  if (!authoritative) return { ...previous, status: finalStatus };
 
   if (taskId) {
     await scheduleEndedActiveInstanceLinkageCleanup(db, taskId, instanceId, {
@@ -326,7 +340,7 @@ export async function completeRunInstance(
           });
   }
 
-  await recordRunCheckIn(db, {
+  const checkIn = await recordRunCheckIn(db, {
         instanceId,
         stage: 'completion',
         summary,
@@ -334,11 +348,13 @@ export async function completeRunInstance(
         branchName,
         changedFiles: Array.isArray(body.changed_files) ? body.changed_files as string[] : null,
         changedFilesCount: typeof body.changed_files_count === 'number' ? body.changed_files_count : null,
-        outcome: outcome ?? finalStatus,
+        sessionKey: typeof body.session_key === 'string' ? body.session_key : undefined,
+        blockerReason: typeof body.blocker_reason === 'string' ? body.blocker_reason : null,
+        outcome: runtimeEndedWithoutLifecycleOutcome ? 'failed' : outcome ?? finalStatus,
         meaningfulOutput: true,
         statusLabel: finalStatus,
         forceNote: !runtimeEndedWithoutLifecycleOutcome,
-        runtimeEndSuccess: finalStatus === 'done',
+        runtimeEndSuccess: runtimeSuccess,
         runtimeEndError: runtimeEndedWithoutLifecycleOutcome
           ? 'Runtime ended without required lifecycle outcome'
           : runtimeEndError,
@@ -363,7 +379,7 @@ export async function completeRunInstance(
           });
   }
 
-  if (finalStatus === 'failed' && taskId && taskRow && !runtimeEndedWithoutLifecycleOutcome) {
+  if (!runtimeSuccess && taskId && taskRow && !instance.task_outcome && !instance.lifecycle_outcome_posted_at) {
     await applyRuntimeFailedOutcome(db, {
       taskId,
       instanceId,
@@ -396,5 +412,5 @@ export async function completeRunInstance(
   console.log(`[instances] Instance ${instanceId} marked ${finalStatus}${summary ? ` — ${summary}` : ''}`);
 
   await upsertCanonicalSessionForInstance(db, instanceId, instance.session_key as string | null);
-  return { ok: true, id: instanceId, status: finalStatus };
+  return { status: finalStatus, taskId: checkIn.taskId, noteCreated: checkIn.noteCreated || runtimeEndedWithoutLifecycleOutcome };
 }

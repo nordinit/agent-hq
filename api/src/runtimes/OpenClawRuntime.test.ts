@@ -80,6 +80,10 @@ describe('OpenClawRuntime terminal failure handling', () => {
     });
 
     const statementEntries: Array<[string, { get?: jest.Mock; run?: jest.Mock; all?: jest.Mock }]> = [
+      ['SELECT id, active_instance_id FROM tasks WHERE id = (SELECT task_id FROM job_instances WHERE id = ?) FOR UPDATE',
+        { get: jest.fn().mockReturnValue({id: 383, active_instance_id: null}) }],
+      ['SELECT id FROM job_instances WHERE id = ? FOR UPDATE', { get: jest.fn() }],
+      ['SELECT 1 FROM job_instances WHERE task_id = ? AND id > ? LIMIT 1', { get: jest.fn() }],
       [
         `
         SELECT status, lifecycle_outcome_posted_at, task_outcome, task_id, session_key, stop_requested_at
@@ -119,12 +123,13 @@ describe('OpenClawRuntime terminal failure handling', () => {
             runtime_end_success = COALESCE(runtime_end_success, ?),
             runtime_end_error = COALESCE(?, runtime_end_error),
             runtime_end_source = COALESCE(?, runtime_end_source),
+            failure_code = COALESCE(?, failure_code),
             token_input = COALESCE(?, token_input),
             token_output = COALESCE(?, token_output),
             token_total = COALESCE(?, token_total)
         WHERE id = ?
-          AND status IN ('queued', 'running', 'dispatched')
-          AND runtime_ended_at IS NULL
+          AND status IN ('queued', 'dispatched', 'running')
+          AND runtime_ended_at IS NULL AND stop_requested_at IS NULL
       `,
         {
           run: jest.fn().mockReturnValue({ changes: 1 }),
@@ -258,7 +263,7 @@ describe('OpenClawRuntime terminal failure handling', () => {
       instanceId: 1757,
       stage: 'completion',
       runtimeEndSuccess: true,
-      outcome: 'completed',
+      outcome: 'failed',
       summary: 'OpenClaw runtime ended without required lifecycle outcome',
     }));
     expect(applyRuntimeFailedOutcome).not.toHaveBeenCalled();
@@ -308,12 +313,13 @@ describe('OpenClawRuntime terminal failure handling', () => {
             runtime_end_success = COALESCE(runtime_end_success, ?),
             runtime_end_error = COALESCE(?, runtime_end_error),
             runtime_end_source = COALESCE(?, runtime_end_source),
+            failure_code = COALESCE(?, failure_code),
             token_input = COALESCE(?, token_input),
             token_output = COALESCE(?, token_output),
             token_total = COALESCE(?, token_total)
         WHERE id = ?
-          AND status IN ('queued', 'running', 'dispatched')
-          AND runtime_ended_at IS NULL
+          AND status IN ('queued', 'dispatched', 'running')
+          AND runtime_ended_at IS NULL AND stop_requested_at IS NULL
       `)) as unknown as { run: jest.Mock };
     expect(runtimeStateUpdate.run).toHaveBeenCalledWith(
       expect.any(String),
@@ -323,6 +329,7 @@ describe('OpenClawRuntime terminal failure handling', () => {
       1,
       null,
       'instance_complete',
+      'missing_required_outcome',
       101,
       202,
       303,
@@ -516,7 +523,7 @@ describe('OpenClawRuntime terminal failure handling', () => {
       instanceId: 1757,
       stage: 'completion',
       runtimeEndSuccess: true,
-      outcome: 'completed',
+      outcome: 'failed',
       summary: 'OpenClaw runtime ended without required lifecycle outcome',
     }));
     expect(markTaskNeedsAttentionForMissingSemanticHandoff).toHaveBeenCalledWith(db, expect.objectContaining({

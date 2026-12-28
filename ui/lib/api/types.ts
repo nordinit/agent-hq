@@ -1077,6 +1077,11 @@ export interface Task {
   } | null;
   paused_at?: string | null;
   pause_reason?: string | null;
+  dispatch_retry?: {
+    instanceId: number; code: string; count: number; firstAt: string; lastAt: string;
+    agentId: number; firstAgentId: number; nextAt: number | null;
+    firstInstanceId: number; hold: string | null; granted?: boolean; providerUntil: number | null;
+  } | null;
   created_at: string;
   updated_at: string;
 }

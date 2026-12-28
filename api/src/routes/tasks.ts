@@ -36,6 +36,7 @@ import {
   type CreateTaskInput,
   type UpdateTaskInput,
   unpauseTaskRecord,
+  retryDispatchOnce,
   updateTaskRecord,
 } from '../domains/tasks/writeModel';
 import {
@@ -714,6 +715,13 @@ router.post('/:id/unpause', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantIdFromRequest(db, req);
     if (!await requireTaskVisibleForTenant(db, req.params.id, tenantId)) return res.status(404).json({ error: 'Task not found' });
     const changedBy = resolveRequestActor(req, (req.body?.changed_by as string | undefined) ?? 'user').changedBy;
+    if (req.body?.dispatch_retry_instance_id !== undefined) {
+      if (req.mcpIdentity || (req.apiCredential !== 'operator' && !req.tenantOperatorAuthorized)) {
+        return res.status(403).json({ error: 'An authorized human reviewer is required.' });
+      }
+      const actor = req.person ? `user:${req.person.id}` : OPERATOR_ACTOR;
+      return res.json(await retryDispatchOnce(db, tenantId, Number(req.params.id), req.body.dispatch_retry_instance_id, actor));
+    }
     res.json(await unpauseTaskRecord(db, Number(req.params.id), changedBy, req.body?.retry_instance_id));
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 500;

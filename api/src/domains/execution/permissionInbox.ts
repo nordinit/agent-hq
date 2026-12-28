@@ -217,9 +217,12 @@ export async function decidePermission(
     );
     const retry =
       input.decision === 'approve' && item.task_id && item.instance_id
-        ? await tx.get<{ task_id: number; instance_id: number }>(
-            `SELECT t.id AS task_id,j.id AS instance_id FROM tasks t JOIN job_instances j ON j.task_id=t.id
-        WHERE t.tenant_id=? AND t.id=? AND t.active_instance_id IS NULL AND t.paused_at IS NOT NULL AND t.pause_reason LIKE ?
+        ? await tx.get<{ task_id: number; instance_id: number; dispatch_hold: boolean }>(
+            `SELECT t.id AS task_id,j.id AS instance_id, t.paused_at IS NULL AS dispatch_hold FROM tasks t JOIN job_instances j ON j.task_id=t.id
+        WHERE t.tenant_id=? AND t.id=? AND t.active_instance_id IS NULL AND (
+          (t.paused_at IS NOT NULL AND t.pause_reason LIKE ?)
+          OR (t.paused_at IS NULL AND t.dispatch_retry->>'hold' = 'setup' AND t.dispatch_retry->>'instanceId' = j.id::text)
+        )
         AND j.id=? AND j.agent_id=? AND j.status='failed' AND NOT EXISTS(SELECT 1 FROM job_instances n WHERE n.task_id=t.id AND n.id>j.id)`,
             tenantId,
             item.task_id,

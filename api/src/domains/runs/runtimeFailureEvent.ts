@@ -1,3 +1,4 @@
+import { isRuntimeSignInFailure } from '../../runtimes/signInFailure';
 import { AGENT_HQ_RUNTIME_SOURCE } from '../routing/externalEventMappings';
 import { applyTaskOutcome, RefusedTaskOutcomeError } from '../../lib/taskOutcome';
 import { RUNTIME_FAILED_OUTCOME } from '../../lib/outcomeCatalog';
@@ -5,7 +6,7 @@ import { writeTaskHistory } from '../tasks/history';
 import { resolveRuntimeTenantId, tenantInsertColumns } from '../../lib/runtimeTenantScope';
 import { type Db } from "../../db/adapter/types";
 import { WorkflowAllowedValuesError } from '../../lib/taskStatusValidation';
-import { recordRuntimeFailureBackoff } from '../../lib/dispatchBackoff';
+import { recordDispatchFailure } from '../../lib/dispatchBackoff';
 
 export interface RuntimeFailureParams {
   taskId: number;
@@ -15,6 +16,8 @@ export interface RuntimeFailureParams {
   summary: string | null;
   runtimeEndSource: string;
   runtimeEndError: string | null;
+  failureCode?: string | null;
+  providerUntil?: unknown;
 }
 
 /**
@@ -25,7 +28,7 @@ export interface RuntimeFailureParams {
  *
  * Either way the task's next dispatch waits out the same increasing, capped cooldown as a startup
  * failure, so a runtime that fails every run cannot redispatch a task every couple of minutes.
- * It is retried indefinitely; the cooldown only stops growing at the cap.
+ * The task stays held after its retry budget is exhausted.
  */
 export async function applyRuntimeFailedOutcome(
   db: Db,
@@ -45,13 +48,6 @@ export async function applyRuntimeFailedOutcome(
   await writeTaskHistory(db, params.taskId, changedBy, 'runtime_failed_instance_id', null, params.instanceId, false);
   await writeTaskHistory(db, params.taskId, changedBy, 'runtime_failed_end_source', null, params.runtimeEndSource, false);
 
-  // Set the cooldown before routing the outcome, so no dispatch that the outcome triggers can
-  // run ahead of it.
-  const backoff = await recordRuntimeFailureBackoff(db, { taskId: params.taskId, instanceId: params.instanceId });
-  if (backoff) {
-    await writeTaskHistory(db, params.taskId, changedBy, 'runtime_failed_retry_backoff_seconds', null, backoff.backoffSeconds, false);
-  }
-
   try {
     const tenantId = await resolveRuntimeTenantId(db, { taskId: params.taskId });
     const tenant = await tenantInsertColumns(db, 'task_notes', tenantId);
@@ -66,6 +62,7 @@ export async function applyRuntimeFailedOutcome(
     // task_notes may not exist in minimal tests; task_history remains the durable audit trail.
   }
 
+  let refusal: string | undefined;
   try {
     await applyTaskOutcome(db, {
       taskId: params.taskId,
@@ -81,10 +78,26 @@ export async function applyRuntimeFailedOutcome(
     const refused = error instanceof RefusedTaskOutcomeError
       || (error instanceof WorkflowAllowedValuesError && error.code === 'task_outcome_not_allowed_for_workflow');
     if (!refused) throw error;
-    const retry = backoff
-      ? ` after ${backoff.backoffSeconds} seconds (failed runs in a row: ${backoff.retryCount})`
-      : '';
-    const reason = `${error.message}. The task stays in "${params.priorTaskStatus}" and will be dispatched again${retry}.`;
+    refusal = error.message;
+  }
+  const current = await db.value('SELECT status FROM tasks WHERE id = ?', params.taskId);
+  const moved = current !== params.priorTaskStatus;
+  const code = params.failureCode ?? (isRuntimeSignInFailure(params.runtimeEndError ?? summary)
+    ? 'sign_in_required' : 'runtime_failed');
+  const backoff = await recordDispatchFailure(db, {
+    taskId: params.taskId, instanceId: params.instanceId, moved,
+    code, permanent: code === 'sign_in_required',
+    providerUntil: params.providerUntil,
+  });
+  if (moved && backoff.hold !== 'daily_limit') {
+    await db.run('UPDATE tasks SET dispatch_retry = NULL, retry_count = 0 WHERE id = ?', params.taskId);
+    return;
+  }
+  await writeTaskHistory(db, params.taskId, changedBy, 'runtime_failed_retry_backoff_seconds', null, backoff.backoffSeconds, false);
+  if (refusal) {
+    const retry = backoff.hold ? 'automatic dispatch is held for review'
+      : `will be dispatched again after ${backoff.backoffSeconds} seconds (failed runs in a row: ${backoff.retryCount})`;
+    const reason = `${refusal}. The task stays in "${params.priorTaskStatus}" and ${retry}.`;
     await writeTaskHistory(db, params.taskId, changedBy, 'runtime_failed_unrouted', null, reason, false);
     await db.run('UPDATE tasks SET failure_detail = ? WHERE id = ?', `${failureDetail}\n${reason}`, params.taskId);
     console.warn(`[runtime-failure] Task #${params.taskId}: ${reason}`);

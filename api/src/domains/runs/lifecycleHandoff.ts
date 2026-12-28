@@ -1,3 +1,6 @@
+import { lockCompletion, MISSING_OUTCOME } from './completion';
+import { recordDispatchFailure } from '../../lib/dispatchBackoff';
+import { afterCommit } from '../../db/adapter/types';
 import { notifyTaskStatusChange } from '../../lib/taskNotifications';
 import { resolveWorkflow } from '../../services/contracts/workflowContract';
 import {
@@ -91,17 +94,22 @@ export async function markTaskNeedsAttentionForMissingSemanticHandoff(
   db: Db,
   params: MarkMissingHandoffParams,
 ): Promise<MissingSemanticHandoffDisposition | null> {
-  await db.run(`
+  if (db.inTransaction === false) return db.withTransaction(tx => markTaskNeedsAttentionForMissingSemanticHandoff(tx, params));
+  if (!await lockCompletion(db, params.instanceId)) return null;
+  const claim = await db.run(`
     UPDATE job_instances
     SET lifecycle_handoff_status = 'missing',
+        status = CASE WHEN runtime_end_success = 1 OR status = 'done' THEN 'failed' ELSE status END,
+        failure_code = CASE WHEN runtime_end_success = 1 OR status = 'done' THEN 'missing_required_outcome' ELSE failure_code END,
         semantic_outcome_missing = 1,
         runtime_completed_at = COALESCE(runtime_completed_at, runtime_ended_at, ?)
     WHERE id = ?
       AND COALESCE(task_outcome, '') = ''
       AND lifecycle_outcome_posted_at IS NULL
+      AND COALESCE(semantic_outcome_missing, 0) = 0
   `, toCanonicalTimestampOrNow(params.runtimeEnd?.endedAt), params.instanceId);
 
-  if (!params.taskId) return null;
+  if (!claim.changes || !params.taskId) return null;
 
   const taskColumns = new Set(await sharedTableColumns(db, 'tasks'));
   const task = await db.get(`
@@ -145,6 +153,14 @@ export async function markTaskNeedsAttentionForMissingSemanticHandoff(
 
   let currentStatus = priorStatus;
   let actionApplied = false;
+  const target = mapping?.action_kind === 'status' ? mapping.action_target : null;
+  if (params.runtimeEnd?.success) {
+    await recordDispatchFailure(db, {
+      taskId: params.taskId, instanceId: params.instanceId, code: MISSING_OUTCOME,
+      unsafe: params.workflowPhase === 'release' || params.reviewQaDeployEvidenceRecorded === 'yes',
+      moved: Boolean(target && target !== priorStatus),
+    });
+  }
   if (mapping?.action_kind === 'status' && mapping.action_target && mapping.action_target !== priorStatus) {
     await db.run(`
       UPDATE tasks
@@ -157,12 +173,14 @@ export async function markTaskNeedsAttentionForMissingSemanticHandoff(
             projectId: task.project_id,
             agentId: task.agent_id,
           });
-    await notifyTaskStatusChange(db, {
-            taskId: params.taskId,
+    const taskId = params.taskId;
+    const toStatus = mapping.action_target;
+    afterCommit(db, pool => { void notifyTaskStatusChange(pool, {
+            taskId,
             fromStatus: priorStatus,
-            toStatus: mapping.action_target,
+            toStatus,
             source: params.changedBy,
-          });
+          }).catch(error => console.error('[handoff] Status notification failed', error)); });
     currentStatus = mapping.action_target;
     actionApplied = true;
   }

@@ -1,3 +1,6 @@
+import { completeRunInstance } from '../domains/runs/callbacks';
+import { retryDispatchOnce } from '../domains/tasks/writeModel';
+import { getDb } from '../db/client';
 // Routing fixtures mock the independent publication boundary; authority is tested in access/boundaries.test.ts.
 jest.mock('../domains/execution/authority', () => ({...jest.requireActual('../domains/execution/authority'),requirePublishedProfile:jest.fn(async()=>({}))}));
 import { setupTestDb, teardownTestDb } from '../db/testDb';
@@ -183,6 +186,44 @@ it('passes the routed agent’s saved Codex connection to auth preparation and d
   expect(dispatch).toHaveBeenCalledWith(selectedConnection);
 });
 
+it('limits an ignored missing result to one corrective dispatch across scheduler clients', async () => {
+  await db.run("UPDATE workflows SET safe_outcome_retry_statuses = ARRAY['ready'] WHERE id = 10");
+  await db.run(`INSERT INTO external_event_mappings (tenant_id, source, event_name, action_kind, enabled, priority)
+    VALUES (1, 'agent_hq_runtime', 'no_semantic_handoff_posted', 'ignore', 1, 100)`);
+  expect((await runDispatcher(db, 86)).dispatched).toBe(1);
+  await waitForInstanceDispatchPersistence(db, 1);
+  const finish = async (id: number) => {
+    expect(await completeRunInstance(db, id, {})).toMatchObject({ status: 'failed' });
+    // Model the normal end of the final-callback grace period.
+    await db.run('UPDATE tasks SET active_instance_id = NULL WHERE id = 7');
+  };
+  await finish(1);
+  expect((await runDispatcher(db, 86)).dispatched).toBe(0);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 121000);
+  try {
+    const results = await Promise.all([runDispatcher(db, 86), runDispatcher(getDb(), 86)]);
+    expect(results.reduce((n, r) => n + r.dispatched, 0)).toBe(1);
+  } finally {
+    clock.mockRestore();
+  }
+  await waitForInstanceDispatchPersistence(db, 2);
+  expect(dispatch.mock.calls[1][0].message).toContain('Outcome recovery for run #1');
+  await finish(2);
+  await db.run("UPDATE tasks SET dispatched_at = '2000-01-01 00:00:00' WHERE id = 7");
+  for (const client of [getDb(), db, getDb()]) expect((await runDispatcher(client, 86)).dispatched).toBe(0);
+  expect(await db.get('SELECT status, retry_count, paused_at FROM tasks WHERE id = 7'))
+    .toEqual({ status: 'ready', retry_count: 2, paused_at: null });
+  await db.run("UPDATE tasks SET paused_at = '2026-01-01 00:00:00' WHERE id = 7");
+  await expect(retryDispatchOnce(db, 1, 7, 2, 'operator')).rejects.toMatchObject({ status: 409 });
+  await db.run('UPDATE tasks SET paused_at = NULL WHERE id = 7');
+  await retryDispatchOnce(db, 1, 7, 2, 'operator');
+  expect((await runDispatcher(db, 86)).dispatched).toBe(1);
+  await waitForInstanceDispatchPersistence(db, 3);
+  await finish(3);
+  expect(await db.value("SELECT dispatch_retry->>'hold' FROM tasks WHERE id = 7")).toBe('retry_limit');
+  expect(await db.value("SELECT count(*) FROM task_history WHERE field = 'dispatch_retry_consumed'")).toBe(1);
+});
+
 it('two concurrent dispatch passes create one claim, preparation and runtime launch', async () => {
   const results = await Promise.all([runDispatcher(db, 86), runDispatcher(db, 86)]);
   expect(results.reduce((n, r) => n + r.dispatched, 0)).toBe(1);
@@ -282,8 +323,12 @@ it('records failed preparation and releases capacity for a later retry', async (
   expect(await db.value('SELECT status FROM job_instances WHERE id = 1')).toBe('failed');
   expect(await db.value('SELECT retry_count FROM tasks WHERE id = 7')).toBe(1);
   expect((await runDispatcher(db, 86)).dispatched).toBe(0);
-  await db.run("UPDATE tasks SET dispatched_at = '2020-01-01 00:00:00' WHERE id = 7");
-  expect((await runDispatcher(db, 86)).dispatched).toBe(1);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 121000);
+  try {
+    expect((await runDispatcher(db, 86)).dispatched).toBe(1);
+  } finally {
+    clock.mockRestore();
+  }
   await waitForInstanceDispatchPersistence(db, 2);
   expect(dispatch).toHaveBeenCalledTimes(1);
 });

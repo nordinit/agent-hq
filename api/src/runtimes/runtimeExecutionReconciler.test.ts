@@ -417,18 +417,11 @@ describe('reconcileRuntimeExecutions', () => {
       processExists: () => false,
     })).resolves.toMatchObject({ converged: 1, errors: 0 });
 
-    expect(mockApplyRuntimeEnd).not.toHaveBeenCalled();
-    const run = (db as unknown as { run: jest.Mock }).run;
-    expect(run).toHaveBeenCalledWith(
-      expect.stringContaining('runtime_end_success = ?'),
-      'done',
-      '2026-08-05 12:39:00',
-      '2026-08-05 12:39:00',
-      '2026-08-05 12:39:00',
-      1,
-      null,
-      21,
-    );
+    expect(mockApplyRuntimeEnd).toHaveBeenCalledWith(db, expect.objectContaining({
+      instanceId: 21,
+      partialEndedAt: '2026-08-05 12:38:59',
+      event: expect.objectContaining({ success: true, endedAt: '2026-08-05 12:39:00' }),
+    }));
     expect(mockMarkRuntimeEnded).not.toHaveBeenCalled();
   });
 

@@ -247,7 +247,19 @@ In Workflow Definitions, the Task Fields table edits shared schemas inline. Each
 
 The shared task writer uses a targeted insert conflict clause. Only a successful insertion records creation history, creates relationships and triggers dispatch. A caller requesting reuse receives the matching ID and status after a fresh read with consistency checks. Unconfigured types keep null keys and permit ordinary repeated creation.
 
-Dispatch startup failures retry without an attempt limit. The wait increases by two minutes per failure: 2, 4, 6, 8, then 10 minutes, staying at ten minutes for subsequent failures. `DISPATCH_FAILURE_BACKOFF_SECONDS` can change the starting interval and increment; the ten-minute cap still applies. `retry_count` and the failure's `dispatched_at` preserve the wait across API restarts, and successful startup resets the count. This applies to preparation failures before an instance exists as well as runtime startup failures. Workflow routing, dependencies, terminal statuses, and operator pauses continue to control dispatch. Migration 40 releases pauses created by the former startup retry limit and records that recovery in task history; it preserves operator pauses and workflow statuses.
+#### Dispatch retries
+
+Migration 82 adds `tasks.dispatch_retry` and `workflows.safe_outcome_retry_statuses`. Back up PostgreSQL and apply the migration before deploying the API. The migration leaves existing tasks, operator pauses and event mappings in place. It does not reclassify historical runs or reopen tasks.
+
+If a process exits successfully without a required workflow result, the run records `runtime_end_success = 1`, `status = failed` and `failure_code = missing_required_outcome`. The configured `no_semantic_handoff_posted` mapping still decides whether the task moves. An ignore action keeps the current status. Automatic dispatch waits for review by default.
+
+The workflow's `safe_outcome_retry_statuses` is an empty PostgreSQL text array by default. Add an exact status key only after verifying that every task type and route at that stage can safely recover the result without repeating work. A listed stage can receive one corrective retry after two minutes. The prompt asks the agent to inspect existing work and report its outcome. Release phases and runs with recorded review or deployment evidence still require review. Leave a stage unlisted if its external effects are uncertain.
+
+Transient failures wait 2, 10 and 30 minutes, then the fourth failure holds the task. `DISPATCH_FAILURE_BACKOFF_SECONDS` sets the base interval. Multipliers are 1, 5 and 15 with a 30-minute cap. A later provider reset takes precedence. Sign-in failures, denied permissions and missing repository configuration require review immediately. A queued preparation run supplies the attempt ID even if launch fails.
+
+A successful launch leaves the streak intact. Accepted agent outcomes and status or workflow changes end a stage streak. The eleventh recorded failure in a rolling 24-hour window holds the task across stage changes. Five matching failures from an agent in 15 minutes create an in-app alert. The task history retains each failed attempt and each retry grant.
+
+**Recovery.** Open task details, inspect the linked runs and correct the cause. If replay is uncertain, verify any external effects and record the actual outcome through the workflow. For eligible holds, **Retry once** authorizes one dispatch against the latest failed run. A new failure requires another review. The grant respects provider deadlines, operator pauses, active runs, blocking decisions and routing rules. Unpausing a task leaves an automatic hold intact.
 
 ### 7.4 Routing tables
 - `workflow_task_transitions` — workflow transitions (workflow, task_type, from_status, outcome, to_status)

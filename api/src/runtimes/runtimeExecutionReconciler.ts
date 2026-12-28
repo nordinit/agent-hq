@@ -170,12 +170,6 @@ function terminalReason(row: TerminalLocalExecutionRow): string {
   return 'error';
 }
 
-function terminalJobStatus(row: TerminalLocalExecutionRow): string {
-  if (row.state === 'succeeded') return 'done';
-  if (row.state === 'cancelled') return 'cancelled';
-  return 'failed';
-}
-
 async function repairDurableTerminalProjectionFallback(params: {
   db: Db;
   row: TerminalLocalExecutionRow;
@@ -185,28 +179,6 @@ async function repairDurableTerminalProjectionFallback(params: {
 }): Promise<void> {
   const runtimeError = params.row.terminal_error
     ?? (params.success ? null : params.reason);
-  const activeRepair = await params.db.run(`
-    UPDATE job_instances
-    SET status = ?,
-        started_at = COALESCE(started_at, ?),
-        completed_at = COALESCE(completed_at, ?),
-        runtime_ended_at = ?,
-        runtime_end_success = ?,
-        runtime_end_error = ?,
-        runtime_end_source = 'runtime-reconciler'
-    WHERE id = ?
-      AND status IN ('queued', 'dispatched', 'running')
-  `,
-    terminalJobStatus(params.row),
-    params.endedAt,
-    params.endedAt,
-    params.endedAt,
-    params.success ? 1 : 0,
-    runtimeError,
-    Number(params.row.instance_id),
-  );
-  if (activeRepair.changes > 0) return;
-
   // The status may have become terminal concurrently, or it may already have
   // been terminal while only the runtime-end transport fields were missing.
   // Preserve that workflow outcome while filling its missing projection.
@@ -216,6 +188,7 @@ async function repairDurableTerminalProjectionFallback(params: {
   if (!current) {
     throw new Error(`job instance #${params.row.instance_id} disappeared during terminal repair`);
   }
+  if (['queued', 'dispatched', 'running'].includes(current.status)) return;
   await markRuntimeEnded(params.db, {
     instanceId: Number(params.row.instance_id),
     nextStatus: current.status,
@@ -436,10 +409,11 @@ export async function reconcileRuntimeExecutions(
       };
       const activeJob = ['queued', 'dispatched', 'running'].includes(row.job_status);
       let changed = false;
-      if (activeJob && !row.runtime_ended_at) {
+      if (activeJob) {
         const projected = await applyRuntimeEndToJobInstance(db, {
           instanceId: Number(row.instance_id),
           event,
+          partialEndedAt: row.runtime_ended_at,
           runtimeName: row.runtime_type,
           runtimeEndSource: 'runtime-reconciler',
           changedBy: 'runtime-reconciler',

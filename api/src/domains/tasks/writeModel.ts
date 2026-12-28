@@ -707,6 +707,28 @@ export async function pauseTaskRecord(db: Db, taskId: number, changedBy: string,
   return { ok: true, task: await requireEnrichedTask(db, taskId) };
 }
 
+// A hold revision is the failed preparation/run ID. Grant exactly one claim,
+// leaving manual pauses, provider deadlines and normal routing gates intact.
+export async function retryDispatchOnce(db: Db, tenantId: number, taskId: number, instanceId: number, actor: string) {
+  if (!Number.isSafeInteger(instanceId) || instanceId <= 0) {
+    throw Object.assign(new Error('A failed run ID is required.'), { status: 400 });
+  }
+  await db.withTransaction(async tx => {
+    const result = await tx.run(`
+      UPDATE tasks SET dispatch_retry = dispatch_retry || '{"hold":null,"granted":true}'::jsonb
+      WHERE tenant_id = ? AND id = ? AND active_instance_id IS NULL AND paused_at IS NULL
+        AND dispatch_retry->>'hold' IN ('retry_limit', 'daily_limit', 'setup')
+        AND dispatch_retry->>'instanceId' = ?
+        AND EXISTS (SELECT 1 FROM job_instances j WHERE j.task_id = tasks.id AND j.id = ?
+                    AND j.status = 'failed' AND j.tenant_id = tasks.tenant_id)
+        AND NOT EXISTS (SELECT 1 FROM job_instances j WHERE j.task_id = tasks.id AND j.id > ?)
+    `, tenantId, taskId, String(instanceId), instanceId, instanceId);
+    if (!result.changes) throw Object.assign(new Error('This hold changed or requires review. Refresh the task.'), { status: 409 });
+    await writeTaskHistory(tx, taskId, actor, 'dispatch_retry_granted', null, instanceId);
+  });
+  return { ok: true, task: await requireEnrichedTask(db, taskId) };
+}
+
 export async function unpauseTaskRecord(db: Db, taskId: number, changedBy: string, retryInstance?:number) {
   const existing = await requireExistingTaskRow(db, taskId);
   if (!existing.paused_at) {

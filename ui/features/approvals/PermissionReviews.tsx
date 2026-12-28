@@ -25,7 +25,7 @@ export function PermissionReviews({
   onRefresh: () => void;
   onMessage: (text: string) => void;
 }) {
-  const [retry, setRetry] = useState<{ task_id: number; instance_id: number } | null>(null);
+  const [retry, setRetry] = useState<{ task_id: number; instance_id: number; dispatch_hold?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -73,7 +73,8 @@ export function PermissionReviews({
               setBusy(true);
               setError('');
               try {
-                await api.unpauseTask(retry.task_id, retry.instance_id);
+                if (retry.dispatch_hold) await api.retryDispatchOnce(retry.task_id, retry.instance_id);
+                else await api.unpauseTask(retry.task_id, retry.instance_id);
                 onMessage(`Task #${retry.task_id} is eligible to run again.`);
                 setRetry(null);
                 onRefresh();
