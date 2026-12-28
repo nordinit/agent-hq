@@ -120,7 +120,9 @@ export async function listDecisions(db: Db, viewer: Viewer, filter: z.infer<type
     LEFT JOIN projects p ON p.id=t.project_id AND p.tenant_id=t.tenant_id`;
   const where = ' WHERE ' + conditions.join(' AND ');
   const total = await db.value<number>('SELECT count(*)' + from + where, ...params);
-  if (!filter.limit || !total) return { total: total ?? 0, decisions: [] };
+  const options = filter.include_options && task && !viewer.agent
+    ? { request_options: await requestOptions(db, viewer, task) } : {};
+  if (!filter.limit || !total) return { total: total ?? 0, decisions: [], ...options };
   const page = await db.all<Decision & Scope>(`SELECT ${columns}, t.title AS task_title, t.status AS task_status,
     t.project_id,t.workflow_id,p.name AS project_name,w.name AS workflow_name,coalesce(r.name,a.name) AS recipient_name,
     child.status AS linked_status, j.status AS run_status
@@ -137,7 +139,7 @@ export async function listDecisions(db: Db, viewer: Viewer, filter: z.infer<type
   const names = new Map(display.map(d => [d.author, d.author_display_name]));
   return {
     total,
-    ...(filter.include_options && task && !viewer.agent ? { request_options: await requestOptions(db, viewer, task) } : {}),
+    ...options,
     decisions: page.map(d => ({
       ...d,
       requester_name: names.get(d.requested_by),

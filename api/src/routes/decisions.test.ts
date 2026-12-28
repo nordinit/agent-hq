@@ -222,6 +222,9 @@ const available = async () => false;
 
 it('limits delegation and waiting independently of note access and never accepts agent approvals', async () => {
   await setupRequests();
+  expect((await api('decisions/task/21?include_options=1')).data).toMatchObject({
+    total: 0, request_options: { entry_status: 'todo', work: true, ask_agent: true },
+  });
   const requester = await member('Asker', ['tasks.note']);
   expect((await api('decisions/task/21', agentQuestion, requester.token)).status).toBe(403);
   expect((await api('decisions/task/21', { ...question, blocking: true }, requester.token)).status).toBe(403);
