@@ -1069,8 +1069,11 @@ With `tasks.delegate_requests`, an agent can ask a managed agent a question or h
   "recipient_agent_id": 17,
   "prompt": "Which test covers this behavior?",
   "include_context": true,
+  "context_options": { "notes": "recent" },
   "request_key": "coverage-review-42"
 }
 ```
+
+Customizing `context_options` also requires task read access. Use `notes: "recent"` for the latest six notes or `notes: "all"` for the full history in chronological order. Notes default to `"none"`. The title and description excerpt and the status are on when `include_context` is true. Set `title_description` or `status` to false to omit them. You can add `run_summaries`, `related_tasks` and `requests`. Attachment references are available only to people with file access. Context over 192 KiB is rejected without creating the request.
 
 Use `kind: "work"` with one recipient to create a linked task. This also requires task creation or project task management. Reuse the same key and body after a timeout. `blocking: true` only holds future dispatch. Always finish the current run under the normal workflow contract. Approvals stay human-only. See [workflow creation and task requests](workflow-creation.md#task-requests).

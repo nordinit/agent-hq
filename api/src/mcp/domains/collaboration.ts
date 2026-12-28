@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { contextFields } from '../../domains/decisions/contextOptions';
 import type { McpDomainContext } from '../registrar';
 
 export function registerCollaborationTools({ api, registerTool, wrap }: McpDomainContext) {
@@ -13,6 +14,7 @@ export function registerCollaborationTools({ api, registerTool, wrap }: McpDomai
       recipient_id: id.optional().describe('Person ID. Omit both recipients for any task editor.'),
       recipient_agent_id: id.optional().describe('Managed project agent for a question or work. Mutually exclusive with recipient_id.'),
       include_context: z.boolean().optional().describe('Include the source task title, status and abbreviated description with delegated questions or work.'),
+      context_options: contextFields.omit({ attachments: true }).optional().describe('With include_context and task read access, select fields. Notes may be none, recent (last six) or all.'),
       blocking: z.boolean().optional().describe('Hold future task dispatch pending a question or work result.'),
       request_key: z.string().trim().min(1).max(120).optional(),
     },

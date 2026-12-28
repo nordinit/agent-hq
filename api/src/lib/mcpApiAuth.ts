@@ -2070,6 +2070,14 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
     );
     const hasProjectTaskRead = permissionState.enabledCapabilities.has('tasks.read_project_context');
     const hasProjectTaskCrud = permissionState.enabledCapabilities.has('tasks.manage_project_tasks');
+    // Sending additional task data requires the same read scope as fetching it.
+    // Note-only writers retain the original delegated task excerpt.
+    if (decisionTask && method === 'POST' && requestBodyRecord(req.body).context_options
+        && !hasProjectTaskRead && !hasProjectTaskCrud
+        && !(scopedTaskIds.has(taskId) && permissionState.enabledCapabilities.has('tasks.read_active_context'))) {
+      return deny({ reason: 'Sharing selected task context requires task read access.',
+        requiredCapability: 'tasks.read_project_context', taskId });
+    }
     const relationshipCrudAllowed = hasProjectTaskCrud
       && taskRelationshipMutationMatch != null
       && ((method === 'POST' && taskRelationshipMutationMatch[2] == null) || (method === 'DELETE' && taskRelationshipMutationMatch[2] != null));

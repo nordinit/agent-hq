@@ -31,7 +31,19 @@ Open **Requests → New request** on a task. Task readers can see the request an
 | Work | A linked task starts in the source workflow's configured entry state and inherits its task type. Choose a person or an agent routed to that step. | A terminal status on the linked task returns the status and latest note. Check the status to distinguish success from other terminal outcomes. |
 | Approval | A human reviews the prompt. | Approve, decline or request changes. This does not authorize execution or satisfy a workflow evidence requirement. |
 
-**Include task context** adds the source title, status and up to 4,000 characters of description. Linked work always identifies its source task. Agent questions may incur usage. They ask the agent to answer without acting and do not change its underlying tool permissions.
+**Include task context** starts on when you select a recipient for linked work or ask an agent a question. By default it shares the task ID, title (up to 500 characters), description (up to 4,000 characters) and status. Notes start off. Choose **Customize** to change the fields.
+
+| Task notes | What gets shared |
+| --- | --- |
+| None | No notes. Use this when the question is self-contained. |
+| Recent (last 6) | The newest six notes, oldest first. Useful for a quick update. |
+| All notes | Every note on the source task in chronological order, including system and request notes. Useful for tracing earlier decisions. |
+
+You can also select previous run summaries, attachment references (name, type, size and ID only), related tasks in the same workflow, and prior requests and replies. Run summaries require run history access. Attachment references require file access. Request notes can repeat information selected under previous requests.
+
+Open **Preview context** to check the fields and size before sending. If selected content changes, review the refreshed preview and send again. The snapshot is fixed at send time. The request form rejects selections larger than 192 KiB and lets you choose fewer fields. Long histories can increase agent usage.
+
+Linked work always identifies its source task. The snapshot becomes part of the linked task description and is visible to its readers. For an agent question the snapshot goes into the separate run. The question asks the agent to answer without acting and leaves its tool permissions unchanged.
 
 **Wait for a response** holds future automatic dispatch on the source task. Running work continues. All blocking requests must close before the next normal dispatch. Workflow state, manual pauses, other dependencies, published profiles and routing still apply. There is no automatic status transition or forced restart. Failed questions remain pending with an error. Cancel and ask again to retry. Cancelling removes the request hold and keeps the linked task or existing run intact.
 
@@ -42,6 +54,8 @@ The dispatcher checks pending requests on its regular pass. Questions for busy a
 - `GET /api/v1/decisions` lists visible requests. Filter by `recipient=me`, `status=pending` or `status=resolved`.
 - `GET /api/v1/decisions/task/{taskId}` reads one task. Signed-in users can add `include_options=1` for eligible agents, available actions and a link to the source of delegated work.
 - `POST /api/v1/decisions/task/{taskId}` accepts `kind`, `prompt`, optional `recipient_id` (person) or `recipient_agent_id`, and an optional stable `request_key`. Both `include_context` and `blocking` default to false. Work requires exactly one recipient. The legacy `handoff` kind is still accepted.
+- With `include_context: true`, the optional `context_options` object accepts `title_description` and `status` (default true), `notes` (`none`, `recent` or `all`), and `run_summaries`, `attachments`, `related_tasks` and `requests` (default false). Select at least one field. Omitting `context_options` keeps the original excerpt.
+- People with assignment and note permissions can POST the options object directly to `/api/v1/decisions/task/{taskId}/context-preview`. It returns `context`, `bytes` and `digest` without writing a request. Pass the digest as `context_digest` on creation to detect changes (HTTP 409). Oversize selections return HTTP 413.
 - `POST /api/v1/decisions/{id}/resolve` accepts human actions. Only the linked run or task can supply an agent answer or work result. A requester with note access, eligible editor or owner can cancel a question or work request with `{"action":"cancelled"}`.
 - People need note permission to ask, assignment permission to target an agent, creation and assignment permissions for work, and edit permission to hold dispatch. Named human replies require the named editor or an owner/operator.
 - MCP agents need task-note access. The additional `tasks.delegate_requests` capability enables agent targets, holds and delegation. Work also requires task creation or project task management. Agents cannot resolve requests through the human endpoint.

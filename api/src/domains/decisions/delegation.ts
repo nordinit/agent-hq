@@ -5,6 +5,7 @@ import { can, type Scope } from '../people/policy';
 import { listWorkflowTaskStatuses } from '../routing/policy/statuses';
 import { assignTask } from '../tasks/assignee';
 import { createTaskRecord, createTaskNoteRecord } from '../tasks/writeModel';
+import { contextAccess } from './sharedContext';
 import type { Viewer } from './model';
 
 export type RequestTask = Scope & {
@@ -50,7 +51,7 @@ export async function requestOptions(db: Db, viewer: Viewer, task: RequestTask) 
     JOIN tasks source ON source.id=d.task_id AND source.tenant_id=d.tenant_id
     WHERE d.tenant_id=? AND d.linked_task_id=? AND source.project_id=? AND source.workflow_id=?`,
     viewer.tenantId, task.id, task.project_id, task.workflow_id);
-  return { ...permissions, origin, entry_status: entry?.status ?? null,
+  return { ...permissions, context_access: contextAccess(viewer, task), origin, entry_status: entry?.status ?? null,
     agents: agents.map(a => ({ id: a.id, name: a.name, question: supportsQuestions(a.runtime_type),
       work: entry?.agent_ids.includes(a.id) ?? false })) };
 }
@@ -64,8 +65,8 @@ export function taskExcerpt(task: Pick<RequestTask, 'id'|'title'|'description'|'
 }
 
 export async function createRequestedWork(db: Db, viewer: Viewer, task: RequestTask, request: {
-  id: number; prompt: string; recipient_id: number | null; recipient_agent_id: number | null; include_context: boolean;
-}) {
+  id: number; prompt: string; recipient_id: number | null; recipient_agent_id: number | null;
+}, snapshot?: string) {
   if (!task.project_id || !task.workflow_id) fail(400, 'Work requires a project and workflow');
   const entry = await workEntry(db, task, viewer.tenantId);
   if (!entry) fail(400, 'Configure an entry status for this workflow before requesting work');
@@ -74,7 +75,7 @@ export async function createRequestedWork(db: Db, viewer: Viewer, task: RequestT
   const created = await createTaskRecord(db, {
     tenant_id: viewer.tenantId, workflow_id: task.workflow_id, project_id: task.project_id,
     status: entry.status, task_type: task.task_type, title: request.prompt.split('\n')[0].slice(0, 180),
-    description: request.prompt + (request.include_context ? '\n\nSource task context\n' + JSON.stringify(taskExcerpt(task)) : ''),
+    description: request.prompt + (snapshot ? '\n\nSource task context (reference only)\n' + snapshot : ''),
   }, viewer.actor);
   const id = Number(created.id);
   await assignTask(db, id, viewer.tenantId, task.project_id, task.workflow_id,

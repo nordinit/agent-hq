@@ -1,4 +1,7 @@
 import { createRequestedWork, requestOptions, requestPermissions, supportsQuestions, type RequestTask } from './delegation';
+import { isDeepStrictEqual } from 'node:util';
+import { contextOptionsSchema, type ContextOptions } from './contextOptions';
+import { sharedContext } from './sharedContext';
 import { z } from 'zod';
 import type { Db } from '../../db/adapter/types';
 import { fail } from '../people/accounts';
@@ -7,6 +10,7 @@ import { withNoteAuthorNames } from '../tasks/actorDisplay';
 import { requireEligiblePerson } from '../tasks/assignee';
 import { createTaskNoteRecord } from '../tasks/writeModel';
 
+const defaultContext = contextOptionsSchema.parse({});
 const boundedText = (max: number) => z.string().trim().min(1).max(max).refine(s => !s.includes('\0'));
 export const requestSchema = z.strictObject({
   kind: z.enum(['question', 'approval', 'handoff', 'work']),
@@ -16,6 +20,8 @@ export const requestSchema = z.strictObject({
   recipient_agent_id: z.int().positive().optional(),
   blocking: z.boolean().default(false),
   include_context: z.boolean().default(false),
+  context_options: contextOptionsSchema.optional(),
+  context_digest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 export const replySchema = z.strictObject({
   action: z.enum(['answered', 'approved', 'changes_requested', 'declined', 'completed', 'cancelled']),
@@ -41,6 +47,7 @@ type Decision = {
   responding_instance_id: number | null;
   blocking: boolean;
   include_context: boolean;
+  context_options: ContextOptions | null;
   delivery_error: string | null;
   requested_by: string;
   action: Reply['action'] | null;
@@ -88,7 +95,15 @@ async function taskContext(db: Db, viewer: Viewer, taskId: number, write: boolea
   return task;
 }
 
-const columns = 'd.recipient_agent_id,d.linked_task_id,d.responding_instance_id,d.blocking,d.include_context,d.delivery_error,d.id,d.task_id,d.kind,d.prompt,d.recipient_id,d.requested_by,d.created_at,d.action,d.response,d.resolved_by,d.resolved_at';
+export async function previewContext(db: Db, viewer: Viewer, taskId: number, input: unknown) {
+  const options = contextOptionsSchema.parse(input);
+  const task = await taskContext(db, viewer, taskId, false);
+  if (viewer.agent || !requestPermissions(viewer, task).ask_agent) fail(403, 'You cannot delegate this task');
+  const { context, bytes, digest } = await sharedContext(db, viewer, task, options);
+  return { context, bytes, digest };
+}
+
+const columns = 'd.context_options,d.recipient_agent_id,d.linked_task_id,d.responding_instance_id,d.blocking,d.include_context,d.delivery_error,d.id,d.task_id,d.kind,d.prompt,d.recipient_id,d.requested_by,d.created_at,d.action,d.response,d.resolved_by,d.resolved_at';
 
 export async function listDecisions(db: Db, viewer: Viewer, filter: z.infer<typeof filtersSchema>, taskId?: number) {
   const task = taskId ? await taskContext(db, viewer, taskId, false) : null;
@@ -164,18 +179,25 @@ export async function requestDecision(db: Db, viewer: Viewer, taskId: number, in
   if (input.include_context && !input.recipient_agent_id && input.kind !== 'work') fail(400, 'Context requires an agent or linked task');
   if ((input.kind === 'work' && !permissions.work) || (input.recipient_agent_id && !permissions.ask_agent)
       || (input.blocking && !permissions.wait)) fail(403, 'You cannot delegate or hold this task');
+  if (!input.include_context && (input.context_options || input.context_digest)) fail(400, 'Enable task context to choose what to share');
+  const options = input.include_context ? input.context_options ?? defaultContext : null;
+  const selection = options && JSON.stringify(options);
+  // A NULL selection on an older request means the original title, description and status.
+  const sameOptions = '(d.context_options IS NOT DISTINCT FROM ?::jsonb OR (d.context_options IS NULL AND ?))';
+  const legacySelection = isDeepStrictEqual(options, defaultContext);
   const who = [viewer.tenantId, taskId, viewer.actor];
   const lookup = `SELECT ${columns} FROM task_decisions d WHERE d.tenant_id=? AND d.task_id=? AND d.requested_by=? AND `;
   const existing = input.request_key
     ? await db.get<Decision>(lookup + 'd.request_key=?', ...who, input.request_key)
     : await db.get<Decision>(lookup + `d.request_key IS NULL AND d.action IS NULL AND d.kind=? AND d.prompt=?
         AND d.recipient_id IS NOT DISTINCT FROM ?::bigint AND d.recipient_agent_id IS NOT DISTINCT FROM ?::bigint
-        AND d.blocking=? AND d.include_context=?`, ...who, input.kind, input.prompt, input.recipient_id ?? null,
-        input.recipient_agent_id ?? null, input.blocking, input.include_context);
+        AND d.blocking=? AND d.include_context=? AND ${sameOptions}`, ...who, input.kind, input.prompt, input.recipient_id ?? null,
+        input.recipient_agent_id ?? null, input.blocking, input.include_context, selection, legacySelection);
   if (existing) {
+    const prior = existing.include_context ? existing.context_options ?? defaultContext : null;
     if (existing.kind !== input.kind || existing.prompt !== input.prompt || existing.recipient_id !== (input.recipient_id ?? null)
         || existing.recipient_agent_id !== (input.recipient_agent_id ?? null) || existing.blocking !== input.blocking
-        || existing.include_context !== input.include_context)
+        || !isDeepStrictEqual(prior, options))
       fail(409, 'This request key was already used for a different decision');
     return { created: false, decision: existing };
   }
@@ -188,12 +210,16 @@ export async function requestDecision(db: Db, viewer: Viewer, taskId: number, in
       fail(400, 'Direct questions require an agent with a supported final answer runtime');
   }
   if (input.recipient_id) await requireEligiblePerson(db, input.recipient_id, viewer.tenantId, task.project_id, task.workflow_id);
+  const shared = options ? await sharedContext(db, viewer, task, options) : null;
+  if (input.context_digest && input.context_digest !== shared?.digest)
+    fail(409, 'The task context changed. Review the updated preview before sending.');
   const decision = await db.get<Decision>(`INSERT INTO task_decisions AS d
-    (tenant_id,task_id,requested_by,kind,prompt,request_key,recipient_id,recipient_agent_id,blocking,include_context)
-    VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING ${columns}`, ...who, input.kind, input.prompt, input.request_key ?? null, input.recipient_id ?? null,
-    input.recipient_agent_id ?? null, input.blocking, input.include_context);
+    (tenant_id,task_id,requested_by,kind,prompt,request_key,recipient_id,recipient_agent_id,blocking,include_context,context_options,context_snapshot)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?::jsonb,?) RETURNING ${columns}`, ...who, input.kind, input.prompt, input.request_key ?? null, input.recipient_id ?? null,
+    input.recipient_agent_id ?? null, input.blocking, input.include_context, selection,
+    input.kind === 'question' ? shared?.snapshot ?? null : null);
   if (!decision) fail(500, 'Could not create decision');
-  if (decision.kind === 'work') decision.linked_task_id = await createRequestedWork(db, viewer, task, decision);
+  if (decision.kind === 'work') decision.linked_task_id = await createRequestedWork(db, viewer, task, decision, shared?.snapshot);
   const label = { work: 'Work requested · Task #' + decision.linked_task_id, approval: 'Approval requested', question: 'Question', handoff: 'Handoff requested' }[input.kind];
   await createTaskNoteRecord(db, taskId, viewer.actor, `${label} · Request #${decision.id}\n${decision.prompt}`);
   return { created: true, decision };
@@ -226,7 +252,7 @@ export async function resolveDecision(db: Db, viewer: Viewer, id: number, reply:
     fail(409, 'This request has already been resolved');
   }
   const resolved = await db.get<Decision>(`UPDATE task_decisions AS d
-    SET action=?,response=?,resolved_by=?,resolved_at=now(),answer_draft=NULL
+    SET action=?,response=?,resolved_by=?,resolved_at=now(),answer_draft=NULL,context_snapshot=NULL
     WHERE id=? AND tenant_id=? AND action IS NULL RETURNING ${columns}`,
     reply.action, reply.response ?? null, viewer.actor, id, viewer.tenantId);
   if (!resolved) fail(409, 'This request has already been resolved');

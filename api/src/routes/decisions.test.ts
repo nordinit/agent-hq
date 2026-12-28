@@ -350,3 +350,121 @@ it('holds new dispatch for all blocking questions, then respects normal routing 
   await runDispatcher(db, 1);
   expect(await assigned()).toBe(recipient.id);
 });
+
+const previewPath = 'decisions/task/21/context-preview';
+
+async function seedNotes(count: number) {
+  await db.run(`INSERT INTO task_notes(tenant_id,task_id,author,content)
+    SELECT 1,21,'operator','Note ' || i FROM generate_series(1,?::int) i`, count);
+  await db.exec(`INSERT INTO task_notes(tenant_id,task_id,author,content)
+    VALUES (1,22,'system','Elsewhere'),(2,23,'system','Private')`);
+}
+
+it('previews only selected data, includes the newest six in order or every note beyond a page, and never writes', async () => {
+  await setupRequests();
+  await seedNotes(215);
+  const notesOnly = { title_description: false, status: false };
+  const recent = await api(previewPath, { ...notesOnly, notes: 'recent' });
+  expect(recent.status).toBe(200);
+  expect(recent.data).toMatchObject({ context: { task: 21, notes: Array.from({ length: 6 },
+    (_, i) => ({ content: 'Note ' + (210 + i) })) } });
+  const all = await api(previewPath, { ...notesOnly, notes: 'all' });
+  const { context } = all.data as unknown as { context: { notes: { content: string }[] } };
+  expect(Object.keys(context)).toEqual(['task','notes']);
+  expect(context.notes.map(n => n.content)).toEqual(Array.from({ length: 215 }, (_, i) => 'Note ' + (1 + i)));
+  const basic = await api(previewPath, {});
+  expect(basic.data).toMatchObject({ context: { title: 'Sales task', status: expect.any(String) } });
+  expect(basic.data).not.toHaveProperty('context.notes');
+  expect(await db.value('SELECT count(*) FROM task_decisions')).toBe(0);
+  expect(await db.value('SELECT count(*) FROM task_notes WHERE task_id=21')).toBe(215);
+  expect((await api(previewPath, { notes: 'some' })).status).toBe(400);
+  expect((await api(previewPath, notesOnly)).status).toBe(400);
+  expect((await api('decisions/task/23/context-preview', {})).status).toBe(404);
+});
+
+it('rejects stale previews, snapshots at send, and replays the original selection without leaking the snapshot', async () => {
+  await setupRequests();
+  await seedNotes(8);
+  const context_options = { notes: 'all', status: false };
+  const read = async () => (await api(previewPath, context_options)).data as unknown as { digest: string; context: unknown };
+  const first = await read();
+  const add = (s: string) => db.run("INSERT INTO task_notes(tenant_id,task_id,author,content) VALUES(1,21,'operator',?)", s);
+  await add('Before send');
+  const send = (context_digest: string) => api('decisions/task/21', { ...agentQuestion, context_options, context_digest });
+  expect((await send(first.digest)).status).toBe(409);
+  expect(await db.value('SELECT count(*) FROM task_decisions')).toBe(0);
+  const fresh = await read();
+  const saved = await send(fresh.digest);
+  expect(saved.status).toBe(201);
+  expect(saved.data).not.toHaveProperty('context_snapshot');
+  expect((await api('decisions/task/21')).data).not.toHaveProperty('decisions.0.context_snapshot');
+  await add('After send');
+  expect((await send(fresh.digest)).data.id).toBe(saved.data.id);
+  expect((await api('decisions/task/21', { ...agentQuestion, context_options: { notes: 'recent' } })).status).toBe(409);
+  const launch = jest.fn(async (_params: DispatchInstanceParams) => {});
+  await deliverRequests(db, 1, available, launch);
+  const message = launch.mock.calls[0][0].message;
+  expect(message).toContain('Before send');
+  expect(message).not.toContain('After send');
+  expect(JSON.parse(message.split('\n\n').at(-1)!)).toEqual({ question: question.prompt, context: fresh.context });
+  expect(await db.value('SELECT context_snapshot FROM task_decisions WHERE id=?', saved.data.id)).toBeNull();
+});
+
+it('copies just the selected fields to linked work and distinguishes unkeyed selections', async () => {
+  await setupRequests();
+  await seedNotes(8);
+  const reviewer = await member('Reviewer', ['tasks.edit']);
+  const work = { kind: 'work', prompt: 'Do research', include_context: true, recipient_id: reviewer.id };
+  const send = (notes: string) => api('decisions/task/21', { ...work, context_options: { title_description: false, notes } });
+  const first = await send('recent');
+  expect(first.status).toBe(201);
+  expect((await send('recent')).data.id).toBe(first.data.id);
+  const description = await db.value<string>('SELECT description FROM tasks WHERE id=(SELECT linked_task_id FROM task_decisions WHERE id=?)', first.data.id);
+  expect(description).toContain('Note 3');
+  expect(description).not.toContain('Note 2');
+  expect(description).not.toContain('Sales task');
+  expect((await send('all')).status).toBe(201);
+  expect((await api('decisions/task/21', { ...work, include_context: false, context_options: { notes: 'all' } })).status).toBe(400);
+});
+
+it('scopes additional fields, excludes drafts and paths, and checks both human and MCP access', async () => {
+  await setupRequests();
+  const asker = await member('Asker', ['tasks.note','tasks.assign']);
+  await db.exec(`INSERT INTO task_attachments(task_id,filename,filepath) VALUES (21,'brief.txt','/secret/brief'),(22,'other.txt','/secret/other');
+    INSERT INTO tasks(id,tenant_id,project_id,workflow_id,title) VALUES(24,1,1,11,'Sibling');
+    INSERT INTO task_relationships(source_task_id,target_task_id,relationship_type_key) VALUES (24,21,'related');
+    INSERT INTO job_instances(id,tenant_id,task_id,agent_id,status) VALUES (100,1,21,31,'done');
+    INSERT INTO instance_artifacts(instance_id,task_id,summary) VALUES (100,21,'Published summary');`);
+  await api('decisions/task/21', question);
+  await db.exec("UPDATE task_decisions SET answer_draft='Draft text'");
+  const options = { requests: true, run_summaries: true, attachments: true, related_tasks: true };
+  const preview = await api(previewPath, options);
+  expect(preview.data).toMatchObject({ context: {
+    attachments: [{ filename: 'brief.txt' }], run_summaries: [{ summary: 'Published summary' }],
+    requests: [{ prompt: question.prompt }], related_tasks: [{ title: 'Sibling' }],
+  } });
+  expect(JSON.stringify(preview.data)).not.toMatch(/secret|other.txt|Draft text/);
+  expect((await api(previewPath, { notes: 'recent' }, asker.token)).status).toBe(200);
+  expect((await api('decisions/task/22/context-preview', {}, asker.token)).status).toBe(403);
+  for (const extra of [{ attachments: true }, { run_summaries: true }]) {
+    expect((await api(previewPath, extra, asker.token)).status).toBe(403);
+    expect((await api('decisions/task/21', { ...agentQuestion, blocking: false, context_options: extra }, asker.token)).status).toBe(403);
+  }
+  const key = (await issueMcpApiKeyForAgent(db, 31)).apiKey;
+  const request = { ...agentQuestion, recipient_agent_id: 32, context_options: { notes: 'all' } };
+  await replaceAgentMcpPermissionPolicy(db, 31, ['tasks.write_project_notes','tasks.delegate_requests','tasks.read_active_context']);
+  expect((await api('decisions/task/21', request, key)).status).toBe(403);
+  await replaceAgentMcpPermissionPolicy(db, 31, ['tasks.write_project_notes','tasks.delegate_requests','tasks.read_project_context']);
+  expect((await api('decisions/task/21', request, key)).status).toBe(201);
+});
+
+it('refuses an oversized history without clipping or creating a partial request and permits recent notes', async () => {
+  await setupRequests();
+  await db.exec("INSERT INTO task_notes(tenant_id,task_id,author,content) VALUES(1,21,'operator',repeat('é',100000))");
+  await seedNotes(6);
+  const context_options = { notes: 'all' };
+  expect((await api(previewPath, context_options)).status).toBe(413);
+  expect((await api('decisions/task/21', { ...agentQuestion, context_options })).status).toBe(413);
+  expect(await db.value('SELECT count(*) FROM task_decisions')).toBe(0);
+  expect((await api('decisions/task/21', { ...agentQuestion, context_options: { notes: 'recent' } })).status).toBe(201);
+});

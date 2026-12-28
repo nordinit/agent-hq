@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronRight, MessageCircleQuestion, Plus } from 'lucide-react';
 import { useScopedSession } from '@/components/AppShell';
 import { extensions } from '@/features/extensions';
+import { ApiError } from '@/lib/api/http';
+import { TaskContext, useTaskContext } from './TaskContext';
 import { DecisionCard } from './DecisionCard';
 import { useDecisionPage } from './useDecisionPage';
 import { call, input } from '@/features/people/model';
@@ -25,9 +27,9 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
   const [kind, setKind] = useState<NewKind>('question');
   const [recipient, setRecipient] = useState('');
   const [wait, setWait] = useState(false);
-  const [includeContext, setIncludeContext] = useState(false);
   const isAgent = recipient.startsWith('agent:');
-  const canInclude = kind === 'work' || isAgent;
+  const canInclude = (kind === 'work' && !!recipient) || isAgent;
+  const context = useTaskContext(taskId, canInclude);
   const canWait = kind !== 'approval' && !!options?.wait;
   const agents = options?.agents.filter(a => kind === 'question' ? a.question : kind === 'work' && a.work) ?? [];
   const [people, setPeople] = useState<{ id: number; name: string }[]>([]);
@@ -49,6 +51,7 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || !context.ready) return;
     const form = new FormData(event.currentTarget);
     setPending(true);
     setError('');
@@ -59,10 +62,10 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
         recipient_id: !isAgent && recipient ? Number(recipient.split(':')[1]) : undefined,
         recipient_agent_id: isAgent ? Number(recipient.split(':')[1]) : undefined,
         blocking: canWait && wait,
-        include_context: canInclude && includeContext,
+        ...context.request,
       };
       // A timeout can happen after the server saved the request. Retry that same intent.
-      const body = JSON.stringify(request);
+      const body = JSON.stringify({ taskId, ...request, context_digest: undefined });
       if (attempt.current?.body !== body) {
         attempt.current = { body, key: crypto.getRandomValues(new Uint32Array(4)).join('-') };
       }
@@ -70,6 +73,7 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
       close(true);
     } catch (e) {
       setPending(false);
+      if (e instanceof ApiError && e.status === 409 && context.request.include_context) context.refresh();
       setError(e instanceof Error ? e.message : 'Unable to request input.');
     }
   }
@@ -83,7 +87,7 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
             setKind(event.target.value as NewKind);
             setRecipient('');
             setWait(false);
-            setIncludeContext(false);
+            context.reset(); setError('');
           }} disabled={pending}>
             {(['question', 'work', 'approval'] as const).map(key =>
               key !== 'work' || options?.work ? <option key={key} value={key}>{kinds[key]}</option> : null)}
@@ -92,7 +96,7 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
         <label className="flex min-w-0 max-w-full flex-auto flex-col gap-1 text-xs text-slate-400">
           For
           <select className={input + ' max-w-full'} name="recipient" disabled={pending} required={kind === 'work'}
-            value={recipient} onChange={e => { setRecipient(e.target.value); setIncludeContext(false); }}>
+            value={recipient} onChange={e => { setRecipient(e.target.value); context.reset(); setError(''); }}>
             <option value="">{kind === 'work' ? 'Choose a recipient' : 'Any task editor'}</option>
             {people.length > 0 && <optgroup label="People">
               {people.map(person => <option key={person.id} value={'person:' + person.id}>{person.name}</option>)}
@@ -113,11 +117,7 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
         }[kind]}
       />
       <div className="space-y-2 text-xs leading-relaxed text-slate-300">
-        {canInclude && <label className="flex items-start gap-2">
-          <input type="checkbox" checked={includeContext} onChange={e => setIncludeContext(e.target.checked)}
-            disabled={pending} className="mt-0.5 accent-amber-400" />
-          Include task title, status and description excerpt
-        </label>}
+        {canInclude && <TaskContext state={context} access={options?.context_access} pending={pending} work={kind === 'work'} />}
         {canWait && <label className="flex items-start gap-2">
           <input type="checkbox" checked={wait} disabled={pending} onChange={e => setWait(e.target.checked)}
             className="mt-0.5 accent-amber-400" />
@@ -136,7 +136,7 @@ function RequestForm({ taskId, projectId, workflowId, options, close }: Props & 
       </div>
       {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
       <div className="flex gap-2 text-sm">
-        <button type="submit" disabled={pending || (kind === 'work' && (!recipient || !options?.entry_status))} className="rounded-md bg-amber-400 px-3 py-2 font-medium text-slate-950 hover:bg-amber-300 disabled:opacity-60">
+        <button type="submit" disabled={pending || !context.ready || (kind === 'work' && (!recipient || !options?.entry_status))} className="rounded-md bg-amber-400 px-3 py-2 font-medium text-slate-950 hover:bg-amber-300 disabled:opacity-60">
           {pending ? 'Sending…' : 'Send request'}
         </button>
         <button type="button" disabled={pending} onClick={() => close()} className="px-2 text-slate-400 hover:text-white">Cancel</button>

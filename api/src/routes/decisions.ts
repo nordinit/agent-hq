@@ -7,7 +7,7 @@ import { fail } from '../domains/people/accounts';
 import { OPERATOR_ACTOR } from '../lib/operatorActor';
 import { access, positive } from './people';
 import {
-  filtersSchema, listDecisions, replySchema, requestDecision, requestSchema, resolveDecision, type Viewer,
+  filtersSchema, listDecisions, previewContext, replySchema, requestDecision, requestSchema, resolveDecision, type Viewer,
 } from '../domains/decisions/model';
 
 const router = Router();
@@ -62,6 +62,11 @@ router.get('/', route(async (req, res) => {
 router.get('/task/:taskId', route(async (req, res) => {
   const db = getDb();
   res.json(await listDecisions(db, await viewer(db, req, true), filtersSchema.parse(req.query), positive(req.params.taskId)));
+}));
+
+router.post('/task/:taskId/context-preview', route(async (req, res) => {
+  const db = getDb();
+  res.json(await previewContext(db, await viewer(db, req, false), positive(req.params.taskId), req.body));
 }));
 
 router.post('/task/:taskId', route(async (req, res) => {
