@@ -1,3 +1,4 @@
+import { stageRequestAnswer } from '../../domains/decisions/context';
 /**
  * runtimes/claudeCode/ClaudeCodeRuntime.ts — AgentRuntime backed by the Claude
  * Code headless CLI.
@@ -728,6 +729,9 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       if (runtimeEndEvent) await args.reportUsage(runtimeEndEvent.tokenUsage);
       if (instanceId != null && args.tenantId != null && runtimeEndEvent) {
         try {
+          if (params.requestId && runtimeEndEvent.success) {
+            await stageRequestAnswer(db, params.requestId, args.tenantId, instanceId, accumulator.finalText);
+          }
           await this.handleRuntimeEnd(db, instanceId, args.tenantId, runtimeEndEvent);
         } catch (error) {
           // Durable terminal state is repaired into job_instances by the runtime

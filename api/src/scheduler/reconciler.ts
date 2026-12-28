@@ -272,6 +272,8 @@ export async function reconcileAssignedAgents(db: Db = getDb()): Promise<void> {
     WHERE ${statusEligibility.sql}
       AND t.paused_at IS NULL
       AND t.assigned_agent_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM task_decisions d WHERE d.linked_task_id=t.id
+        AND d.action IS NULL AND d.entry_status=t.status)
       AND t.active_instance_id IS NULL
       AND (t.workflow_id IS NULL OR EXISTS (
         SELECT 1 FROM workflows sp WHERE sp.id = t.workflow_id AND sp.status != 'closed'

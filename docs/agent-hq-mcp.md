@@ -1058,4 +1058,19 @@ The People domain includes user CRUD, role definitions and scoped assignments. G
 
 ## Human input on a task
 
-An agent with task-note permission can call `agent_hq_request_decision` with a stable request key. Use `agent_hq_list_task_decisions` to read the responses on that task. Only an authorized human can resolve a request. See [workflow creation and decisions](workflow-creation.md).
+Use `agent_hq_request_decision` with task-note permission. For a human question, omit both recipients for any eligible task editor or specify a person's `recipient_id`. Use `agent_hq_list_task_decisions` to read the replies.
+
+With `tasks.delegate_requests`, an agent can ask a managed agent a question or hold future dispatch. For example, the following call requests an answer without holding the task.
+
+```json
+{
+  "task_id": 42,
+  "kind": "question",
+  "recipient_agent_id": 17,
+  "prompt": "Which test covers this behavior?",
+  "include_context": true,
+  "request_key": "coverage-review-42"
+}
+```
+
+Use `kind: "work"` with one recipient to create a linked task. This also requires task creation or project task management. Reuse the same key and body after a timeout. `blocking: true` only holds future dispatch. Always finish the current run under the normal workflow contract. Approvals stay human-only. See [workflow creation and task requests](workflow-creation.md#task-requests).

@@ -898,6 +898,22 @@ describe('CodexRuntime', () => {
     unlink.mockRestore();
   });
 
+  it('stages just the final successful answer for a targeted question', async () => {
+    const db = createRuntimeDb();
+    let resolveEnd!: (event: RuntimeEndEvent) => void;
+    const ended = new Promise<RuntimeEndEvent>(resolve => { resolveEnd = resolve; });
+    const runtime = new CodexRuntime();
+    await runtime.dispatch(params({ db, requestId: 94, durableRunId: 'request-7', onRuntimeEnd: resolveEnd }));
+    child.stdout.write('{"type":"item.completed","item":{"id":"a","type":"agent_message","text":"Progress"}}\n');
+    child.stdout.write('{"type":"item.completed","item":{"id":"b","type":"agent_message","text":"Answer"}}\n');
+    child.stdout.write('{"type":"turn.completed","usage":{"input_tokens":30,"output_tokens":7}}\n');
+    child.emit('close', 0, null);
+    await ended;
+    const answers = db.runs.filter(r => r.sql.includes('answer_draft'));
+    expect(answers).toHaveLength(1);
+    expect(answers[0].values).toEqual(['Answer', 94, expect.any(Number), 7]);
+  });
+
   it('dispatches through managed CODEX_HOME, persists thread/usage/end, and emits one runtime end', async () => {
     const db = createRuntimeDb();
     const { runs } = db;

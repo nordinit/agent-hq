@@ -119,7 +119,10 @@ export async function listChatSessions(
   const sharedDirectChats = query.sharedDirectChats === true && projectId !== null;
   const memberAgent = (column: string) =>
     `EXISTS (SELECT 1 FROM agent_project_memberships m WHERE m.agent_id = ${column} AND m.project_id = ?)`;
+  // Question runs have project-scoped context and are never direct chat.
+  const excludeQuestions = hasJobInstanceDurableRunId ? "coalesce(ji.durable_run_id,'') NOT LIKE 'request-%'" : 'TRUE';
   const canonicalFilters = [
+    excludeQuestions,
     '(?::text IS NULL OR s.agent_id = ?)',
     '(?::text IS NULL OR s.instance_id = ?)',
     sharedDirectChats
@@ -206,6 +209,7 @@ export async function listChatSessions(
     filters.push(rawTenant.sql);
     params.push(...rawTenant.params);
   }
+  filters.push(excludeQuestions);
   filters.push(`NOT EXISTS (
     SELECT 1
     FROM sessions sx

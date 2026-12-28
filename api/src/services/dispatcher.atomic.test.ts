@@ -332,3 +332,30 @@ it('holds a routed stage for its eligible person and falls back to an agent afte
     Number(await db.value('SELECT id FROM job_instances WHERE task_id=7')),
   );
 });
+it('uses the native dispatch boundary for an agent question without claiming its source task or resuming chat', async () => {
+  await db.run(`INSERT INTO provider_connections (id, tenant_id, provider_slug, auth_mode, runtime_type, external_ref, status)
+    VALUES (3, 1, 'openai-codex', 'subscription', 'codex', 'codex:default', 'connected')`);
+  await db.run(`UPDATE agents SET runtime_type = 'codex', preferred_provider = 'openai-codex',
+    provider_connection_id = 3 WHERE id = 1`);
+  await db.run(`INSERT INTO task_decisions(tenant_id, task_id, requested_by, recipient_agent_id, kind, prompt, blocking)
+    VALUES(1,7,'operator',1,'question','How many records?',true)`);
+  await Promise.all([runDispatcher(db, 86), runDispatcher(db, 86)]);
+  expect(await db.get('SELECT status,task_id,run_stage FROM job_instances')).toMatchObject({
+    status: 'running', task_id: null, run_stage: 'request',
+  });
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+    taskId: null, requestId: expect.any(Number), providerConnectionId: 3, resumeSessionId: null,
+    message: expect.stringContaining('How many records?'),
+    runtimeBoundary: expect.objectContaining({ version: 1 }),
+  }));
+  expect(await db.value('SELECT active_instance_id FROM tasks WHERE id=7')).toBeNull();
+});
+
+it('includes a resolved answer in the dispatch context without relying on a task note', async () => {
+  await db.run(`INSERT INTO task_decisions(tenant_id, task_id, requested_by, kind, prompt, action, response, resolved_by, resolved_at)
+    VALUES(1,7,'operator','question','Which region?','answered','South America','operator',now())`);
+  expect((await runDispatcher(db, 86)).dispatched).toBe(1);
+  await waitForInstanceDispatchPersistence(db, 1);
+  expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('South America') }));
+});

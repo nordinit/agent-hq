@@ -992,7 +992,7 @@
       "canonical_path": "/api/v1/decisions",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 52,
+      "line": 57,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1004,7 +1004,7 @@
       "canonical_path": "/api/v1/decisions/:id/resolve",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 69,
+      "line": 74,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1016,7 +1016,7 @@
       "canonical_path": "/api/v1/decisions/task/:taskId",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 57,
+      "line": 62,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -1028,7 +1028,7 @@
       "canonical_path": "/api/v1/decisions/task/:taskId",
       "aliases": [],
       "source": "api/src/routes/decisions.ts",
-      "line": 62,
+      "line": 67,
       "public": true,
       "compatibility": false,
       "retired": false,
@@ -10062,7 +10062,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_list_task_decisions": {
-      "source_contract_digest": "1256aff6f4303ff15ff7b8ef25bb04b7607918f1d01fc73a2b814c699d464f27",
+      "source_contract_digest": "c7b1b8660fdb5e1251ff4add5301a819fd6017fca8fb03609e170894aa398bb2",
       "methods": [
         "GET"
       ],
@@ -10721,7 +10721,7 @@
       "mapping": "source_client_methods"
     },
     "agent_hq_request_decision": {
-      "source_contract_digest": "9675350a8b05d7b2b2157166fab877667126d22cee1794d4ced9f48ddba8f9d8",
+      "source_contract_digest": "871eddc338ea00b42038e7f98a1e3637eeea8297dce4937a9d989a543715adc7",
       "methods": [
         "POST"
       ],

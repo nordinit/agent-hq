@@ -1,5 +1,7 @@
 import { isRuntimeSignInFailure, SIGN_IN_FIX_HINT } from '../runtimes/signInFailure';
 import { launchFailureCode, RuntimeLaunchError, type RuntimeFailureCode } from '../runtimes/runtimeFailure';
+import { deliverRequests } from './requestDelivery';
+import { requestContext } from '../domains/decisions/context';
 import { ExecutionDenied, requirePublishedProfile } from '../domains/execution/authority';
 import { clearLaunchHold, recordLaunchHold } from '../domains/execution/launchHolds';
 import { activeProjectPredicate } from '../lib/projectArchive';
@@ -970,6 +972,8 @@ async function getAllDispatchableTasks(db: Db, projectId?: number | null, annota
       AND t.assigned_person_id IS NULL
       AND t.active_instance_id IS NULL
       AND t.paused_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM task_decisions d
+        WHERE d.task_id=t.id AND d.tenant_id=t.tenant_id AND d.blocking AND d.action IS NULL)
       AND (t.workflow_id IS NULL OR EXISTS (
         SELECT 1 FROM workflows sp WHERE sp.id = t.workflow_id AND sp.status = 'active'
       ))
@@ -2085,6 +2089,7 @@ export async function dispatchTaskToJob(
     });
 
     const contextBundle = buildDispatchContextBundle({
+      requestContext: await requestContext(db, task.id, task.tenant_id),
       workflow: { id: task.workflow_id ?? null, name: task.workflow_name ?? scope.workflow?.name ?? null, goal: scope.workflow?.goal ?? null },
       team: teamContext,
       project: scope.project,
@@ -2236,6 +2241,7 @@ export async function runDispatcher(db: Db, projectId?: number): Promise<Dispatc
   // try each rule's agent until one is free. This allows any role to have
   // multiple agents and the dispatcher will always pick the first available one.
 
+  await deliverRequests(db, projectId, isAgentUnavailable, dispatchInstance);
   await releaseIneligibleAssignments(db, projectId);
   const allTasks = await getAllDispatchableTasks(db, projectId ?? null);
 
@@ -2418,6 +2424,7 @@ export async function loadDispatchScopeContext(
 }
 
 export interface DispatchInstanceParams {
+  requestId?: number;
   instanceId: number;
   agentId: number;
   jobTitle: string;
@@ -2599,9 +2606,9 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
     if (repoWorkspacePath) {
       runtimeConfigOverride.workingDirectory = repoWorkspacePath;
     }
-    const baseRuntimeConfig = params.runtimeConfig && typeof params.runtimeConfig === 'object'
-      ? params.runtimeConfig as Record<string, unknown>
-      : {};
+    // Requests read the stored JSON column directly. Preserve direct chat's existing config handling.
+    const baseRuntimeConfig = params.requestId || typeof params.runtimeConfig === 'object'
+      ? params.runtimeConfig : {};
     // Same credential enforcement as the routed path: the token reaches the agent as environment
     // rather than as a file it has to be told to read.
     const dispatchRuntimeConfig = buildDispatchRuntimeConfig(baseRuntimeConfig, runtimeConfigOverride);
@@ -2713,6 +2720,7 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
 
     const runtimeParams: DispatchParams = {
       message: params.message,
+      requestId: params.requestId,
       agentSlug,
       sessionKey: runSessionKey,
       timeoutSeconds: params.timeoutSeconds ?? DEFAULT_RUN_MAX_DURATION_SECONDS,
@@ -2743,6 +2751,16 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
 
     await prepareRuntimeAuthProfiles(runtime, runtimeParams);
     await assertDispatchStillOwned(db, params.instanceId, params.agentId);
+    if (params.requestId && !await db.get(`SELECT d.id FROM task_decisions d
+      JOIN tasks t ON t.id=d.task_id AND t.tenant_id=d.tenant_id
+      JOIN workflows w ON w.id=t.workflow_id AND w.tenant_id=t.tenant_id AND w.status='active'
+      JOIN projects p ON p.id=t.project_id AND p.tenant_id=t.tenant_id AND p.archived_at IS NULL
+      JOIN agents a ON a.id=d.recipient_agent_id AND a.tenant_id=d.tenant_id
+      JOIN agent_project_memberships m ON m.agent_id=a.id AND m.tenant_id=a.tenant_id AND m.project_id=t.project_id
+      WHERE d.id=? AND d.action IS NULL AND d.responding_instance_id=? AND d.tenant_id=?
+        AND a.id=? AND a.enabled=1 AND a.deleted_at IS NULL AND a.agent_kind='managed'
+        AND t.project_id=? AND t.workflow_id=?`, params.requestId, params.instanceId, tenantId, params.agentId,
+      params.projectId, params.workflowId)) throw new Error('Question no longer eligible for delivery');
     const { runId } = await runtime.dispatch(runtimeParams);
 
     await db.run(`

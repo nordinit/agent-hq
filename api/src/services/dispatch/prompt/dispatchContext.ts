@@ -95,6 +95,7 @@ export interface DispatchTaskContext extends Partial<TaskRecurrenceMetadata> {
 }
 
 export interface DispatchContextInput {
+  requestContext?: string;
   workflow?: DispatchWorkflowContext | null;
   team?: DispatchTeamContext | null;
   project?: DispatchProjectContext | null;
@@ -203,6 +204,7 @@ function taskDraft(input: DispatchContextInput): ContextSegmentDraft {
           : []),
         ``,
         task.description,
+        ...(input.requestContext ? ['', input.requestContext] : []),
       ].join('\n')
       : '',
     source: task

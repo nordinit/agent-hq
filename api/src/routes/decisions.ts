@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { Db } from '../db/adapter/types';
 import { getDb } from '../db/client';
-import { getMcpIdentityFromRequest, isTrustedMcpIdentity } from '../lib/mcpApiAuth';
+import { getMcpIdentityFromRequest, isTrustedMcpIdentity, resolveEffectiveAgentMcpPermissionState } from '../lib/mcpApiAuth';
 import { fail } from '../domains/people/accounts';
 import { OPERATOR_ACTOR } from '../lib/operatorActor';
 import { access, positive } from './people';
@@ -16,12 +16,17 @@ async function viewer(db: Db, req: Request, allowAgent: boolean): Promise<Viewer
   const agent = getMcpIdentityFromRequest(req);
   if (agent) {
     if (!allowAgent) fail(403, 'A human or operator account is required');
+    const { enabledCapabilities: grants } = await resolveEffectiveAgentMcpPermissionState(db, agent);
     return {
       actor: 'agent:' + agent.agentId,
       tenantId: agent.tenantId,
       owner: false,
       grants: [],
-      agent: { trusted: isTrustedMcpIdentity(agent), projectId: req.assignedRequestProjectId ?? null },
+      agent: {
+        trusted: isTrustedMcpIdentity(agent), projectId: req.assignedRequestProjectId ?? null,
+        delegate: grants.has('tasks.delegate_requests'),
+        create: grants.has('tasks.create') || grants.has('tasks.manage_project_tasks') || grants.has('admin.full_access'),
+      },
     };
   }
   if (!req.person && req.apiCredential !== 'operator') fail(403, 'Sign in to view decisions');

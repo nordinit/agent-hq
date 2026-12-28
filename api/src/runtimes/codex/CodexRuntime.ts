@@ -1,3 +1,4 @@
+import { stageRequestAnswer } from '../../domains/decisions/context';
 import { trackCodexUsage } from './sessionUsage';
 import type { NativeRuntimeEndEvent } from '../runtimeEvents';
 import { createRunTokenUsageReporter, runtimeTokenUsage, type RuntimeTokenUsage } from '../runTokenUsage';
@@ -816,6 +817,9 @@ export class CodexRuntime implements AgentRuntime {
       }
       if (instanceId != null && args.tenantId != null && event) {
         try {
+          if (params.requestId && event.success) {
+            await stageRequestAnswer(db, params.requestId, args.tenantId, instanceId, accumulator.finalText);
+          }
           await this.handleRuntimeEnd(db, instanceId, args.tenantId, event);
         } catch (error) {
           // Terminal delivery is deliberately best-effort at this boundary. A

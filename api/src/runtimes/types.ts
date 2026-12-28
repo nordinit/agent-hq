@@ -6,6 +6,8 @@ import type { RuntimeFailureCode } from './runtimeFailure';
 export type { RuntimeEndEvent, RuntimeEndEventType, RuntimeEventCallbacks } from './runtimeEvents';
 
 export interface DispatchParams extends RuntimeEventCallbacks {
+  /** Dedicated question run, with no task ownership or chat session reuse. */
+  requestId?: number;
   /** Explicit escape for boundaryless local diagnostics; durable fields must be absent. */
   dispatchMode?: 'ad-hoc' | null;
   message: string;

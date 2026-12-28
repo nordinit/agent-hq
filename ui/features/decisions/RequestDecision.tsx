@@ -3,22 +3,33 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronRight, MessageCircleQuestion, Plus } from 'lucide-react';
+import { useScopedSession } from '@/components/AppShell';
 import { extensions } from '@/features/extensions';
 import { DecisionCard } from './DecisionCard';
 import { useDecisionPage } from './useDecisionPage';
 import { call, input } from '@/features/people/model';
-import { kinds, postDecision, type Kind } from './decisions';
+import { kinds, postDecision, type Kind, type RequestOptions } from './decisions';
 
 interface Props {
   taskId: number;
   projectId?: number | null;
   workflowId?: number | null;
   canRequest?: boolean;
+  options?: RequestOptions;
   onSaved?: () => void;
 }
 
-function RequestForm({ taskId, projectId, workflowId, close }: Props & { close: (saved?: boolean) => void }) {
-  const [kind, setKind] = useState<Kind>('question');
+type NewKind = Exclude<Kind, 'handoff'>;
+
+function RequestForm({ taskId, projectId, workflowId, options, close }: Props & { close: (saved?: boolean) => void }) {
+  const [kind, setKind] = useState<NewKind>('question');
+  const [recipient, setRecipient] = useState('');
+  const [wait, setWait] = useState(false);
+  const [includeContext, setIncludeContext] = useState(false);
+  const isAgent = recipient.startsWith('agent:');
+  const canInclude = kind === 'work' || isAgent;
+  const canWait = kind !== 'approval' && !!options?.wait;
+  const agents = options?.agents.filter(a => kind === 'question' ? a.question : kind === 'work' && a.work) ?? [];
   const [people, setPeople] = useState<{ id: number; name: string }[]>([]);
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const [pending, setPending] = useState(false);
@@ -45,7 +56,10 @@ function RequestForm({ taskId, projectId, workflowId, close }: Props & { close: 
       const request = {
         kind,
         prompt: String(form.get('prompt')).trim(),
-        recipient_id: Number(form.get('recipient')) || undefined,
+        recipient_id: !isAgent && recipient ? Number(recipient.split(':')[1]) : undefined,
+        recipient_agent_id: isAgent ? Number(recipient.split(':')[1]) : undefined,
+        blocking: canWait && wait,
+        include_context: canInclude && includeContext,
       };
       // A timeout can happen after the server saved the request. Retry that same intent.
       const body = JSON.stringify(request);
@@ -65,15 +79,27 @@ function RequestForm({ taskId, projectId, workflowId, close }: Props & { close: 
       <div className="flex flex-wrap gap-2">
         <label className="flex flex-1 flex-col gap-1 text-xs text-slate-400">
           Request
-          <select className={input} value={kind} onChange={event => setKind(event.target.value as Kind)} disabled={pending}>
-            {Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          <select className={input} value={kind} onChange={event => {
+            setKind(event.target.value as NewKind);
+            setRecipient('');
+            setWait(false);
+            setIncludeContext(false);
+          }} disabled={pending}>
+            {(['question', 'work', 'approval'] as const).map(key =>
+              key !== 'work' || options?.work ? <option key={key} value={key}>{kinds[key]}</option> : null)}
           </select>
         </label>
         <label className="flex min-w-0 max-w-full flex-auto flex-col gap-1 text-xs text-slate-400">
           For
-          <select className={input + ' max-w-full'} name="recipient" disabled={pending}>
-            <option value="">Any task editor</option>
-            {people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+          <select className={input + ' max-w-full'} name="recipient" disabled={pending} required={kind === 'work'}
+            value={recipient} onChange={e => { setRecipient(e.target.value); setIncludeContext(false); }}>
+            <option value="">{kind === 'work' ? 'Choose a recipient' : 'Any task editor'}</option>
+            {people.length > 0 && <optgroup label="People">
+              {people.map(person => <option key={person.id} value={'person:' + person.id}>{person.name}</option>)}
+            </optgroup>}
+            {agents.length > 0 && <optgroup label="Agents">
+              {agents.map(agent => <option key={agent.id} value={'agent:' + agent.id}>{agent.name}</option>)}
+            </optgroup>}
           </select>
         </label>
       </div>
@@ -83,15 +109,34 @@ function RequestForm({ taskId, projectId, workflowId, close }: Props & { close: 
         placeholder={{
           question: 'What do you need to know?',
           approval: 'What should the reviewer approve? Include the evidence they need.',
-          handoff: 'What should a person do before marking this handoff complete?',
+          work: 'What should they deliver? The first line becomes the task title.',
         }[kind]}
       />
-      <p className="text-xs leading-relaxed text-slate-400">
-        Task readers can see both the request and the response. Sending a request leaves the workflow unchanged.
-      </p>
+      <div className="space-y-2 text-xs leading-relaxed text-slate-300">
+        {canInclude && <label className="flex items-start gap-2">
+          <input type="checkbox" checked={includeContext} onChange={e => setIncludeContext(e.target.checked)}
+            disabled={pending} className="mt-0.5 accent-amber-400" />
+          Include task title, status and description excerpt
+        </label>}
+        {canWait && <label className="flex items-start gap-2">
+          <input type="checkbox" checked={wait} disabled={pending} onChange={e => setWait(e.target.checked)}
+            className="mt-0.5 accent-amber-400" />
+          Wait for {kind === 'work' ? 'linked work to finish' : 'an answer'} before the next run
+        </label>}
+        <p className="text-slate-400">
+          {kind === 'work' ? options?.entry_status
+            ? 'Creates a linked task in ' + options.entry_status + '. Only agents routed to that step are listed.'
+            : 'Configure a workflow entry status to request work.'
+            : kind === 'approval' ? 'Only a human can approve. Approval records intent and leaves workflow permissions unchanged.'
+            : isAgent ? 'Queues a separate agent run. Its answer will appear here.'
+            : 'A task editor can answer here.'}
+          {' '}Task readers can see the request and reply.
+          {canWait && wait && ' The current run continues.'}
+        </p>
+      </div>
       {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
       <div className="flex gap-2 text-sm">
-        <button type="submit" disabled={pending} className="rounded-md bg-amber-400 px-3 py-2 font-medium text-slate-950 hover:bg-amber-300 disabled:opacity-60">
+        <button type="submit" disabled={pending || (kind === 'work' && (!recipient || !options?.entry_status))} className="rounded-md bg-amber-400 px-3 py-2 font-medium text-slate-950 hover:bg-amber-300 disabled:opacity-60">
           {pending ? 'Sending…' : 'Send request'}
         </button>
         <button type="button" disabled={pending} onClick={() => close()} className="px-2 text-slate-400 hover:text-white">Cancel</button>
@@ -108,6 +153,8 @@ export function RequestDecision(props: Props) {
   const { page, data, error, notice, load, changePage, resolved } =
     useDecisionPage({ taskId: props.taskId, status, pageSize });
   const link = extensions.taskDecisionLink?.(props.taskId);
+  const scoped = useScopedSession();
+  const origin = data?.request_options?.origin;
 
   function refresh(message: string) {
     resolved(message);
@@ -121,23 +168,29 @@ export function RequestDecision(props: Props) {
       setStatus('pending');
       changePage(0);
     }
-    refresh('Request recorded in task notes.');
+    refresh('Request sent.');
   }
 
   return (
-    <section aria-label="Task decisions" className="min-w-0 space-y-3">
+    <section aria-label="Task requests" className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-200">
-          <MessageCircleQuestion className="h-4 w-4 text-slate-400" /> Decisions
+          <MessageCircleQuestion className="h-4 w-4 text-slate-400" /> Requests
         </h3>
         {!open && props.canRequest !== false && (
           <button type="button" onClick={() => setOpen(true)}
             className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-amber-400">
-            <Plus className="h-3.5 w-3.5" /> Request input
+            <Plus className="h-3.5 w-3.5" /> New request
           </button>
         )}
       </div>
-      {open && <RequestForm {...props} close={closeRequest} />}
+      {origin && (
+        <Link className="inline-flex items-center text-xs text-emerald-300 hover:underline"
+          href={(scoped ? '/tasks?id=' : '/tasks/') + origin.task_id}>
+          Requested by task #{origin.task_id} · Request #{origin.id} <ChevronRight className="h-3.5 w-3.5" />
+        </Link>
+      )}
+      {open && <RequestForm {...props} options={data?.request_options} close={closeRequest} />}
       <div className="flex flex-wrap items-center gap-3 text-xs">
         {(['pending', 'resolved'] as const).map(value => (
           <button key={value} type="button" aria-pressed={value === status}
@@ -154,11 +207,11 @@ export function RequestDecision(props: Props) {
       {notice && <p role="status" className="text-xs text-slate-300">{notice}</p>}
       {error ? <p role="alert" className="text-xs text-red-300">{error}{' '}
         <button type="button" className="underline" onClick={() => void load()}>Retry</button>
-      </p> : !data ? <p className="text-xs text-slate-400">Loading decisions…</p>
+      </p> : !data ? <p className="text-xs text-slate-400">Loading requests…</p>
         : data.total === 0 && <p className="text-xs text-slate-400">No {status} requests.</p>}
       {data?.decisions.map(d => <DecisionCard key={d.id} decision={d} onResolved={refresh} />)}
       {data && data.total > pageSize && (
-        <nav aria-label="Task decision pages" className="flex items-center justify-between text-xs text-slate-300">
+        <nav aria-label="Task request pages" className="flex items-center justify-between text-xs text-slate-300">
           <button type="button" disabled={!page} className="disabled:opacity-50" onClick={() => changePage(page - 1)}>Previous</button>
           {page + 1} of {Math.ceil(data.total / pageSize)}
           <button type="button" disabled={(page + 1) * pageSize >= data.total} className="disabled:opacity-50" onClick={() => changePage(page + 1)}>Next</button>

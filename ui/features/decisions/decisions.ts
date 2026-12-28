@@ -4,6 +4,7 @@ export const kinds = {
   question: 'Question',
   approval: 'Approval',
   handoff: 'Handoff',
+  work: 'Work',
 } as const;
 
 export const actions = {
@@ -11,6 +12,7 @@ export const actions = {
   approved: ['Approve', 'Approved'],
   changes_requested: ['Request changes', 'Changes requested'],
   declined: ['Decline', 'Declined'],
+  cancelled: ['Cancel request', 'Cancelled'],
   completed: ['Complete handoff', 'Handoff completed'],
 } as const;
 
@@ -18,6 +20,7 @@ export type Kind = keyof typeof kinds;
 export type Action = keyof typeof actions;
 export const choices: Record<Kind, Action[]> = {
   question: ['answered'],
+  work: [],
   approval: ['approved', 'changes_requested', 'declined'],
   handoff: ['completed', 'declined'],
 };
@@ -36,13 +39,30 @@ export interface Decision {
   requester_name: string;
   recipient_id: number | null;
   recipient_name: string | null;
+  recipient_agent_id?: number | null;
+  blocking?: boolean;
+  responding_instance_id?: number | null;
+  linked_task_id?: number | null;
+  linked_status?: string | null;
+  delivery_error?: string | null;
+  run_status?: string | null;
+  can_cancel?: boolean;
   action: Action | null;
   response: string | null;
   resolver_name: string | null;
   resolved_at: string | null;
   can_resolve: boolean;
 }
+export interface RequestOptions {
+  origin?: { id: number; task_id: number };
+  ask_agent: boolean;
+  work: boolean;
+  wait: boolean;
+  entry_status: string | null;
+  agents: { id: number; name: string; question: boolean; work: boolean }[];
+}
 export interface DecisionPage {
+  request_options?: RequestOptions;
   decisions: Decision[];
   total: number;
 }

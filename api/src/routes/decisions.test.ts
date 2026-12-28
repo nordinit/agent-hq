@@ -1,4 +1,14 @@
 import express from 'express';
+import { stageRequestAnswer, requestContext } from '../domains/decisions/context';
+import { deliverRequests } from '../services/requestDelivery';
+import { getMatchingAssignmentRules } from '../services/dispatch/routing/assignmentRules';
+import { runDispatcher, type DispatchInstanceParams } from '../services/dispatcher';
+import { requirePublishedProfile } from '../domains/execution/authority';
+
+jest.mock('../domains/execution/authority', () => ({
+  ...jest.requireActual('../domains/execution/authority'), requirePublishedProfile: jest.fn(async () => ({})),
+}));
+jest.mock('../services/dispatchTrigger', () => ({ triggerDispatch: jest.fn() }));
 import type { Server } from 'node:http';
 import { setupTestDb, teardownTestDb } from '../db/testDb';
 import type { Db } from '../db/adapter/types';
@@ -196,4 +206,144 @@ it('shares one resolution between task and queue readers when two people reply c
   expect((await api('decisions?status=pending&limit=0', undefined, queueReader.token)).data.total).toBe(0);
   expect(await db.value('SELECT count(*) FROM task_notes WHERE task_id=21')).toBe(2);
   expect(await db.value('SELECT status FROM tasks WHERE id=21')).toBe('todo');
+});
+
+async function setupRequests() {
+  await db.exec(`UPDATE workflows SET status='active' WHERE id=11;
+    UPDATE agents SET runtime_type='codex',enabled=1 WHERE id=31;
+    INSERT INTO agents(id,tenant_id,project_id,name,session_key,runtime_type,enabled)
+      VALUES (32,1,1,'Backup','backup','claude-code',1),(33,1,2,'Outside','outsider','codex',1);
+    INSERT INTO workflow_type_task_statuses(tenant_id,workflow_type_key,status_key,label,terminal,is_default_entry)
+      VALUES (1,'generic','todo','To do',0,1),(1,'generic','closed','Closed',1,0);`);
+}
+
+const agentQuestion = { ...question, recipient_agent_id: 31, include_context: true, blocking: true, request_key: 'one' };
+const available = async () => false;
+
+it('limits delegation and waiting independently of note access and never accepts agent approvals', async () => {
+  await setupRequests();
+  const requester = await member('Asker', ['tasks.note']);
+  expect((await api('decisions/task/21', agentQuestion, requester.token)).status).toBe(403);
+  expect((await api('decisions/task/21', { ...question, blocking: true }, requester.token)).status).toBe(403);
+  expect((await api('decisions/task/21', { ...agentQuestion, recipient_id: requester.id })).status).toBe(400);
+  expect((await api('decisions/task/21', { ...agentQuestion, recipient_agent_id: 33 })).status).toBe(400);
+  expect((await api('decisions/task/21', { ...approval, recipient_agent_id: 31 })).status).toBe(400);
+  expect((await api('decisions/task/21', { ...approval, blocking: true })).status).toBe(400);
+  const key = (await issueMcpApiKeyForAgent(db, 31)).apiKey;
+  await replaceAgentMcpPermissionPolicy(db, 31, ['tasks.write_project_notes']);
+  expect((await api('decisions/task/21', agentQuestion, key)).status).toBe(403);
+  await replaceAgentMcpPermissionPolicy(db, 31, ['admin.full_access']);
+  expect((await api('decisions/task/21', agentQuestion, key)).status).toBe(403);
+  await replaceAgentMcpPermissionPolicy(db, 31, ['tasks.write_project_notes', 'tasks.delegate_requests']);
+  expect((await api('decisions/task/21', { ...agentQuestion, kind: 'work' }, key)).status).toBe(403);
+  expect((await api('decisions/task/21', { ...agentQuestion, recipient_agent_id: 32 }, key)).status).toBe(201);
+  expect((await api('decisions/task/21?include_options=1')).data).toMatchObject({
+    request_options: { entry_status: 'todo', agents: expect.arrayContaining([expect.objectContaining({ id: 31, question: true, work: false })]) },
+  });
+});
+
+it('reserves one separate agent question run, stages only its answer and delivers it to the next prompt', async () => {
+  await setupRequests();
+  const request = await api('decisions/task/21', agentQuestion);
+  expect(request.status).toBe(201);
+  expect((await api('decisions/task/21', { ...agentQuestion, blocking: false })).status).toBe(409);
+  expect((await api('decisions/' + request.data.id + '/resolve', { action: 'answered', response: 'spoofed' })).status).toBe(403);
+  const send = jest.fn(async (_params: DispatchInstanceParams) => {});
+  await deliverRequests(db, 1, async () => true, send);
+  await deliverRequests(db, 2, available, send);
+  expect(send).not.toHaveBeenCalled();
+  const tick = () => deliverRequests(db, 1, available, send);
+  await Promise.all([tick(), tick()]);
+  expect(send).toHaveBeenCalledTimes(1);
+  const params = send.mock.calls[0][0];
+  expect(params.agentId).toBe(31);
+  expect(params.message).toContain('Sales task');
+  expect(params.message).toContain(question.prompt);
+  expect(await db.get('SELECT task_id,run_stage FROM job_instances WHERE id=?', params.instanceId))
+    .toEqual({ task_id: null, run_stage: 'request' });
+  await stageRequestAnswer(db, request.data.id, 1, params.instanceId+1, 'wrong');
+  expect(await db.value('SELECT answer_draft FROM task_decisions WHERE id=?', request.data.id)).toBeNull();
+  await stageRequestAnswer(db, request.data.id, 1, params.instanceId, 'West');
+  expect(JSON.stringify((await api('decisions/task/21')).data)).not.toContain('West');
+  await db.run("UPDATE job_instances SET status='done',runtime_end_success=1 WHERE id=?", params.instanceId);
+  await Promise.all([tick(), tick()]);
+  expect((await api('decisions/task/21')).data).toMatchObject({
+    decisions: [{ action: 'answered', response: 'West', resolved_by: 'agent:31', can_resolve: false }],
+  });
+  expect(await requestContext(db, 21, 1)).toContain('West');
+  expect(await requestContext(db, 21, 2)).toBe('');
+  expect(await db.value('SELECT count(*) FROM task_notes WHERE task_id=21')).toBe(2);
+  expect(await db.get('SELECT active_instance_id,assigned_agent_id FROM tasks WHERE id=21'))
+    .toEqual({ active_instance_id: null, assigned_agent_id: null });
+});
+
+it('keeps a failed agent request on hold and permits cancellation without redelivery', async () => {
+  await setupRequests();
+  const { id } = (await api('decisions/task/21', { ...agentQuestion, include_context: false })).data;
+  const send = jest.fn(async (_params: DispatchInstanceParams) => { throw new Error('launch failed'); });
+  await deliverRequests(db, 1, available, send);
+  await deliverRequests(db, 1, available, send);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0].message).not.toContain('Sales task');
+  expect((await api('decisions/task/21')).data).toMatchObject({ decisions: [
+    { action: null, blocking: true, can_cancel: true, delivery_error: expect.any(String) },
+  ] });
+  expect((await api('decisions/' + id + '/resolve', { action: 'cancelled' })).status).toBe(200);
+  expect(await requestContext(db, 21, 1)).toBe('');
+});
+
+it('creates one linked task on retry, pins the initial eligible agent and records a terminal result once', async () => {
+  await setupRequests();
+  const work = { ...agentQuestion, kind: 'work', prompt: 'Review the numbers' };
+  expect((await api('decisions/task/21', work)).status).toBe(400);
+  expect(await db.value('SELECT count(*) FROM task_decisions')).toBe(0);
+  await db.exec(`INSERT INTO workflow_task_routing_rules(tenant_id,project_id,workflow_id,workflow_type,status,agent_id,priority)
+      VALUES (1,1,11,'generic','todo',31,1),(1,1,11,'generic','todo',32,5)`);
+  const create = () => api('decisions/task/21', work);
+  const [first, retry] = await Promise.all([create(), create()]);
+  expect(first.data).toMatchObject({ linked_task_id: expect.any(Number) });
+  expect(retry.data.id).toBe(first.data.id);
+  const child = await db.get<{ id: number }>('SELECT id,description,assigned_agent_id FROM tasks WHERE title=?', work.prompt);
+  expect(child).toMatchObject({ assigned_agent_id: 31, description: expect.stringContaining('Sales task') });
+  expect((await api('decisions/task/' + child!.id + '?include_options=1')).data).toMatchObject({
+    request_options: { origin: { id: first.data.id, task_id: 21 } },
+  });
+  const rules = await getMatchingAssignmentRules(db, { id: child!.id, workflow_id: 11, project_id: 1, tenant_id: 1,
+    workflow_type: 'generic', status: 'todo', task_type: null });
+  expect(rules.map(rule => rule.agent_id)).toEqual([31]);
+  expect((await api('decisions/' + first.data.id + '/resolve', { action: 'completed' })).status).toBe(403);
+  const tick = () => deliverRequests(db, 1, available, jest.fn());
+  await tick();
+  expect(await db.value('SELECT action FROM task_decisions WHERE id=?', first.data.id)).toBeNull();
+  await db.run("INSERT INTO task_notes(tenant_id,task_id,author,content) VALUES(1,?,'operator','Reviewed')", child!.id);
+  await db.run("UPDATE tasks SET status='closed' WHERE id=?", child!.id);
+  await Promise.all([tick(), tick()]);
+  expect((await api('decisions/task/21')).data).toMatchObject({ decisions: [
+    { action: 'completed', response: expect.stringContaining('Reviewed'), linked_status: 'closed' },
+  ] });
+  expect(await db.value('SELECT count(*) FROM task_notes WHERE task_id=21')).toBe(2);
+});
+
+it('holds new dispatch for all blocking questions, then respects normal routing and manual pause', async () => {
+  await setupRequests();
+  const recipient = await member('Editor', ['tasks.edit']);
+  const work = await api('decisions/task/21', { kind: 'work', prompt: 'Check the region', recipient_id: recipient.id });
+  expect(work.data).toMatchObject({ linked_task_id: expect.any(Number) });
+  expect(await db.value("SELECT assigned_person_id FROM tasks WHERE title='Check the region'")).toBe(recipient.id);
+  await db.run(`INSERT INTO workflow_task_routing_rules(tenant_id,project_id,workflow_id,workflow_type,status,person_id)
+      VALUES (1,1,11,'generic','todo',?)`, recipient.id);
+  const ids = [];
+  for (const prompt of ['When?', 'Where?']) ids.push((await api('decisions/task/21', { ...question, prompt, blocking: true })).data.id);
+  const assigned = () => db.value('SELECT assigned_person_id FROM tasks WHERE id=21');
+  for (const id of ids) {
+    await runDispatcher(db, 1);
+    expect(await assigned()).toBeNull();
+    await api('decisions/' + id + '/resolve', { action: 'answered', response: 'Here' });
+  }
+  await db.run("UPDATE tasks SET paused_at='2026-12-01 01:00:00' WHERE id=21");
+  await runDispatcher(db, 1);
+  expect(await assigned()).toBeNull();
+  await db.run("UPDATE tasks SET paused_at=NULL WHERE id=21");
+  await runDispatcher(db, 1);
+  expect(await assigned()).toBe(recipient.id);
 });

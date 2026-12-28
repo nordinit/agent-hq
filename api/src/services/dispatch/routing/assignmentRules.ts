@@ -3,7 +3,7 @@ import { columnExists } from '../../../db/introspection';
 import type { CandidateTask } from '../types';
 
 /** The task fields assignment-rule matching reads. A CandidateTask satisfies it. */
-export type AssignmentRuleScope = Pick<CandidateTask, 'workflow_id' | 'tenant_id' | 'project_id' | 'workflow_type' | 'status' | 'task_type'>;
+export type AssignmentRuleScope = { id?: number } & Pick<CandidateTask, 'workflow_id' | 'tenant_id' | 'project_id' | 'workflow_type' | 'status' | 'task_type'>;
 
 /** A workflow_task_routing_rules row joined with its agent and repo fields; accessed by field name. */
 export type AssignmentRuleRow = any;
@@ -80,12 +80,16 @@ export async function getMatchingAssignmentRules(db: Db, task: AssignmentRuleSco
         ${tenantCondition ? `AND ${tenantCondition}` : ''}
         ${routingRuleEnabledCondition}
         AND rr.status = ?
+        ${task.id ? `AND NOT EXISTS (
+          SELECT 1 FROM task_decisions d WHERE d.linked_task_id=? AND d.action IS NULL
+          AND d.entry_status=rr.status AND d.recipient_agent_id IS DISTINCT FROM rr.agent_id
+        )` : ''}
         AND (rr.task_type = ? OR rr.task_type IS NULL)
       ORDER BY CASE WHEN rr.workflow_id = ? THEN 0 ELSE 1 END,
                CASE WHEN rr.task_type = ? THEN 0 ELSE 1 END,
                rr.priority DESC,
                rr.id ASC
-    `, ...(hasProjectsTable ? [task.project_id ?? null] : []), ...(hasWorkflowRepoColumns ? [task.workflow_id ?? null] : []), ...params, ...(task.project_id != null ? [task.project_id] : []), ...tenantParams, status, task.task_type ?? null, task.workflow_id ?? null, task.task_type ?? null) as AssignmentRuleRow[];
+    `, ...(hasProjectsTable ? [task.project_id ?? null] : []), ...(hasWorkflowRepoColumns ? [task.workflow_id ?? null] : []), ...params, ...(task.project_id != null ? [task.project_id] : []), ...tenantParams, status, ...(task.id ? [task.id] : []), task.task_type ?? null, task.workflow_id ?? null, task.task_type ?? null) as AssignmentRuleRow[];
 
   const loadWorkflowScopedRules = async (status: string): Promise<AssignmentRuleRow[]> => {
     if (!task.workflow_id) return [];
