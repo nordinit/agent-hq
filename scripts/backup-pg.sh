@@ -37,7 +37,13 @@ BACKUP_PATH="$BACKUP_DIR/$BACKUP_FILENAME"
 
 # Tables whose counts are compared source-to-restore under --verify. Operational
 # core first: a restore that loses routing config is as dead as one that loses tasks.
-VERIFY_TABLES=(tasks projects agents workflows workflow_task_transitions workflow_task_routing_rules workflow_task_transition_requirements)
+# A restore into a database created separately does not inherit the source
+# database's search_path, so verification must name each schema explicitly.
+VERIFY_TABLES=(
+  tasks.tasks core.projects agents.agents workflow.workflows
+  workflow.workflow_task_transitions workflow.workflow_task_routing_rules
+  workflow.workflow_task_transition_requirements
+)
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
 log() {
@@ -137,7 +143,42 @@ TOC_ENTRIES=$("$PG_BIN/pg_restore" --list "$BACKUP_PATH" 2>/dev/null | grep -c '
   || die "Archive integrity check FAILED — pg_restore could not read a table of contents from $BACKUP_PATH"
 log INFO "Archive integrity OK — $TOC_ENTRIES entries in the table of contents"
 
-# ── 3. Retention ────────────────────────────────────────────────────────────
+# ── 3. Restore verification ─────────────────────────────────────────────────
+# Restores into a scratch database and compares row counts against the source.
+# "The dump file exists" is not evidence it restores; this is.
+if [[ "$VERIFY" == "--verify" ]]; then
+  SCRATCH_DB="agent_hq_restore_verify_$$"
+  log INFO "Restore verification: restoring into $SCRATCH_DB"
+
+  cleanup_scratch() {
+    "$PG_BIN/dropdb" --if-exists "$SCRATCH_DB" 2>/dev/null || true
+  }
+  "$PG_BIN/createdb" "$SCRATCH_DB" || die "Could not create scratch database $SCRATCH_DB"
+  trap cleanup_scratch EXIT
+  # --exit-on-error so a partial restore is a failure, not a warning we skim past.
+  "$PG_BIN/pg_restore" --dbname="$SCRATCH_DB" --exit-on-error "$BACKUP_PATH" \
+    || die "Restore verification FAILED — pg_restore could not load $BACKUP_PATH"
+
+  MISMATCHES=0
+  for table in "${VERIFY_TABLES[@]}"; do
+    SRC=$("$PG_BIN/psql" -X -v ON_ERROR_STOP=1 -d "$DB_NAME"    -tAc "SELECT count(*) FROM $table" 2>/dev/null || echo "error")
+    DST=$("$PG_BIN/psql" -X -v ON_ERROR_STOP=1 -d "$SCRATCH_DB" -tAc "SELECT count(*) FROM $table" 2>/dev/null || echo "error")
+    if [[ "$SRC" == "$DST" && "$SRC" =~ ^[0-9]+$ ]]; then
+      log INFO "  $table: $SRC rows — match"
+    else
+      log ERROR "  $table: source=$SRC restored=$DST — MISMATCH"
+      MISMATCHES=$((MISMATCHES + 1))
+    fi
+  done
+
+  cleanup_scratch
+  trap - EXIT
+
+  (( MISMATCHES == 0 )) || die "Restore verification FAILED — $MISMATCHES table(s) did not match"
+  log INFO "Restore verification PASSED — ${#VERIFY_TABLES[@]} tables matched source counts"
+fi
+
+# ── 4. Retention ────────────────────────────────────────────────────────────
 rotate_backups() {
   PRUNED=0; RETAINED=0; SKIPPED=0
   CUTOFF_EPOCH=$(( $(date +%s) - RETAIN_HOURS * 3600 ))
@@ -183,42 +224,6 @@ if (( ROTATE )); then
   rotate_backups
 else
   log WARN "Retention policy unavailable or invalid. Older backups left intact."
-fi
-
-# ── 4. Restore verification ─────────────────────────────────────────────────
-# Restores into a scratch database and compares row counts against the source.
-# "The dump file exists" is not evidence it restores; this is.
-if [[ "$VERIFY" == "--verify" ]]; then
-  SCRATCH_DB="agent_hq_restore_verify_$$"
-  log INFO "Restore verification: restoring into $SCRATCH_DB"
-
-  cleanup_scratch() {
-    "$PG_BIN/dropdb" --if-exists "$SCRATCH_DB" 2>/dev/null || true
-  }
-  trap cleanup_scratch EXIT
-
-  "$PG_BIN/createdb" "$SCRATCH_DB" || die "Could not create scratch database $SCRATCH_DB"
-  # --exit-on-error so a partial restore is a failure, not a warning we skim past.
-  "$PG_BIN/pg_restore" --dbname="$SCRATCH_DB" --exit-on-error "$BACKUP_PATH" \
-    || die "Restore verification FAILED — pg_restore could not load $BACKUP_PATH"
-
-  MISMATCHES=0
-  for table in "${VERIFY_TABLES[@]}"; do
-    SRC=$("$PG_BIN/psql" -d "$DB_NAME"    -tAc "SELECT count(*) FROM $table" 2>/dev/null || echo "error")
-    DST=$("$PG_BIN/psql" -d "$SCRATCH_DB" -tAc "SELECT count(*) FROM $table" 2>/dev/null || echo "error")
-    if [[ "$SRC" == "$DST" && "$SRC" =~ ^[0-9]+$ ]]; then
-      log INFO "  $table: $SRC rows — match"
-    else
-      log ERROR "  $table: source=$SRC restored=$DST — MISMATCH"
-      MISMATCHES=$((MISMATCHES + 1))
-    fi
-  done
-
-  cleanup_scratch
-  trap - EXIT
-
-  (( MISMATCHES == 0 )) || die "Restore verification FAILED — $MISMATCHES table(s) did not match"
-  log INFO "Restore verification PASSED — ${#VERIFY_TABLES[@]} tables matched source counts"
 fi
 
 log INFO "=== Agent HQ PostgreSQL Backup COMPLETE ==="

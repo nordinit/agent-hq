@@ -13,7 +13,7 @@ The scan reads filesystem metadata and session references. It stores aggregate s
 Enter whole days from 1 to 8,760. The amounts shown use the last measurement. Saving never starts a cleanup.
 
 - **Sessions** defaults to 14 days. The estimate covers older inactive Claude sessions. Active, shared, chat-linked, incomplete and unmatched sessions, pending decisions and the first and last three examples of repeated failures stay protected. This setting flags older data for review. Session files stay in place.
-- **Database backups** defaults to 7 days. The updated [PostgreSQL backup script](../scripts/backup-pg.sh) reads the saved period at its next run. It rotates only regular files matching its timestamped daily dump pattern after creating a new dump and checking the archive catalog. It retains the newest dump. Manual and rollback backups stay separate. Without a saved period, the script uses `AGENT_HQ_BACKUP_RETAIN_HOURS` or 168 hours. If the policy query fails, the script takes the backup and skips rotation.
+- **Database backups** defaults to 7 days. The updated [PostgreSQL backup script](../scripts/backup-pg.sh) reads the saved period at its next run. It rotates only regular files matching its timestamped daily dump pattern after creating a new dump and checking the archive catalog. With `--verify`, the scratch restore and all seven row-count checks must also pass before rotation. It retains the newest dump. Manual and rollback backups stay separate. Without a saved period, the script uses `AGENT_HQ_BACKUP_RETAIN_HOURS` or 168 hours. If the policy query fails, the script takes the backup and skips rotation.
 
 ## Host setup
 

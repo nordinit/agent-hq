@@ -15,6 +15,8 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Fixed
 
+- PostgreSQL backups run with `--verify` now check restored tables by schema and retain older dumps if the restore check fails.
+
 - A successful process exit without a required workflow result now fails the run with `missing_required_outcome`. Repeated completions and stale callbacks cannot spend the retry budget twice or change a newer run.
 
 ### Changed
