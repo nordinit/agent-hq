@@ -37,6 +37,8 @@ import decisionsRouter from './routes/decisions';
 import creationRouter from './routes/workflow-creation';
 import extensionRouter from './extensions/routes';
 import setupRouter from './routes/setup';
+import storageRouter from './routes/storage';
+import { startStorageScheduler } from './domains/storage/jobs';
 import settingsRouter from './routes/settings';
 import tenantsRouter from './routes/tenants';
 import toolsRouter, { agentToolsRouter } from './routes/tools';
@@ -519,6 +521,7 @@ app.use('/api/v1/routing/story-point-routing', modelRoutingRouter);
 app.use('/api/v1/routing/model-routing-rules', modelRoutingRouter);
 app.use('/api/v1/routing/model-routes', modelRoutingRouter);
 app.use('/api/v1/setup', setupRouter);
+app.use('/api/v1/settings/storage', storageRouter);
 app.use('/api/v1/settings', settingsRouter);
 app.use('/api/v1/execution', executionRouter);
 app.use('/api/v1/context', contextRouter);
@@ -616,6 +619,7 @@ async function startServer(): Promise<void> {
   if (automationDisabled) {
     console.warn('[boot] Background automation disabled by AGENT_HQ_DISABLE_AUTOMATION=1');
   } else {
+    startStorageScheduler(getDb());
     startWatchdog();
     startReconciler();
   }

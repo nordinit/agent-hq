@@ -53,6 +53,8 @@ test('untargeted settings navigation defaults to tenants', () => {
 });
 
 test('explicit settings query and hash tab targets are preserved', () => {
+  assert.equal(resolveSettingsRouteTarget('storage'), '/settings/storage');
+  assert.equal(resolveSettingsRouteTarget(null, '#storage'), '/settings/storage');
   assert.equal(resolveSettingsRouteTarget(null), '/settings/tenants');
   assert.equal(resolveSettingsRouteTarget('providers'), '/settings/providers');
   assert.equal(resolveSettingsRouteTarget('display'), '/settings/display');

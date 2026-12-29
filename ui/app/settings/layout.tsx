@@ -13,6 +13,7 @@ const TABS = [
   { label: 'Notifications', href: '/settings/notifications' },
   { label: 'GitHub', href: '/settings/github' },
   { label: 'Logs', href: '/settings/logs' },
+  { label: 'Storage & Maintenance', href: '/settings/storage' },
   { label: 'API', href: '/settings/api' },
   { label: 'MCP', href: '/settings/mcp' },
 ];
@@ -34,7 +35,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
 
         {/* Tabs */}
         <div className="flex gap-0 overflow-x-auto border-b border-zinc-700/60 scrollbar-none" data-tour-target="settings-tabs">
-          {TABS.filter(tab => person?.owner || canOpen(tab.href)).map(tab => {
+          {TABS.filter(tab => tab.href === '/settings/storage' ? !person : person?.owner || canOpen(tab.href)).map(tab => {
             if (!canOpen(tab.href)) return <span key={tab.href} role="link" aria-disabled="true"
               title="Requires operator access" className="px-4 py-2.5 text-sm font-medium text-zinc-500 cursor-not-allowed">{tab.label}</span>;
             const active = pathname === tab.href || pathname.startsWith(tab.href + '/');
@@ -42,7 +43,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
               <Link
                 key={tab.href}
                 href={tab.href}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                className={`shrink-0 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
                   active
                     ? 'border-amber-400 text-white'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-600'

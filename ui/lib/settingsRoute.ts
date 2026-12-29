@@ -6,6 +6,7 @@ const SETTINGS_TAB_SLUGS = new Set([
   'notifications',
   'github',
   'logs',
+  'storage',
   'api',
   'mcp',
 ]);

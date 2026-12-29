@@ -9,6 +9,10 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ## [Unreleased]
 
+### Added
+
+- Host operators can scan registered locations, preview retention policies and review exclusions in [Storage & Maintenance](docs/STORAGE_MAINTENANCE.md). Back up PostgreSQL and apply migration 83 after migration 82. Scans and previews leave source files untouched.
+
 ### Fixed
 
 - A successful process exit without a required workflow result now fails the run with `missing_required_outcome`. Repeated completions and stale callbacks cannot spend the retry budget twice or change a newer run.

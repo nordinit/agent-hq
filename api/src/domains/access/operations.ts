@@ -66,6 +66,11 @@ export function sensitiveOperation(method: string, p: string, body: Record<strin
     p = canonicalPolicyPath(p);
     const extra = extraOperation(method, p);
     if (extra) return extra;
+    // The router also requires the host operator. No agent grant exposes host inventory.
+    if (p === '/settings/storage' || p.startsWith('/settings/storage/')) {
+        if (method === 'GET' || method === 'HEAD') return read(['host.configure']);
+        return { requirements: ['host.configure', 'host.execute'], effect: method === 'PUT' ? 'host_configuration' : 'host_execution' };
+    }
     if (p.startsWith('/execution')) {
         if (p === '/execution/readiness')
             return read(['permissions.manage']);
