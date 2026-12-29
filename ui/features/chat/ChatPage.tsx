@@ -1539,6 +1539,7 @@ function ChatPageInner({ searchParams }: { searchParams: ReturnType<typeof useSe
                           {agentName}
                         </p>
                         <RunBadge run={session} />
+                        {session.transcript_archived && <span className="text-xs text-sky-300">Archived</span>}
                       </div>
                       <p className="text-slate-500 text-xs truncate">
                         {session.last_message || (isDirect ? 'Direct chat' : `Run #${session.instance_id}`)}

@@ -11,7 +11,8 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Added
 
-- Host operators can view backup, session and workspace usage and set session and database backup retention periods in [Storage & Maintenance](docs/STORAGE_MAINTENANCE.md). Apply migration 83 after migration 82 and update the scheduled copy of `scripts/backup-pg.sh` to use the saved backup period. Session retention is for review only.
+- [Storage & Maintenance](docs/STORAGE_MAINTENANCE.md) shows backup, session and workspace usage. One retention period covers failed sessions across all runtimes. Operators can also keep daily, weekly and monthly database recovery points. Update the scheduler to use the new `scripts/backup-pg.sh --verify` with Python 3.7+.
+- An opt-in host command previews and archives verified local Claude Code, Codex, Hermes and OpenClaw files. Chat preserves history, and Claude Code and Codex restore files before resuming. Webhook and remote history stay in place. Apply migrations 83 and 84 before starting the API.
 
 ### Fixed
 

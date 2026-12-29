@@ -64,6 +64,7 @@ import { buildClaudeArgs } from './args';
 import { resolveClaudeCodeSkillPluginDir } from './skillPlugin';
 import { recordRunMcpToolSnapshots } from '../mcpToolSnapshots';
 import type { McpPreflightResult } from './mcpPreflight';
+import { resumeClaudeSession } from '../../domains/storage/archiveStore';
 import { resolveResumableSessionId } from './resume';
 import { classifyClaudeRun, claudeRuntimeFailureCode } from './errors';
 import { ClaudeStreamAccumulator, NdjsonDecoder, mcpToolName } from './streamJson';
@@ -194,15 +195,17 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       providerConnectionId: params.providerConnectionId,
     });
 
-    // Only a chat turn asks to continue a previous session; a task dispatch never
-    // sets this and so always mints a fresh one. An id that cannot be resumed —
-    // transcript cleaned up, or recorded against a different working directory —
-    // degrades to a fresh session instead of failing the run.
-    const resumeSessionId = resolveResumableSessionId({
-      requested: params.resumeSessionId,
-      cwd,
-      claudeConfigHome,
-    });
+    // Archived sessions must be recovered before --resume. A failure here
+    // stops dispatch so it cannot silently abandon an existing conversation.
+    const resume = { requested: params.resumeSessionId ?? '', cwd, claudeConfigHome };
+    const resumeSessionId = db && resume.requested
+      ? await resumeClaudeSession(db, {
+          ...resume,
+          instanceId,
+          agentId: dispatchContext.agentId,
+          tenantId: dispatchContext.tenantId,
+        })
+      : resolveResumableSessionId(resume);
 
     // Mint the session id up front so session_key is truthful before the process
     // exists. The CLI honours --session-id exactly, so the on-disk transcript at
@@ -210,7 +213,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     // A resumed turn keeps the earlier id, which is what keeps one conversation
     // in one transcript file across turns.
     const sessionId = resumeSessionId ?? randomUUID();
-    if (db && instanceId != null) {
+    if (!resumeSessionId && db && instanceId != null) {
       await db.run(
         'UPDATE job_instances SET session_key = ? WHERE id = ?',
         `${CLAUDE_CODE_SESSION_KEY_PREFIX}${sessionId}`,

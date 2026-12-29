@@ -62,7 +62,7 @@ it('counts all usage and limits retention estimates to inactive sessions without
     const result = await measure();
     expect(read.mock.calls.some(([file]) => String(file).includes(base))).toBe(false);
     expect(result.sessions.bytes).toBe(bytes * 11);
-    expect(Object.values(result.sessions.ages).reduce((a, b) => a + b, 0)).toBe(bytes * 2);
+    expect(Object.values(result.sessions.ages).reduce((a, b) => a + b, 0)).toBe(bytes);
     for (const secret of [
       base,
       unmatched.id,
@@ -80,7 +80,9 @@ it('counts all usage and limits retention estimates to inactive sessions without
 });
 
 it('uses activity in same-ID directories and protects unresolved decisions and missing transcripts', async () => {
-  const done = await session(['done']);
+  for (let i = 0; i < 3; i++) await session(['failed']);
+  const done = await session(['failed']);
+  for (let i = 0; i < 3; i++) await session(['failed']);
   const toolDir = done.file.slice(0, -6);
   await fs.mkdir(toolDir);
   await fs.writeFile(path.join(toolDir, 'tool'), 'recent');
@@ -90,14 +92,14 @@ it('uses activity in same-ID directories and protects unresolved decisions and m
   expect(Object.keys((await measure()).sessions.ages)).toHaveLength(1);
   await fs.unlink(done.file);
   expect((await measure()).sessions.ages).toEqual({});
-  await session(['done']);
+  await session(['failed']);
   await db.run(
     "INSERT INTO task_decisions(tenant_id,task_id,kind,prompt,requested_by) VALUES(1,1,'question','Review','user:1')",
   );
   expect((await measure()).sessions.ages).toEqual({});
 });
 
-it('combines backups without double counting and estimates only older routine dumps', async () => {
+it('combines backups without double counting without treating age as proof of eligibility', async () => {
   await fs.mkdir(roots.databaseBackups!);
   await fs.mkdir(roots.backups!);
   const first = path.join(roots.databaseBackups!, 'agent-hq-pg_2025-01-01_02-00.dump');
@@ -110,7 +112,7 @@ it('combines backups without double counting and estimates only older routine du
   const bytes = (await fs.stat(first)).blocks * 512;
   const { backups } = await measure();
   expect(backups.bytes).toBe(bytes * 3);
-  expect(Object.values(backups.ages)).toEqual([bytes]);
+  expect(backups.ages).toEqual({});
   roots.backups = roots.databaseBackups;
   expect((await measure()).backups.bytes).toBe(bytes * 2);
   expect(await fs.readFile(first, 'utf8')).toBe('contents');
@@ -140,13 +142,24 @@ it('ignores legacy release paths entirely and only measures workspace bytes', as
   expect(await fs.readFile(file, 'utf8')).toBe('intact');
 });
 
-it('allows exactly two day fields and maps previous policies conservatively', () => {
+it('validates all retention periods and maps previous policies conservatively', () => {
   expect(validatePolicy(defaults)).toEqual(defaults);
   expect(storedPolicy({ failedHours: 49, successDays: 2, releaseDays: 7, nightly: true })).toEqual({
+    ...defaults,
     sessionDays: 3,
     backupDays: 7,
   });
+  expect(storedPolicy({ sessionDays: 9, backupDays: 21 })).toEqual({
+    sessionDays: 9,
+    backupDays: 21,
+    backupWeeks: 4,
+    backupMonths: 6,
+  });
   for (const patch of [
+    { backupWeeks: 0 },
+    { backupMonths: null },
+    { backupMonths: 289 },
+    { backupWeeks: 1253 },
     { root: '/' },
     { nightly: true },
     { releaseDays: 7 },

@@ -13,6 +13,7 @@
     "dev": "tsx watch src/index.ts",
     "dev:dev": "PORT=3511 tsx watch src/index.ts",
     "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "storage:sessions": "node dist/bin/sessionArchives.js",
     "db:migrate": "node dist/db/migrate.js",
     "db:install": "node dist/db/migrate.js --install",
     "db:migrate:preflight": "node dist/db/migrate.js",

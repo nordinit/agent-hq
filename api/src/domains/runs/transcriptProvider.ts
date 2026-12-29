@@ -17,9 +17,7 @@
  *   resolveTranscriptProviderByAgent(agentId) → TranscriptProvider
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
+import { readClaudeHistory } from '../storage/archiveStore';
 import { getDb } from '../../db/client';
 import { gatewayGetHistory } from '../../runtimes/openclaw';
 import { normalizeChatMessageRole, type PersistedChatRole } from '../../lib/chatMessageRoles';
@@ -555,26 +553,9 @@ export class ClaudeCodeTranscriptProvider implements TranscriptProvider {
       return this.getChatMessagesTranscript(instanceId, sessionKey);
     }
 
-    const uuid = sessionKey.replace('claude-code:', '');
-    const claudeProjectsDir = path.join(os.homedir(), '.claude', 'projects');
-
-    let jsonlPath: string | null = null;
-    if (fs.existsSync(claudeProjectsDir)) {
-      for (const projectDir of fs.readdirSync(claudeProjectsDir)) {
-        const candidate = path.join(claudeProjectsDir, projectDir, `${uuid}.jsonl`);
-        if (fs.existsSync(candidate)) {
-          jsonlPath = candidate;
-          break;
-        }
-      }
-    }
-
-    if (!jsonlPath) {
-      // JSONL file not found — try chat_messages as fallback
-      return this.getChatMessagesTranscript(instanceId, sessionKey);
-    }
-
-    const raw = fs.readFileSync(jsonlPath, 'utf-8');
+    const history = await readClaudeHistory(getDb(), instanceId, sessionKey.slice('claude-code:'.length));
+    if (!history) return this.getChatMessagesTranscript(instanceId, sessionKey);
+    const { raw, source } = history;
     const messages: TranscriptMessage[] = [];
 
     raw.split('\n')
@@ -613,7 +594,7 @@ export class ClaudeCodeTranscriptProvider implements TranscriptProvider {
 
     return {
       sessionKey,
-      source: 'claude-code-jsonl',
+      source,
       messages,
     };
   }

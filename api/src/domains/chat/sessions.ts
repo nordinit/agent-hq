@@ -1,3 +1,4 @@
+import { hostKey } from '../storage/inventory';
 import { listRequestRuns } from './requestRuns';
 import { randomUUID } from 'crypto';
 import { getDb } from '../../db/client';
@@ -340,9 +341,26 @@ export async function listChatSessions(
   }));
 
   const requests = await listRequestRuns(db, { tenantId, agentId, instanceId, projectId, limit: queryLimit });
-  return [...canonicalRows, ...rawMapped, ...requests]
+  const rows: Array<Record<string, unknown>> = [...canonicalRows, ...rawMapped, ...requests]
     .sort((a, b) => String(b.last_activity ?? '').localeCompare(String(a.last_activity ?? '')))
     .slice(offset, offset + limit);
+  const ids = rows
+    .map(row => row.instance_id)
+    .filter(Number.isSafeInteger);
+  if (ids.length) {
+    const archived = await db.all<{ instance_id: number; agent_id: number; session_key: string }>(`
+      SELECT a.instance_id, a.agent_id, a.session_key FROM storage_session_archives a
+      JOIN job_instances j ON j.id=a.instance_id AND j.tenant_id=a.tenant_id AND j.agent_id=a.agent_id
+        AND j.session_key=a.session_key
+      WHERE a.host=? AND a.state<>'restored' AND a.instance_id=ANY(?::bigint[])`, hostKey(), ids);
+    for (const row of rows) {
+      if (archived.some(a => a.instance_id === row.instance_id
+          && a.agent_id === row.agent_id && a.session_key === row.session_key)) {
+        row.transcript_archived = true;
+      }
+    }
+  }
+  return rows;
 }
 
 export async function listChatSessionMessages(

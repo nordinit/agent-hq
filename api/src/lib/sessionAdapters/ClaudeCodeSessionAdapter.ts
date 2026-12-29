@@ -22,9 +22,7 @@
  * Live chat: not supported for completed sessions.
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
+import { readClaudeHistory } from '../../domains/storage/archiveStore';
 import { getDb } from '../../db/client';
 import type {
   SessionAdapter,
@@ -37,9 +35,6 @@ import type {
   EventType,
 } from './types';
 import { toCanonicalTimestampOrNow } from '../timestamps';
-
-const HOME = process.env.HOME ?? os.homedir();
-const CLAUDE_PROJECTS_DIR = path.join(HOME, '.claude', 'projects');
 
 // ── JSONL row types (Claude Code SDK format) ──────────────────────────────────
 
@@ -86,15 +81,6 @@ function extractText(content: string | ContentBlock[] | undefined): string {
     .filter(b => b.type === 'text')
     .map(b => b.text ?? '')
     .join('');
-}
-
-function findJsonlFile(uuid: string): string | null {
-  if (!fs.existsSync(CLAUDE_PROJECTS_DIR)) return null;
-  for (const projectDir of fs.readdirSync(CLAUDE_PROJECTS_DIR)) {
-    const candidate = path.join(CLAUDE_PROJECTS_DIR, projectDir, `${uuid}.jsonl`);
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return null;
 }
 
 function parseRow(line: string): ClaudeCodeRow | null {
@@ -294,9 +280,6 @@ export class ClaudeCodeSessionAdapter implements SessionAdapter {
       uuid = externalKey;
     }
 
-    // Try to find the JSONL file
-    let jsonlPath: string | null = uuid ? findJsonlFile(uuid) : null;
-
     // Instance context (for metadata)
     const db = getDb();
     let instanceCtx: {
@@ -337,13 +320,13 @@ export class ClaudeCodeSessionAdapter implements SessionAdapter {
       `, instanceLookupId) as typeof instanceCtx;
     }
 
-    // If no JSONL, fall back to chat_messages
-    if (!jsonlPath) {
+    const history = uuid ? await readClaudeHistory(db, instanceCtx?.id, uuid) : null;
+    if (!history) {
       if (!instanceCtx) return null;
       return this._ingestFromChatMessages(source, instanceCtx);
     }
 
-    const raw = fs.readFileSync(jsonlPath, 'utf-8');
+    const { raw } = history;
     const lines = raw.split('\n').filter(l => l.trim());
     if (lines.length === 0) return null;
 
@@ -405,7 +388,7 @@ export class ClaudeCodeSessionAdapter implements SessionAdapter {
       tokenInput: tokenInput > 0 ? tokenInput : (instanceCtx?.token_input ?? undefined),
       tokenOutput: tokenOutput > 0 ? tokenOutput : (instanceCtx?.token_output ?? undefined),
       metadata: {
-        jsonl_path: jsonlPath,
+        transcript_source: history.source,
         uuid,
       },
     };

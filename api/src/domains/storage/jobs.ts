@@ -46,7 +46,7 @@ export async function overview(db: Db) {
   // Older snapshots counted different locations. Never mix them into the new total.
   const latest = await db.get<{ finished_at: string; usage: Awaited<ReturnType<typeof inventory>> }>(
     `SELECT finished_at, summary->'usage' AS usage FROM storage_jobs
-    WHERE host=? AND kind='scan' AND status='completed' AND summary->'usage' IS NOT NULL
+    WHERE host=? AND kind='scan' AND status='completed' AND summary->'usage' IS NOT NULL AND summary->>'version'='3'
     ORDER BY id DESC LIMIT 1`,
     hostKey(),
   );
@@ -99,7 +99,7 @@ export async function runInventory(db: Db, id: number) {
     await db.run(
       `UPDATE storage_jobs SET status='completed', finished_at=now(), summary=?::jsonb
       WHERE id=? AND host=? AND status='running'`,
-      JSON.stringify({ usage }),
+      JSON.stringify({ version: 3, usage }),
       id,
       host,
     );

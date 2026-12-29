@@ -46,3 +46,12 @@ test('buildChatListItems falls back to agents only when no chat sessions are ava
 
   assert.deepEqual(items.map(item => item.id), ['agent-1', 'agent-2']);
 });
+
+test('archived sessions retain their run identity and archive indicator in Chat', () => {
+  const [item] = buildChatListItems([
+    session({ agent_id: 1, instance_id: 7, last_activity: '2026-01-01', transcript_archived: true }),
+  ], []);
+  assert.equal(item.kind, 'session');
+  assert.equal(item.id, 'run-7');
+  assert.equal(item.session.transcript_archived, true);
+});

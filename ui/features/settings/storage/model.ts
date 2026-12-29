@@ -1,8 +1,13 @@
 export const categories = ['backups', 'sessions', 'workspaces'] as const;
 export type Category = (typeof categories)[number];
-export type Policy = { sessionDays: number; backupDays: number };
+export type Policy = { sessionDays: number; backupDays: number; backupWeeks: number; backupMonths: number };
 export type Revision = { revision: number; policy: Policy };
-type Measurement = { bytes: number | null; skipped: number; ages: Record<number, number> };
+type Measurement = {
+  bytes: number | null;
+  skipped: number;
+  ages: Record<number, number>;
+  failedCounts?: Record<number, number>;
+};
 export type Overview = {
   updatedAt: string | null;
   usage: Record<Category, Measurement> | null;
@@ -30,6 +35,10 @@ export function breakdown(usage: NonNullable<Overview['usage']>) {
 }
 
 export function pastRetention(item: Measurement | undefined, days: number) {
-  if (item?.bytes == null || !Number.isInteger(days) || days < 1 || days > 8760) return null;
-  return Object.entries(item.ages).reduce((sum, [age, size]) => (Number(age) >= days ? sum + size : sum), 0);
+  return item?.bytes == null ? null : olderThan(item.ages, days);
+}
+
+export function olderThan(values: Record<number, number> | undefined, days: number) {
+  if (!values || !Number.isInteger(days) || days < 1 || days > 8760) return null;
+  return Object.entries(values).reduce((sum, [age, size]) => (Number(age) >= days ? sum + size : sum), 0);
 }

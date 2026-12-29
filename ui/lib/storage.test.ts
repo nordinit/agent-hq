@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { breakdown, bytes, pastRetention } from '../features/settings/storage/model.ts';
+import { breakdown, bytes, olderThan, pastRetention } from '../features/settings/storage/model.ts';
 import { isTenantOperatorPage } from './tenantOperatorPages.ts';
 
 test('usage only counts three categories, even with stale additional data', () => {
@@ -36,4 +36,12 @@ test('retention totals respond to day changes without altering stored usage', ()
 
 test('storage is outside the named tenant operator console', () => {
   assert.equal(isTenantOperatorPage('/settings/storage'), false);
+});
+
+test('one retention period counts failed runtime sessions independently of local archive bytes', () => {
+  const sessions = { bytes: null, skipped: 0, ages: {}, failedCounts: { 3: 2, 14: 1, 30: 4 } };
+  assert.equal(olderThan(sessions.failedCounts, 14), 5);
+  assert.equal(olderThan(sessions.failedCounts, 30), 4);
+  assert.equal(pastRetention(sessions, 14), null);
+  assert.equal(olderThan(undefined, 14), null);
 });

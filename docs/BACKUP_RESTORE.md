@@ -5,6 +5,8 @@ archives; copying the PostgreSQL container volume is not a supported database ba
 Docker-managed workspace files and editable contract templates are separate operator data and
 need a file backup as well.
 
+For scheduled backups, run `scripts/backup-pg.sh --verify` daily. [Storage & Maintenance](STORAGE_MAINTENANCE.md#database-recovery-points) explains how the default seven daily, four weekly and six monthly recovery points share verified dumps. The manual commands below create separate backups outside scheduled rotation.
+
 ## Create and verify a backup
 
 Run from a host with PostgreSQL 17 client tools and `DATABASE_URL` set:

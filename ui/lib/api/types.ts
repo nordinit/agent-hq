@@ -1280,6 +1280,7 @@ export interface ChatConfig {
 }
 
 export interface ChatSession extends ChatOrigin {
+  transcript_archived?: boolean;
   instance_id: number | null;
   session_key: string;
   agent_id: number;

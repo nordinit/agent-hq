@@ -6,7 +6,7 @@
  * transcript may have been cleaned up, the agent's working directory may have
  * moved, or the run may have been recorded under a different Claude config home.
  * `--resume` against a session the CLI cannot find fails the whole dispatch, so
- * eligibility is checked here first and a miss simply falls back to a fresh
+ * recorded archives are restored before this local check. An unarchived miss falls back to a fresh
  * session — a turn without history is a far better outcome than a turn that
  * never starts.
  */

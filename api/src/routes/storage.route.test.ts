@@ -89,7 +89,7 @@ it('protects inventory and policy from named operators and scoped and admin agen
   }
 });
 
-it('validates both periods and uses revision checks without starting jobs', async () => {
+it('validates all retention periods and uses revision checks without starting jobs', async () => {
   const current = (await call('policy')).data;
   expect(current.policy).toEqual(defaults);
   expect((await call('policy', 'PUT', { ...current, policy: { ...defaults, nightly: true } })).status).toBe(
@@ -97,13 +97,16 @@ it('validates both periods and uses revision checks without starting jobs', asyn
   );
   const edits = await Promise.all(
     [5, 30].map((backupDays) =>
-      call('policy', 'PUT', { revision: 0, policy: { sessionDays: 10, backupDays } }),
+      call('policy', 'PUT', {
+        revision: 0,
+        policy: { ...defaults, sessionDays: 10, backupDays, backupWeeks: 8, backupMonths: 12 },
+      }),
     ),
   );
   expect(edits.map((r) => r.status).sort()).toEqual([200, 409]);
   const saved = (await call('policy')).data;
   expect(saved).toEqual(edits.find((r) => r.status === 200)?.data);
-  expect(saved.policy.sessionDays).toBe(10);
+  expect(saved.policy).toMatchObject({ sessionDays: 10, backupWeeks: 8, backupMonths: 12 });
   expect(await getDb().value('SELECT count(*) FROM storage_jobs')).toBe(0);
   const scriptHost = process.env.AGENT_HQ_STORAGE_HOST_ID || os.hostname();
   expect(

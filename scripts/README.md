@@ -6,7 +6,7 @@ Run these scripts from the repository root. The database utilities under `pg/` u
 
 | When to use it | Script |
 | --- | --- |
-| Take a PostgreSQL dump and rotate older dumps. Set `AGENT_HQ_PG_DATABASE` to the source database. Add `--verify` to restore the dump into a scratch database and compare row counts. | [backup-pg.sh](backup-pg.sh) · [Backup and restore guide](../docs/BACKUP_RESTORE.md) |
+| Take a PostgreSQL dump of `AGENT_HQ_PG_DATABASE`. Use `--verify` for a scratch restore, row-count checks and daily, weekly and monthly rotation. | [backup-pg.sh](backup-pg.sh) · [Backup and restore guide](../docs/BACKUP_RESTORE.md) |
 | Check a disposable copy of a populated Agent HQ database after a restore. Set `AGENT_HQ_TEST_PG_URL` and run `node scripts/pg/smoke-test.mjs`. The write checks roll back their rows, but PostgreSQL still advances identity sequences. | [smoke-test.mjs](pg/smoke-test.mjs) |
 | Replace the supplemental files of an existing skill from a local directory. Supply `--database`, `--tenant`, `--skill`, and `--dir`. The sync skips the root `SKILL.md` and deletes stored files missing from the directory. An empty directory clears the supplemental files. | [sync-skill-package.mjs](pg/sync-skill-package.mjs) |
 

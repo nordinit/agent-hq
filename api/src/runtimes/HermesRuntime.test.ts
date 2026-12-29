@@ -141,7 +141,15 @@ function createMockDb(options: {
       return { changes: result?.changes ?? 0, lastInsertId: null };
     }),
     exec: jest.fn(async () => undefined),
-    withTransaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db)),
+    withTransaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const wasInTransaction = db.inTransaction;
+      db.inTransaction = true;
+      try {
+        return await fn(db);
+      } finally {
+        db.inTransaction = wasInTransaction;
+      }
+    }),
     close: jest.fn(async () => undefined),
   };
   return db as any;
@@ -561,7 +569,7 @@ describe('HermesRuntime', () => {
       1,
       null,
       'hermes',
-      null, // no failure cause reported
+      'missing_required_outcome',
       null,
       null,
       null,

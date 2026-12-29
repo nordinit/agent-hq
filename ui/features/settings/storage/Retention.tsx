@@ -2,22 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api/http';
-import { bytes, pastRetention, type Overview, type Policy, type Revision } from './model';
+import { bytes, olderThan, pastRetention, type Overview, type Policy, type Revision } from './model';
 
 const route = '/api/v1/settings/storage/policy';
 const fields = [
-  {
-    key: 'sessionDays',
-    category: 'sessions',
-    label: 'Sessions',
-    hint: 'Flags older inactive sessions for review. Session files stay in place.',
-  },
-  {
-    key: 'backupDays',
-    category: 'backups',
-    label: 'Database backups',
-    hint: 'Applies to routine dumps on the next backup run. The newest dump and rollback copies are kept.',
-  },
+  { key: 'sessionDays', label: 'Failed runtime sessions', unit: 'days', max: 8760 },
+  { key: 'backupDays', label: 'Daily backups', unit: 'days', max: 8760 },
+  { key: 'backupWeeks', label: 'Weekly backups', unit: 'weeks', max: 1252 },
+  { key: 'backupMonths', label: 'Monthly backups', unit: 'months', max: 288 },
 ] as const;
 
 export function Retention({ usage }: { usage: Overview['usage'] | undefined }) {
@@ -44,6 +36,8 @@ export function Retention({ usage }: { usage: Overview['usage'] | undefined }) {
     return () => abort.abort();
   }, [reload]);
 
+  const amount = draft ? pastRetention(usage?.sessions, draft.sessionDays) : null;
+  const count = draft ? olderThan(usage?.sessions.failedCounts, draft.sessionDays) : null;
   const dirty = fields.some(({ key }) => saved?.policy[key] !== draft?.[key]);
   return (
     <form
@@ -70,47 +64,61 @@ export function Retention({ usage }: { usage: Overview['usage'] | undefined }) {
     >
       {!draft && !error && <p role="status">Loading retention periods…</p>}
       {draft && (
-        <fieldset disabled={pending} className="divide-y divide-zinc-800">
-          {fields.map(({ key, category, label, hint }) => {
-            const amount = pastRetention(usage?.[category], draft[key]);
-            return (
-              <div key={key} className="flex flex-wrap items-start justify-between gap-4 py-5 first:pt-0">
-                <div className="min-w-40 flex-1">
-                  <label htmlFor={key} className="font-medium">
+        <fieldset disabled={pending} className="pb-5">
+          {fields.map(({ key, label, unit, max }) => (
+            <div key={key}>
+              {key === 'backupDays' && (
+                <div className="mb-2 mt-5 border-t border-zinc-800 pt-5">
+                  <h3 className="font-medium">Database backups</h3>
+                  <p id="backup-hint" className="mt-1 text-sm text-zinc-400">
+                    Keep the latest verified backup from each day, week and month. One backup can cover
+                    multiple periods. Weeks start on Monday.
+                  </p>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-4 py-2">
+                <div>
+                  <label htmlFor={key} className={key === 'sessionDays' ? 'font-medium' : ''}>
                     {label}
                   </label>
-                  <p id={key + '-hint'} className="mt-1 text-sm text-zinc-400">
-                    {hint}
-                  </p>
-                  {amount !== null && (
-                    <p className="mt-2 text-xs text-zinc-400">
-                      {bytes(amount)} older than this period at last measurement
-                    </p>
+                  {key === 'sessionDays' && (
+                    <div id="session-hint" className="mt-1 text-sm text-zinc-400">
+                      <p>Applies to failed sessions across all runtimes. Saving leaves files in place.</p>
+                      {count !== null && (
+                        <p className="mt-2 text-xs">
+                          {count.toLocaleString()} {count === 1 ? 'session' : 'sessions'} past retention at
+                          last measurement
+                          {amount !== null && <> · {bytes(amount)} in local archive candidates</>}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
                 <div className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 focus-within:border-amber-400">
                   <input
                     type="number"
                     min={1}
-                    max={8760}
+                    max={max}
                     step={1}
                     required
                     id={key}
-                    aria-describedby={key + '-hint ' + key + '-unit'}
+                    aria-describedby={
+                      (key === 'sessionDays' ? 'session-hint ' : 'backup-hint ') + key + '-unit'
+                    }
                     value={Number.isNaN(draft[key]) ? '' : draft[key]}
-                    className="w-16 bg-transparent text-right tabular-nums outline-none"
+                    className="w-14 bg-transparent text-right tabular-nums outline-none"
                     onChange={(e) => {
                       setDraft({ ...draft, [key]: e.target.valueAsNumber });
                       setNotice('');
                     }}
                   />
-                  <span id={key + '-unit'} className="text-zinc-400">
-                    days
+                  <span id={key + '-unit'} className="w-14 text-zinc-400">
+                    {unit}
                   </span>
                 </div>
               </div>
-            );
-          })}
+            </div>
+          ))}
         </fieldset>
       )}
       {error && (

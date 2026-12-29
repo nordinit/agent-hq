@@ -74,6 +74,7 @@ import {
 import { normalizeCodexRuntimeConfig } from './config';
 import { classifyCodexRun, codexRuntimeFailureCode } from './errors';
 import { assertCodexResumeAllowed } from './resume';
+import { restoreCodexBeforeResume } from '../../domains/storage/archiveStore';
 import {
   materializeCodexMcpConfig,
   materializeEmptyCodexConfig,
@@ -235,6 +236,9 @@ export class CodexRuntime implements AgentRuntime {
         tenantId: ownership.tenantId,
         agentId: ownership.agentId,
       });
+    }
+    if (db && instanceId != null && config.resumeSessionId) {
+      await restoreCodexBeforeResume(db, { ...ownership, instanceId, sessionId: config.resumeSessionId, codexHome });
     }
     const userConfigOverrides = {
       model:

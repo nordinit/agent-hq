@@ -1,6 +1,7 @@
 import type { ChatOrigin } from './chatRun';
 
 export interface ChatListSession extends ChatOrigin {
+  transcript_archived?: boolean;
   run_status?: 'queued' | 'dispatched' | 'running' | 'done' | 'failed' | null;
   instance_id: number | null;
   session_key: string;

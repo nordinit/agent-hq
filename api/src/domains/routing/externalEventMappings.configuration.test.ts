@@ -29,6 +29,9 @@ describe('configuration owns workflow-event status filters', () => {
   async function failAt(status: string): Promise<void> {
     const db = getDb();
     await db.run('UPDATE tasks SET status = ? WHERE id = 1', status);
+    // The retry policy records the actual failed run and its agent.
+    await db.run("INSERT INTO agents (id,tenant_id,session_key,name) VALUES (1,1,'fixture','Agent')");
+    await db.run("INSERT INTO job_instances (id,tenant_id,task_id,agent_id,status) VALUES (1,1,1,1,'failed')");
     await applyRuntimeFailedOutcome(db, {
       taskId: 1, instanceId: 1, changedBy: 'test', priorTaskStatus: status,
       summary: 'Runtime failed', runtimeEndSource: 'test', runtimeEndError: 'test error',
