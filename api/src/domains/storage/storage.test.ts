@@ -4,19 +4,20 @@ import path from 'node:path';
 import os from 'node:os';
 import type { Db } from '../../db/adapter/types';
 import { setupTestDb, teardownTestDb } from '../../db/testDb';
-import { inventory, type Roots } from './inventory';
-import { defaults, validatePolicy } from './policy';
+import { inventory, type hostConfig } from './inventory';
+import { defaults, storedPolicy, validatePolicy } from './policy';
 
 let db: Db;
 let base: string;
-let roots: Roots;
+let roots: Awaited<ReturnType<typeof hostConfig>>['roots'];
+const measure = () => inventory(db, { roots }, async () => {});
 beforeEach(async () => {
   base = await fs.mkdtemp(path.join(os.tmpdir(), 'storage-preview-'));
   db = await setupTestDb();
   roots = {
     sessions: path.join(base, 'projects'),
     workspaces: path.join(base, 'tasks'),
-    releases: path.join(base, 'releases'),
+    databaseBackups: path.join(base, 'daily'),
     backups: path.join(base, 'backups'),
   };
   await fs.mkdir(path.join(roots.sessions!, 'private-project-name'), { recursive: true });
@@ -49,23 +50,23 @@ async function session(statuses: string[]) {
   return { file, id };
 }
 
-it('groups all turns, retains examples, and never reads or changes transcript contents', async () => {
+it('counts all usage and limits retention estimates to inactive sessions without exposing source data', async () => {
   for (let i = 0; i < 7; i++) await session(['failed']);
   await session(['done', 'failed']);
   await session(['failed', 'running']);
   const unmatched = await session([]);
+  const done = await session(['done']);
+  const bytes = (await fs.stat(done.file)).blocks * 512;
   const read = jest.spyOn(fs, 'readFile');
   try {
-    const result = await inventory(db, roots, defaults, async () => {});
+    const result = await measure();
     expect(read.mock.calls.some(([file]) => String(file).includes(base))).toBe(false);
-    expect(result.items.filter((item) => item.reason === 'example')).toHaveLength(6);
-    expect(result.items.filter((item) => item.review)).toHaveLength(1);
-    expect(result.items.map((i) => i.reason)).toEqual(
-      expect.arrayContaining(['mixed', 'active', 'unmatched']),
-    );
+    expect(result.sessions.bytes).toBe(bytes * 11);
+    expect(Object.values(result.sessions.ages).reduce((a, b) => a + b, 0)).toBe(bytes * 2);
     for (const secret of [
       base,
       unmatched.id,
+      done.id,
       'private-project-name',
       'Sensitive task title',
       'private transcript',
@@ -78,122 +79,84 @@ it('groups all turns, retains examples, and never reads or changes transcript co
   expect(await fs.readFile(unmatched.file, 'utf8')).toBe('private transcript');
 });
 
-it('leaves local artifacts intact, skips links, detects unavailable storage and prevents double counting', async () => {
-  const tree = path.join(roots.workspaces!, 'agent', 'task-1');
-  await fs.mkdir(path.join(tree, 'node_modules'), { recursive: true });
-  await fs.writeFile(path.join(tree, 'package.json'), '{}');
-  await fs.writeFile(path.join(tree, 'node_modules', 'keep'), 'intact');
-  await fs.writeFile(path.join(base, 'outside'), 'secret'.repeat(10000));
-  await fs.symlink(base, path.join(tree, 'outside-link'));
-  roots.releases = roots.sessions;
-  const result = await inventory(db, roots, defaults, async () => {});
-  expect(result.roots.find((r) => r.category === 'backups')?.state).toBe('unavailable');
-  expect(result.roots.filter((r) => r.state === 'overlap')).toHaveLength(1);
-  const workspace = result.items.find((i) => i.category === 'workspaces')!;
-  expect(workspace.review).toBe(false);
-  expect(workspace.bytes).toBeLessThan(60000);
-  expect(await fs.readFile(path.join(tree, 'node_modules', 'keep'), 'utf8')).toBe('intact');
-});
-
-it('rejects paths, execution switches and invalid policy limits', () => {
-  expect(validatePolicy(defaults)).toEqual(defaults);
-  for (const patch of [
-    { root: '/' },
-    { delete: true },
-    { failedHours: 0 },
-    { time: '24:99' },
-    { timeZone: 'unknown' },
-    { warningGiB: 10, criticalGiB: 15 },
-    { previewGiB: 1.5 },
-  ]) {
-    expect(() => validatePolicy({ ...defaults, ...patch })).toThrow();
-  }
-});
-
-it('bundles same-ID tool files and protects orphan directories and linked transcripts', async () => {
-  const sample = await session(['failed']);
-  const folder = sample.file.slice(0, -6);
-  await fs.mkdir(folder);
-  await fs.writeFile(path.join(folder, 'result'), 'tool payload');
-  const inspect = async () => (await inventory(db, roots, defaults, async () => {})).items;
-  expect((await inspect())[0].files).toBe(2);
-  await fs.unlink(sample.file);
-  expect((await inspect())[0].reason).toBe('incomplete');
-  await fs.symlink(path.join(folder, 'result'), sample.file);
-  expect((await inspect())[0].reason).toBe('incomplete');
-});
-
-it('protects all releases, reports drift and rejects a changed volume', async () => {
-  await fs.mkdir(roots.releases!);
-  await fs.writeFile(path.join(roots.releases!, 'abcdef01-local'), 'fixture');
-  const config = { roots, targets: { api: 'abcdef01', ui: '12345678' } };
-  const result = await inventory(db, roots, defaults, async () => {}, config);
-  expect(result.targets.state).toBe('drift');
-  expect(result.items[0]).toMatchObject({ reason: 'deployment', review: false });
-  const moved = await inventory(db, roots, defaults, async () => {}, {
-    roots,
-    devices: { releases: 'changed' },
-  });
-  expect(moved.roots.find((r) => r.category === 'releases')?.state).toBe('device_changed');
-  expect(moved.items).toHaveLength(0);
-});
-
-it('only projects generated bytes for idle terminal tasks and leaves even a stale lease intact', async () => {
-  await db.run(
-    "INSERT INTO task_statuses(name,label,color,terminal) VALUES ('finished','Finished','green',1)",
-  );
-  const task = path.join(roots.workspaces!, 'agent', 'task-1');
-  const build = path.join(task, '.next');
-  const lock = path.join(path.dirname(task), '.task-1.agent-hq-lock');
-  await fs.mkdir(build, { recursive: true });
-  for (const file of [path.join(build, 'output'), path.join(task, 'source')]) {
-    await fs.writeFile(file, 'fixture');
-    await fs.utimes(file, 1, 1);
-  }
-  await fs.utimes(build, 1, 1);
-  await fs.utimes(task, 1, 1);
-  const workspace = async () =>
-    (await inventory(db, roots, defaults, async () => {})).items.find((item) => item.taskId === 1)!;
-  expect((await workspace()).reason).toBe('nonterminal');
-  await db.run("UPDATE tasks SET status='finished' WHERE id=1");
-  const idle = await workspace();
-  expect(idle.reviewBytes).toBeGreaterThan(0);
-  expect(idle.reviewBytes).toBeLessThan(idle.bytes);
-  await fs.writeFile(lock, '');
-  await fs.utimes(lock, 1, 1);
-  expect(await workspace()).toMatchObject({ review: false, reason: 'leased' });
-  expect(await fs.readFile(lock, 'utf8')).toBe('');
-});
-
-it('excludes every turn on a task with an unresolved decision', async () => {
+it('uses activity in same-ID directories and protects unresolved decisions and missing transcripts', async () => {
+  const done = await session(['done']);
+  const toolDir = done.file.slice(0, -6);
+  await fs.mkdir(toolDir);
+  await fs.writeFile(path.join(toolDir, 'tool'), 'recent');
+  expect((await measure()).sessions.ages).toEqual({});
+  await fs.utimes(path.join(toolDir, 'tool'), 1, 1);
+  await fs.utimes(toolDir, 1, 1);
+  expect(Object.keys((await measure()).sessions.ages)).toHaveLength(1);
+  await fs.unlink(done.file);
+  expect((await measure()).sessions.ages).toEqual({});
+  await session(['done']);
   await db.run(
     "INSERT INTO task_decisions(tenant_id,task_id,kind,prompt,requested_by) VALUES(1,1,'question','Review','user:1')",
   );
-  for (let i = 0; i < 8; i++) await session(['failed']);
-  const { items } = await inventory(db, roots, defaults, async () => {});
-  expect(items).toHaveLength(8);
-  expect(
-    items.every(
-      (item) => item.reason === 'pending_review' && !item.review && !Object.hasOwn(item, 'session'),
-    ),
-  ).toBe(true);
+  expect((await measure()).sessions.ages).toEqual({});
 });
 
-it('caps previews without hiding the scan total', async () => {
-  await session(['done']);
-  const policy = { ...defaults, includeSuccessful: true, previewGiB: 1 };
-  const original = fs.lstat;
-  const fake = jest.spyOn(fs, 'lstat').mockImplementation(async (filename) => {
-    const stat = await original(filename);
-    if (String(filename).endsWith('.jsonl')) stat.blocks = 4 * 1024 * 1024;
-    return stat;
-  });
-  try {
-    const scan = await inventory(db, roots, policy, async () => {}, { roots }, 'scan');
-    const preview = await inventory(db, roots, policy, async () => {});
-    expect(scan.items[0].reviewBytes).toBe(2 * 1024 ** 3);
-    expect(preview.items[0]).toMatchObject({ review: false, reason: 'preview_cap' });
-  } finally {
-    fake.mockRestore();
+it('combines backups without double counting and estimates only older routine dumps', async () => {
+  await fs.mkdir(roots.databaseBackups!);
+  await fs.mkdir(roots.backups!);
+  const first = path.join(roots.databaseBackups!, 'agent-hq-pg_2025-01-01_02-00.dump');
+  const second = path.join(roots.databaseBackups!, 'agent-hq-pg_2025-01-02_02-00.dump');
+  const manual = path.join(roots.backups!, 'rollback.dump');
+  for (const file of [first, second, manual]) {
+    await fs.writeFile(file, 'contents');
+    await fs.utimes(file, file === second ? 2 : 1, file === second ? 2 : 1);
   }
+  const bytes = (await fs.stat(first)).blocks * 512;
+  const { backups } = await measure();
+  expect(backups.bytes).toBe(bytes * 3);
+  expect(Object.values(backups.ages)).toEqual([bytes]);
+  roots.backups = roots.databaseBackups;
+  expect((await measure()).backups.bytes).toBe(bytes * 2);
+  expect(await fs.readFile(first, 'utf8')).toBe('contents');
+});
+
+it('ignores legacy release paths entirely and only measures workspace bytes', async () => {
+  const tree = path.join(roots.workspaces!, 'agent', 'task-1');
+  await fs.mkdir(tree, { recursive: true });
+  const file = path.join(tree, 'file');
+  await fs.writeFile(file, 'intact');
+  await fs.symlink(base, path.join(tree, 'outside'));
+  const releases = path.join(base, 'releases');
+  await fs.mkdir(releases);
+  Object.assign(roots, { releases });
+  const opendir = jest.spyOn(fs, 'opendir');
+  try {
+    const usage = await measure();
+    expect(Object.keys(usage).sort()).toEqual(['backups', 'sessions', 'workspaces']);
+    expect(usage.workspaces).toEqual({ bytes: (await fs.stat(file)).blocks * 512, ages: {}, skipped: 1 });
+    expect(usage.backups.bytes).toBeNull();
+    expect(opendir.mock.calls.some(([name]) => String(name).endsWith('/releases'))).toBe(false);
+  } finally {
+    opendir.mockRestore();
+  }
+  const moved = await inventory(db, { roots, devices: { workspaces: 'changed' } }, async () => {});
+  expect(moved.workspaces.bytes).toBeNull();
+  expect(await fs.readFile(file, 'utf8')).toBe('intact');
+});
+
+it('allows exactly two day fields and maps previous policies conservatively', () => {
+  expect(validatePolicy(defaults)).toEqual(defaults);
+  expect(storedPolicy({ failedHours: 49, successDays: 2, releaseDays: 7, nightly: true })).toEqual({
+    sessionDays: 3,
+    backupDays: 7,
+  });
+  for (const patch of [
+    { root: '/' },
+    { nightly: true },
+    { releaseDays: 7 },
+    { workspaceHours: 72 },
+    { sessionDays: 0 },
+    { sessionDays: 1.3 },
+    { backupDays: '30' },
+    { backupDays: 8761 },
+  ]) {
+    expect(() => validatePolicy({ ...defaults, ...patch })).toThrow();
+  }
+  expect(() => validatePolicy({ sessionDays: 5 })).toThrow();
 });

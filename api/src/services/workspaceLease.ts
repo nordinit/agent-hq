@@ -5,17 +5,6 @@ import path from 'path';
 // Shared by dispatch and cleanup, including separate API processes on this host.
 function lockPath(workspace: string): string { return path.join(path.dirname(workspace), `.${path.basename(workspace)}.agent-hq-lock`); }
 
-// Inventory must not use workspaceIsLeased, which can reclaim stale locks.
-// Any lock or inaccessible path counts as protected until the next scan.
-export async function hasWorkspaceLock(workspace: string): Promise<boolean> {
-  try {
-    await fs.promises.lstat(lockPath(workspace));
-    return true;
-  } catch (error) {
-    return !isErrno(error, 'ENOENT');
-  }
-}
-
 /**
  * How long a lock that holds no valid PID keeps blocking before it is reclaimed.
  *

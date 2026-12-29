@@ -68,6 +68,22 @@ validate_positive_int() {
   (( $2 > 0 )) || die "$1 must be greater than zero"
 }
 
+# Use the same host key as the Settings API. Pre-migration installations and
+# hosts without a saved period retain their existing environment-based window.
+saved_backup_days() {
+  local storage_host
+  storage_host="${AGENT_HQ_STORAGE_HOST_ID:-$(hostname)}"
+  [[ -n "$storage_host" ]] || return 1
+  "$PG_BIN/psql" -X -qAt -v ON_ERROR_STOP=1 -v storage_host="$storage_host" -d "$DB_NAME" <<'SQL'
+SELECT to_regclass('core.storage_policies') IS NOT NULL AS available \gset
+\if :available
+SELECT policy->>'backupDays' FROM core.storage_policies
+WHERE host=left(encode(sha256(convert_to(:'storage_host', 'UTF8')), 'hex'), 24)
+ORDER BY revision DESC LIMIT 1;
+\endif
+SQL
+}
+
 # ── Pre-flight ──────────────────────────────────────────────────────────────
 mkdir -p "$BACKUP_DIR" "$LOG_DIR"
 
@@ -81,6 +97,18 @@ validate_positive_int "AGENT_HQ_BACKUP_MIN_FREE_MB" "$MIN_FREE_MB"
   || die "Cannot connect to database '$DB_NAME'"
 
 DB_SIZE=$("$PG_BIN/psql" -d "$DB_NAME" -tAc "SELECT pg_size_pretty(pg_database_size('$DB_NAME'))")
+
+# If the policy cannot be read, still take a backup and leave older dumps alone.
+ROTATE=1
+if ! SAVED_DAYS=$(saved_backup_days); then
+  ROTATE=0
+elif [[ -n "$SAVED_DAYS" ]]; then
+  if [[ "$SAVED_DAYS" =~ ^[1-9][0-9]{0,3}$ ]] && (( SAVED_DAYS <= 8760 )); then
+    RETAIN_HOURS=$(( SAVED_DAYS * 24 ))
+  else
+    ROTATE=0
+  fi
+fi
 
 log INFO "=== Agent HQ PostgreSQL Backup START ==="
 log INFO "Source: $DB_NAME ($DB_SIZE)"
@@ -110,44 +138,52 @@ TOC_ENTRIES=$("$PG_BIN/pg_restore" --list "$BACKUP_PATH" 2>/dev/null | grep -c '
 log INFO "Archive integrity OK — $TOC_ENTRIES entries in the table of contents"
 
 # ── 3. Retention ────────────────────────────────────────────────────────────
-PRUNED=0; RETAINED=0; SKIPPED=0
-CUTOFF_EPOCH=$(( $(date +%s) - RETAIN_HOURS * 3600 ))
-BACKUP_DIR_REAL=$(resolve_dir "$BACKUP_DIR") || die "Could not resolve backup directory: $BACKUP_DIR"
-NEWEST_BACKUP=""; NEWEST_MTIME=0
+rotate_backups() {
+  PRUNED=0; RETAINED=0; SKIPPED=0
+  CUTOFF_EPOCH=$(( $(date +%s) - RETAIN_HOURS * 3600 ))
+  BACKUP_DIR_REAL=$(resolve_dir "$BACKUP_DIR") || die "Could not resolve backup directory: $BACKUP_DIR"
+  NEWEST_BACKUP=""; NEWEST_MTIME=0
 
-for candidate in "$BACKUP_DIR"/agent-hq-pg_*.dump; do
-  [[ -e "$candidate" ]] || continue
-  [[ "$(basename "$candidate")" =~ ^agent-hq-pg_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}\.dump$ ]] || {
-    log WARN "Skipping unexpected backup filename during retention: $candidate"
-    SKIPPED=$((SKIPPED + 1)); continue
-  }
-  FILE_MTIME=$(get_mtime_epoch "$candidate")
-  if (( FILE_MTIME > NEWEST_MTIME )); then NEWEST_MTIME="$FILE_MTIME"; NEWEST_BACKUP="$candidate"; fi
-done
+  for candidate in "$BACKUP_DIR"/agent-hq-pg_*.dump; do
+    [[ -f "$candidate" && ! -L "$candidate" ]] || continue
+    [[ "$(basename "$candidate")" =~ ^agent-hq-pg_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}\.dump$ ]] || {
+      log WARN "Skipping unexpected backup filename during retention: $candidate"
+      SKIPPED=$((SKIPPED + 1)); continue
+    }
+    FILE_MTIME=$(get_mtime_epoch "$candidate")
+    if (( FILE_MTIME > NEWEST_MTIME )); then NEWEST_MTIME="$FILE_MTIME"; NEWEST_BACKUP="$candidate"; fi
+  done
 
-for old_file in "$BACKUP_DIR"/agent-hq-pg_*.dump; do
-  [[ -e "$old_file" ]] || continue
-  [[ "$(basename "$old_file")" =~ ^agent-hq-pg_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}\.dump$ ]] || continue
+  for old_file in "$BACKUP_DIR"/agent-hq-pg_*.dump; do
+    [[ -f "$old_file" && ! -L "$old_file" ]] || continue
+    [[ "$(basename "$old_file")" =~ ^agent-hq-pg_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}\.dump$ ]] || continue
 
-  # Never delete outside the configured directory, whatever a symlink claims.
-  old_file_real=$(resolve_path "$old_file") || die "Could not resolve backup path: $old_file"
-  [[ "$(dirname "$old_file_real")" == "$BACKUP_DIR_REAL" ]] \
-    || die "Refusing to prune backup outside configured directory: $old_file"
+    # Never delete outside the configured directory, whatever a symlink claims.
+    old_file_real=$(resolve_path "$old_file") || die "Could not resolve backup path: $old_file"
+    [[ "$(dirname "$old_file_real")" == "$BACKUP_DIR_REAL" ]] \
+      || die "Refusing to prune backup outside configured directory: $old_file"
 
-  if (( $(get_mtime_epoch "$old_file") < CUTOFF_EPOCH )); then
-    if [[ "$old_file" == "$NEWEST_BACKUP" ]]; then
-      log INFO "Retained newest backup despite age: $old_file"
-      RETAINED=$((RETAINED + 1)); continue
+    if (( $(get_mtime_epoch "$old_file") < CUTOFF_EPOCH )); then
+      if [[ "$old_file" == "$NEWEST_BACKUP" ]]; then
+        log INFO "Retained newest backup despite age: $old_file"
+        RETAINED=$((RETAINED + 1)); continue
+      fi
+      rm -f "$old_file"
+      log INFO "Pruned old backup: $old_file"
+      PRUNED=$((PRUNED + 1))
+    else
+      RETAINED=$((RETAINED + 1))
     fi
-    rm -f "$old_file"
-    log INFO "Pruned old backup: $old_file"
-    PRUNED=$((PRUNED + 1))
-  else
-    RETAINED=$((RETAINED + 1))
-  fi
-done
+  done
 
-log INFO "Retention: pruned $PRUNED, retained $RETAINED, skipped $SKIPPED unexpected; window ${RETAIN_HOURS}h"
+  log INFO "Retention: pruned $PRUNED, retained $RETAINED, skipped $SKIPPED unexpected; window ${RETAIN_HOURS}h"
+}
+
+if (( ROTATE )); then
+  rotate_backups
+else
+  log WARN "Retention policy unavailable or invalid. Older backups left intact."
+fi
 
 # ── 4. Restore verification ─────────────────────────────────────────────────
 # Restores into a scratch database and compares row counts against the source.

@@ -8,7 +8,7 @@ import { sensitiveOperation } from '../domains/access/operations';
 import storageRouter from './storage';
 import { defaults } from '../domains/storage/policy';
 import { digest, sessionPrefix } from '../domains/people/accounts';
-import { scheduleStorageScan, runInventory, startInventory } from '../domains/storage/jobs';
+import { runInventory, startInventory } from '../domains/storage/jobs';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -78,11 +78,8 @@ async function call(
 it('protects inventory and policy from named operators and scoped and admin agents', async () => {
   for (const [verb, route] of [
     ['GET', 'overview'],
-    ['GET', 'jobs'],
-    ['GET', 'jobs/1'],
     ['GET', 'policy'],
     ['POST', 'scans'],
-    ['POST', 'previews'],
     ['PUT', 'policy'],
   ]) {
     expect(sensitiveOperation(verb, '/settings/storage/' + route)).not.toBeNull();
@@ -92,106 +89,82 @@ it('protects inventory and policy from named operators and scoped and admin agen
   }
 });
 
-it('serializes revisions, validates writes and never starts a job on save', async () => {
+it('validates both periods and uses revision checks without starting jobs', async () => {
   const current = (await call('policy')).data;
   expect(current.policy).toEqual(defaults);
-  expect((await call('policy', 'PUT', { ...current, policy: { ...defaults, path: '/tmp' } })).status).toBe(
+  expect((await call('policy', 'PUT', { ...current, policy: { ...defaults, nightly: true } })).status).toBe(
     400,
   );
   const edits = await Promise.all(
-    [48, 72].map((failedHours) =>
-      call('policy', 'PUT', { revision: current.revision, policy: { ...defaults, failedHours } }),
+    [5, 30].map((backupDays) =>
+      call('policy', 'PUT', { revision: 0, policy: { sessionDays: 10, backupDays } }),
     ),
   );
   expect(edits.map((r) => r.status).sort()).toEqual([200, 409]);
-  expect((await call('jobs')).data.jobs).toHaveLength(0);
-  expect((await call('policy')).data.revision).toBe(current.revision + 1);
-});
-
-it('runs a metadata preview, redacts host paths, and offers no execution operation', async () => {
-  expect((await call('scans', 'POST', { root: '/' })).status).toBe(400);
-  const job = await call('previews', 'POST', {});
-  expect(job.status).toBe(202);
-  let result = await call('jobs/' + job.data.id);
-  for (let i = 0; i < 100 && result.data.job.status === 'running'; i++) {
-    await new Promise((r) => setTimeout(r, 20));
-    result = await call('jobs/' + job.data.id);
-  }
-  expect(result.data.job.status).toBe('completed');
-  expect(result.data.items).toHaveLength(1);
-  expect(result.data.items[0].review).toBe(false);
-  expect(JSON.stringify(result.data)).not.toContain('secret-name');
-  expect(JSON.stringify(result.data)).not.toContain(temp);
-  expect((await call('overview')).data.latest.id).toBe(job.data.id);
-  expect(await fs.readFile(path.join(temp, 'metadata', 'secret-name.dump'), 'utf8')).toBe('private data');
+  const saved = (await call('policy')).data;
+  expect(saved).toEqual(edits.find((r) => r.status === 200)?.data);
+  expect(saved.policy.sessionDays).toBe(10);
+  expect(await getDb().value('SELECT count(*) FROM storage_jobs')).toBe(0);
+  const scriptHost = process.env.AGENT_HQ_STORAGE_HOST_ID || os.hostname();
   expect(
-    (
-      await fetch(base + 'plans/1/execute', {
-        method: 'POST',
-        headers: { authorization: 'Bearer ' + process.env.AGENT_HQ_OPERATOR_TOKEN },
-      })
-    ).status,
-  ).toBe(404);
+    await getDb().value(
+      `SELECT policy->>'backupDays' FROM core.storage_policies
+    WHERE host=left(encode(sha256(convert_to(?, 'UTF8')), 'hex'), 24) ORDER BY revision DESC LIMIT 1`,
+      scriptHost,
+    ),
+  ).toBe(String(saved.policy.backupDays));
 });
 
-it('runs at most one scheduled scan on the same local day', async () => {
-  const now = new Date('2026-01-01T08:00:00Z');
-  const edited = await call('policy', 'PUT', {
-    revision: 0,
-    policy: { ...defaults, nightly: true, time: '03:00', timeZone: 'America/New_York' },
-  });
-  expect(edited.status).toBe(200);
-  await Promise.all([scheduleStorageScan(getDb(), now), scheduleStorageScan(getDb(), now)]);
-  expect((await call('jobs')).data.jobs).toHaveLength(1);
-});
-
-it('previews a draft without saving it or accepting host inputs', async () => {
-  const draft = { ...defaults, failedHours: 500 };
-  expect((await call('previews', 'POST', { revision: 1, policy: draft })).status).toBe(409);
-  expect((await call('previews', 'POST', { revision: 0, policy: { ...draft, root: '/etc' } })).status).toBe(
-    400,
-  );
-  const job = await call('previews', 'POST', { revision: 0, policy: draft });
-  expect(job.status).toBe(202);
-  for (let i = 0; i < 100 && !(await call('overview')).data.latest; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  expect((await call('overview')).data.latest.draft).toEqual(draft);
-  expect((await call('policy')).data).toEqual({ revision: 0, policy: defaults });
-});
-
-it('rejects concurrent jobs, honours cancellation, and recovers from a dead worker', async () => {
+it('measures only usage and does not retain details or return legacy reports', async () => {
+  expect((await call('scans', 'POST', { root: '/' })).status).toBe(400);
   const db = getDb();
-  const first = (await startInventory(db, 'preview'))!;
-  expect((await call('scans', 'POST', {})).status).toBe(409);
-  expect((await call('jobs/' + first.id + '/cancel', 'POST', {})).status).toBe(200);
-  await runInventory(db, first.id);
-  expect((await call('jobs/' + first.id)).data.job.status).toBe('cancelled');
-  const dead = (await startInventory(db, 'scan'))!;
-  await db.run("UPDATE storage_jobs SET heartbeat_at=now()-interval '11 minutes' WHERE id=?", dead.id);
-  const next = (await startInventory(db, 'scan'))!;
-  expect((await call('jobs/' + dead.id)).data.job.status).toBe('interrupted');
-  await runInventory(db, dead.id);
-  await runInventory(db, next.id);
-  expect((await call('overview')).data.latest.id).toBe(next.id);
-});
-
-it('omits references belonging to other tenants and limits detailed history', async () => {
-  const db = getDb();
-  const first = (await startInventory(db, 'scan'))!;
-  await runInventory(db, first.id);
-  const info = { tenantId: 2, taskId: 11, agentId: 8, instanceId: 33, failure: 'timeout' };
+  const old = (await startInventory(db))!;
   await db.run(
-    'UPDATE storage_items SET item=item || ?::jsonb WHERE job_id=?',
-    JSON.stringify(info),
-    first.id,
+    "UPDATE storage_jobs SET status='completed', summary=?::jsonb WHERE id=?",
+    JSON.stringify({ roots: [{ category: 'releases', bytes: 99 }] }),
+    old.id,
   );
-  const [item] = (await call('jobs/' + first.id)).data.items;
-  for (const key of Object.keys(info)) expect(item).not.toHaveProperty(key);
-  for (const filter of ['agent=8', 'failure=timeout']) {
-    expect((await call('jobs/' + first.id + '?' + filter)).data.items).toHaveLength(0);
+  expect((await call('overview')).data.usage).toBeNull();
+  expect((await call('scans', 'POST', {})).status).toBe(202);
+  let data = (await call('overview')).data;
+  for (let i = 0; i < 100 && data.running; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    data = (await call('overview')).data;
   }
-  for (let i = 0; i < 2; i++) await runInventory(db, (await startInventory(db, 'scan'))!.id);
-  expect((await call('jobs/' + first.id)).data.items).toHaveLength(0);
-  expect((await call('jobs')).data.jobs).toHaveLength(3);
+  expect(data.failed).toBe(false);
+  expect(data.usage.backups.bytes).toBeGreaterThan(0);
+  expect(data.usage.sessions.bytes).toBeNull();
+  expect(data).not.toHaveProperty('tasks');
+  expect(JSON.stringify(data)).not.toMatch(/secret-name|releases|private data/);
+  expect(JSON.stringify(data)).not.toContain(temp);
+  expect(await db.value('SELECT count(*) FROM storage_items')).toBe(0);
+  expect(await fs.readFile(path.join(temp, 'metadata', 'secret-name.dump'), 'utf8')).toBe('private data');
+  for (const [method, route] of [
+    ['GET', 'jobs'],
+    ['GET', 'jobs/1'],
+    ['POST', 'previews'],
+    ['POST', 'plans/1/execute'],
+  ]) {
+    expect(
+      (
+        await fetch(base + route, {
+          method,
+          headers: { authorization: 'Bearer ' + process.env.AGENT_HQ_OPERATOR_TOKEN },
+        })
+      ).status,
+    ).toBe(404);
+  }
+});
+
+it('shares concurrent refreshes and recovers after an interrupted scan', async () => {
+  const db = getDb();
+  const first = (await startInventory(db))!;
+  expect((await call('scans', 'POST', {})).status).toBe(202);
+  expect(await db.value('SELECT count(*) FROM storage_jobs')).toBe(1);
+  await db.run("UPDATE storage_jobs SET heartbeat_at=now()-interval '11 minutes' WHERE id=?", first.id);
+  expect((await call('overview')).data.failed).toBe(true);
+  const next = (await startInventory(db))!;
+  await Promise.all([runInventory(db, first.id), runInventory(db, next.id), runInventory(db, next.id)]);
+  expect(await db.value("SELECT count(*) FROM storage_jobs WHERE status='completed'")).toBe(1);
+  expect((await call('overview')).data.failed).toBe(false);
 });

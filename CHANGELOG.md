@@ -11,7 +11,7 @@ change the API, the database schema, or configuration; when it does, its entry s
 
 ### Added
 
-- Host operators can scan registered locations, preview retention policies and review exclusions in [Storage & Maintenance](docs/STORAGE_MAINTENANCE.md). Back up PostgreSQL and apply migration 83 after migration 82. Scans and previews leave source files untouched.
+- Host operators can view backup, session and workspace usage and set session and database backup retention periods in [Storage & Maintenance](docs/STORAGE_MAINTENANCE.md). Apply migration 83 after migration 82 and update the scheduled copy of `scripts/backup-pg.sh` to use the saved backup period. Session retention is for review only.
 
 ### Fixed
 

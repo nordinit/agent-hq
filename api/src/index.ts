@@ -38,7 +38,6 @@ import creationRouter from './routes/workflow-creation';
 import extensionRouter from './extensions/routes';
 import setupRouter from './routes/setup';
 import storageRouter from './routes/storage';
-import { startStorageScheduler } from './domains/storage/jobs';
 import settingsRouter from './routes/settings';
 import tenantsRouter from './routes/tenants';
 import toolsRouter, { agentToolsRouter } from './routes/tools';
@@ -619,7 +618,6 @@ async function startServer(): Promise<void> {
   if (automationDisabled) {
     console.warn('[boot] Background automation disabled by AGENT_HQ_DISABLE_AUTOMATION=1');
   } else {
-    startStorageScheduler(getDb());
     startWatchdog();
     startReconciler();
   }
