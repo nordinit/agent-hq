@@ -56,17 +56,32 @@ jobs:
         working-directory: api
         run: npm audit --audit-level=low
 
-      # Session retirement requires a working lsof, even in the test fixture.
-      - name: Check open-file detection for archive tests
+      # lsof reports warnings for the PostgreSQL container's private mounts.
+      # Exclude just those mount points in CI. Any other warning must still
+      # block archival, and the tests still inspect real open file handles.
+      - name: Prepare open-file detection for archive tests
         run: |
           if ! command -v lsof >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends lsof
           fi
+          mkdir "$RUNNER_TEMP/archive-bin"
+          cat > "$RUNNER_TEMP/archive-bin/lsof" <<'SH'
+          #!/bin/bash
+          set -eu
+          mounts=()
+          while read -r _ target type _; do
+            case "$type:$target" in
+              overlay:/var/lib/docker/*|nsfs:/run/docker/netns/*) mounts+=(+e "$target") ;;
+            esac
+          done < /proc/self/mounts
+          exec /usr/bin/lsof "${mounts[@]}" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/archive-bin/lsof"
           probe=$(mktemp -d)
           trap 'rmdir "$probe"' EXIT
           exec 3<"$probe"
-          lsof -Fi -- "$probe" 2>"$RUNNER_TEMP/lsof.err" || { cat "$RUNNER_TEMP/lsof.err"; exit 1; }
+          "$RUNNER_TEMP/archive-bin/lsof" -Fi -- "$probe" 2>"$RUNNER_TEMP/lsof.err" || { cat "$RUNNER_TEMP/lsof.err"; exit 1; }
           cat "$RUNNER_TEMP/lsof.err"
           test ! -s "$RUNNER_TEMP/lsof.err"
 
@@ -79,7 +94,7 @@ jobs:
 
       - name: Test (PostgreSQL 17)
         working-directory: api
-        run: npm test
+        run: PATH="$RUNNER_TEMP/archive-bin:$PATH" npm test
         env:
           AGENT_HQ_TEST_PG_URL: postgresql://postgres:postgres@localhost:5432/agent_hq_ci
 
