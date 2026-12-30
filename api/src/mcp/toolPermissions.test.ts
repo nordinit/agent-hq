@@ -8,6 +8,11 @@ import { createMcpRegistrar } from './registrar';
 
 const permits = (name: string, ...capabilities: string[]) => canDiscoverTool(`agent_hq_${name}`, new Set(capabilities));
 
+test('board readers cannot discover the scoped agent instruction read', () => {
+  expect(permits('get_agent_job_instructions', 'projects.read_all')).toBe(false);
+  expect(permits('get_agent_job_instructions', 'agents.manage_project_agents')).toBe(true);
+});
+
 test('every product tool has explicit metadata and every declared capability exists', () => {
   registerAgentHqMcpCatalog();
   expect(declaredToolNames()).toEqual(getMcpCatalog().tools.map(tool => tool.canonical_name).sort());

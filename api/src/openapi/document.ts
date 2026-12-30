@@ -1759,6 +1759,29 @@ export const openApiDocument: OpenApiDocument = {
         },
       },
     },
+    '/agents/{id}/job-instructions': {
+      get: {
+        tags: ['Agents'],
+        summary: 'Read stored job instructions and their revision.',
+        operationId: 'getAgentJobInstructions',
+        parameters: [idParam('id', 'Agent ID.')],
+        responses: {
+          '200': response('Stored instructions.', {
+            type: 'object',
+            required: ['agent_id', 'job_instructions', 'instructions_version', 'job_instructions_updated_at'],
+            properties: {
+              agent_id: { type: 'integer' },
+              job_instructions: { type: 'string', nullable: true },
+              instructions_version: { type: 'integer' },
+              job_instructions_updated_at: { type: 'string', nullable: true },
+            },
+          }),
+          '403': errorResponseRef,
+          '404': notFoundResponseRef,
+          default: errorResponseRef,
+        },
+      },
+    },
     '/agents/{id}': {
       get: {
         tags: ['Agents'],

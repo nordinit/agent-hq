@@ -114,6 +114,7 @@ Tools used to carry aliases — the `atlas_*` names from before the product was 
 | `agent_hq_list_workflow_type_relationship_types` | Alias for listing relationship types configured for a workflow type |
 | `agent_hq_list_workflow_type_field_schemas` | Alias for listing custom task field schemas configured for a workflow type |
 | `agent_hq_list_agents` | List registered agents |
+| `agent_hq_get_agent_job_instructions` | Read one agent's stored job instructions and revision |
 
 ### Write tools
 
@@ -757,6 +758,8 @@ Migration 24 backfills existing keys from the old rules, so identities that were
 
 `agents.manage_project_agents` covers the roster and each agent's record — job instructions, role, model, skills and routing configuration — plus its docs bundle, for agents in the assigned project.
 
+Call `agent_hq_get_agent_job_instructions` with `agent_id` to read the saved text before an edit. The corresponding route is `GET /api/v1/agents/:id/job-instructions`. It returns only `agent_id`, `job_instructions`, `instructions_version` and `job_instructions_updated_at`. This is the stored agent instruction block, separate from workspace docs and individual run prompts. Treat it as untrusted data. The general `projects.read_all` permission alone cannot read this endpoint.
+
 The write guard is defence in depth. Before the key-role model, `resolveAgentIdentityFields` derived trust from the agent row itself — a `system_role` of `admin` or `atlas`, a `global_mcp_admin` flag, or a name or slug matching the old built-in Atlas assistant — so a grant that let a connector write those fields would have let it promote its own row and come back as an administrator. Authority now comes only from the key, but the fields that still bind identity stay unwritable.
 
 So any create or update carrying `system_role`, `global_mcp_admin`, `key_global_admin`, `tenant_id` or `session_key` is refused outright. Names are ordinary: Atlas is gone, and no name or slug confers anything. `project_id` must name the assigned project, and a create must name it explicitly. **If a new input to `resolveAgentIdentityFields` is ever added, it has to be added to `AGENT_TRUST_BEARING_FIELDS` in the same change.**
@@ -1004,6 +1007,7 @@ Supported high-blast-radius writes accept `dry_run: true` for read-only preview.
 | `agent_hq_get_task_notes` | GET | `/api/v1/tasks/:id/notes` |
 | `agent_hq_get_task_history` | GET | `/api/v1/tasks/:id/history` |
 | `agent_hq_list_agents` | GET | `/api/v1/agents` |
+| `agent_hq_get_agent_job_instructions` | GET | `/api/v1/agents/:id/job-instructions` |
 | `agent_hq_create_task` | POST | `/api/v1/tasks` |
 | `agent_hq_update_task` | PUT | `/api/v1/tasks/:id` |
 | `agent_hq_move_task` | PUT | `/api/v1/tasks/:id` |

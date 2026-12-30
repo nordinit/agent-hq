@@ -133,7 +133,7 @@ Check the provisioning response and read back the state:
 
 1. `report.validation`, `report.agent`, and `report.verification` succeeded.
 2. `report.workspace`, `report.auth`, and `report.capabilities` match the selected runtime and requested assignments.
-3. `agent_hq_get_agent` returns the intended name, role, project, runtime, provider/model, instructions, timeout, and enabled state.
+3. Verify the name, role, project, runtime, provider/model, timeout and enabled state with `agent_hq_get_agent`. Verify the saved instructions and revision with `agent_hq_get_agent_job_instructions`.
 4. `agent_hq_get_agent_docs` returns the expected workspace documents for a provisioned local runtime.
 5. Relevant workflows contain the intended repository configuration.
 6. Assignment Rules route the intended task types/statuses to the new agent.

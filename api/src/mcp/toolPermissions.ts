@@ -43,7 +43,7 @@ declare(['get_project_file', 'download_project_file', 'replace_project_file',
   'upload_workflow_file', 'replace_workflow_file', 'delete_workflow_file', 'list_workflow_file_versions',
   'move_project_file', 'move_workflow_file'], any('projects.manage_active_files'));
 declare(['analyze_agent_capabilities'], [['agents.manage_project_agents', 'mcp_capability_policies.read'], ['agents.manage_project_agents', 'mcp_capability_policies.write']]);
-declare(['create_agent', 'delete_agent', 'get_agent', 'get_agent_docs', 'list_agents', 'update_agent'], any('agents.manage_project_agents'));
+declare(['create_agent', 'delete_agent', 'get_agent', 'get_agent_docs', 'get_agent_job_instructions', 'list_agents', 'update_agent'], any('agents.manage_project_agents'));
 declare(['get_agent_mcp_capability_policy'], any('mcp_capability_policies.read', 'mcp_capability_policies.write'));
 declare(['create_agent_mcp_capability_policy', 'update_agent_mcp_capability_policy', 'delete_agent_mcp_capability_policy'],
 any('mcp_capability_policies.write'));

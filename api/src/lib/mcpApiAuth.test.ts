@@ -165,6 +165,7 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
     app.put('/api/v1/agents/:id', (req, res) => res.json({ ok: true, agent_id: Number(req.params.id), body: req.body }));
     app.delete('/api/v1/agents/:id', (req, res) => res.json({ ok: true, agent_id: Number(req.params.id) }));
     app.get('/api/v1/agents/:id/docs', (req, res) => res.json({ ok: true, agent_id: Number(req.params.id) }));
+    app.get('/api/v1/agents/:id/job-instructions', (_req, res) => res.json({ job_instructions: 'Review the task.' }));
     app.post('/api/v1/mcp-servers', (_req, res) => res.status(201).json({ ok: true }));
     app.use('/api/v1/projects/:id/files', projectFilesRouter);
     app.use('/api/v1/projects/:projectId/workflows/:workflowId/files', workflowFilesRouter);
@@ -547,6 +548,16 @@ describe('mcpApiAuth scoped Agent HQ permissions', () => {
       const res = await fetch(`${baseUrl}/api/v1/agents?project_id=86`, { headers: authHeaders(normalKey) });
       expect(res.status).toBe(403);
       await expect(res.json()).resolves.toMatchObject({ details: { required_capability: MANAGE } });
+    });
+
+    it('keeps job instructions project scoped even when the caller also reads all boards', async () => {
+      const read = (id: number) => fetch(`${baseUrl}/api/v1/agents/${id}/job-instructions`, { headers: authHeaders(normalKey) });
+      await replaceDelegatorFixturePolicy(getDb(), 7, ['projects.read_all']);
+      expect((await read(9)).status).toBe(403);
+      await replaceDelegatorFixturePolicy(getDb(), 7, [MANAGE, 'projects.read_all']);
+      await expect((await read(9)).json()).resolves.toEqual({ job_instructions: 'Review the task.' });
+      expect((await read(10)).status).toBe(403);
+      expect((await read(11)).status).toBe(403);
     });
 
     it('manages agents inside the assigned project', async () => {

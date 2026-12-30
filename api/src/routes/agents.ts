@@ -1502,6 +1502,23 @@ async function changeAgentProject(req: Request, res: Response) {
 router.put('/:id/projects/:projectId', changeAgentProject);
 router.delete('/:id/projects/:projectId', changeAgentProject);
 
+// Dedicated project-scoped read. Never include launch settings or workspace docs.
+router.get('/:id/job-instructions', async (req: Request, res: Response) => {
+  try {
+    const db = getDb();
+    const tenantId = await resolveTenantIdFromRequest(db, req);
+    const instructions = await db.get(`
+      SELECT id AS agent_id, job_instructions, instructions_version, job_instructions_updated_at
+      FROM agents WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL
+    `, req.params.id, tenantId);
+    if (!instructions) return res.status(404).json({ error: 'Agent not found' });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(instructions);
+  } catch (error) {
+    return res.status(500).json({ error: String(error) });
+  }
+});
+
 router.get('/:id', async (req: Request, res: Response) => {
   try {
     const db = getDb();

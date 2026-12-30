@@ -1857,7 +1857,7 @@ export async function authorizeMcpApiRequestIfPresent(req: Request, res: Respons
   // over MCP and have their own capability below. This grant edits what an agent is told to do,
   // not what it is allowed to do.
   const agentResolutionMatch = requestPath.match(/^\/agents\/(\d+)\/resolution$/);
-  const agentDocsMatch = requestPath.match(/^\/agents\/(\d+)\/docs$/);
+  const agentDocsMatch = requestPath.match(/^\/agents\/(\d+)\/(?:docs|job-instructions)$/);
   const agentRecordMatch = requestPath.match(/^\/agents\/(\d+)$/);
   const agentCollection = requestPath === '/agents' && (method === 'GET' || method === 'POST');
   if (agentCollection

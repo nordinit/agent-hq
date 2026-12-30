@@ -1402,6 +1402,10 @@ export class AgentHqApiClient {
     return this.request<unknown>('DELETE', `/api/v1/agents/${id}`);
   }
 
+  getAgentJobInstructions(id: number) {
+    return this.request<unknown>('GET', `/api/v1/agents/${id}/job-instructions`);
+  }
+
   getAgentDocs(id: number) {
     return this.request<unknown>('GET', `/api/v1/agents/${id}/docs`);
   }

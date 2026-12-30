@@ -6,6 +6,11 @@ import os from 'os';
 import path from 'path';
 import { getDb } from '../db/client';
 import agentsRouter from './agents';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { AgentHqApiClient } from '../mcp/apiClient';
+import { buildEffectiveAccess } from '../mcp/accessView';
+import { createAgentHqMcpServer } from '../mcp/serverFactory';
 
 let tempDir: string;
 
@@ -50,6 +55,53 @@ describe('agents job_instructions canonical paths', () => {
   afterEach(async () => {
     await teardownTestDb();
     if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('reads the exact instruction block and revision only for an active agent in this tenant', async () => {
+    const { server, baseUrl } = await startTestServer();
+    try {
+      const db = getDb();
+      const text = '  Review tasks.\n' + 'Long instructions. '.repeat(1500) + '\n';
+      await db.run("INSERT INTO tenants (id, name, slug, is_default) VALUES (2, 'Other Tenant', 'other', 0)");
+      await db.run(`INSERT INTO agents (id, tenant_id, name, session_key, job_instructions, instructions_version, job_instructions_updated_at)
+        VALUES (97, 1, 'Reviewer', 'agent:reviewer:main', ?, 7, '2026-12-01 12:00:00'),
+               (98, 2, 'Other', 'agent:other:main', 'Private', 1, NULL)`, text);
+      const read = (id: number) => fetch(`${baseUrl}/api/v1/agents/${id}/job-instructions`);
+      const result = await read(97);
+      expect(result.status).toBe(200);
+      expect(result.headers.get('cache-control')).toContain('no-store');
+      expect(await result.json()).toEqual({
+        agent_id: 97, job_instructions: text, instructions_version: 7, job_instructions_updated_at: '2026-12-01 12:00:00',
+      });
+      const mcp = createAgentHqMcpServer({
+        api: new AgentHqApiClient(baseUrl, null, null),
+        hasApiKey: true,
+        resolveAccess: async () => buildEffectiveAccess({
+          identity: { agent_id: 1, agent_slug: 'reader', key_id: 1, key_role: 'scoped', tenant_id: 1, project_id: 1 },
+          policy_mode: 'explicit', default_policy: 'scoped_runtime', scopes: [],
+          enabled_capabilities: ['agents.manage_project_agents', 'projects.read_all'],
+        }),
+      });
+      const client = new Client({ name: 'instruction-test', version: '1' });
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      try {
+        await mcp.connect(a);
+        await client.connect(b);
+        const name = 'agent_hq_get_agent_job_instructions';
+        expect((await client.listTools()).tools.map(tool => tool.name)).toContain(name);
+        const reply = await client.callTool({ name, arguments: { agent_id: 97 } });
+        const [content] = reply.content as { text: string }[];
+        expect(JSON.parse(content.text)).toMatchObject({ ok: true, data: { agent_id: 97, job_instructions: text } });
+      } finally {
+        await client.close();
+        await mcp.close();
+      }
+      expect((await read(98)).status).toBe(404);
+      await db.run("UPDATE agents SET deleted_at = '2026-12-02 00:00:00' WHERE id = 97");
+      expect((await read(97)).status).toBe(404);
+    } finally {
+      await stopTestServer(server);
+    }
   });
 
   it('creates agents with canonical job_instructions when the legacy pre_instructions column is absent', async () => {

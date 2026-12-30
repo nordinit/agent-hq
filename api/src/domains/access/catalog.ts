@@ -380,6 +380,7 @@ export const AGENT_MCP_CAPABILITY_CATALOG = [
       'PUT /api/v1/agents/:id',
       'DELETE /api/v1/agents/:id',
       'GET /api/v1/agents/:id/docs',
+      'GET /api/v1/agents/:id/job-instructions',
       'GET /api/v1/agents/:id/resolution',
     ],
     defaultEnabled: {
