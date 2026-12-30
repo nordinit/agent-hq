@@ -2,6 +2,7 @@ const SETTINGS_TAB_SLUGS = new Set([
   'tenants',
   'display',
   'providers',
+  'integrations',
   'gateway',
   'notifications',
   'github',

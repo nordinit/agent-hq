@@ -397,7 +397,7 @@ export default function AgentDetailPage() {
     setEditForm(null);
     setSaveError(null);
     // Strip ?mode=edit from URL
-    router.replace(agent?.agent_kind==='integration'?`/integrations/${id}`:`/agents/${id}`);
+    router.replace(agent?.agent_kind==='integration'?`/settings/integrations/${id}`:`/agents/${id}`);
   };
 
   const buildSavePayload = (form: EditFormState) => {
@@ -527,7 +527,7 @@ export default function AgentDetailPage() {
       setApprovalNotice(updated.execution_held_for_approval === true);
       setEditMode(false);
       setEditForm(null);
-      router.replace(agent?.agent_kind==='integration'?`/integrations/${id}`:`/agents/${id}`);
+      router.replace(agent?.agent_kind==='integration'?`/settings/integrations/${id}`:`/agents/${id}`);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -767,7 +767,7 @@ export default function AgentDetailPage() {
   );
 
   if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) {
-    const finishEdit = () => { setEditMode(false); router.replace(agent?.agent_kind==='integration'?`/integrations/${id}`:`/agents/${id}`); };
+    const finishEdit = () => { setEditMode(false); router.replace(agent?.agent_kind==='integration'?`/settings/integrations/${id}`:`/agents/${id}`); };
     return <div className="space-y-6">
       {identityHeader}
       <Card>

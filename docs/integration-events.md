@@ -1,6 +1,6 @@
 # Integration events
 
-Open Integrations and choose New integration for an event-only identity. External agents remain available through Agents. An integration uses a distinct identity kind in the same tenant identity store. Existing client IDs, OAuth grants and MCP policies survive an in-place type conversion. The Integrations directory and its credentials page expose client access separately from event access. Integration identities are ineligible for dispatch and recurring assignments.
+Open Settings → Integrations and choose New integration for an event-only identity. External agents remain available through Agents. An integration uses a distinct identity kind in the same tenant identity store. Existing client IDs, OAuth grants and MCP policies survive an in-place type conversion. The Integrations directory and its credentials page expose client access separately from event access. Integration identities are ineligible for dispatch and recurring assignments.
 
 ## Configuration
 

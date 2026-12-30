@@ -7,7 +7,6 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   Bot,
-  Plug,
   BookOpen,
   Users,
   Menu,
@@ -39,8 +38,6 @@ import { Button } from '@/components/ui/button';
 const navItems = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/agents', label: 'Agents', icon: Bot },
-  { href: '/integrations', label: 'Integrations', icon: Plug },
-  { href: '/integrations', label: 'Integrations', description: 'External clients, event access and deliveries', icon: Plug },
   { href: '/approvals', label: 'Approvals', icon: ShieldCheck },
   { href: '/teams', label: 'Teams', icon: Users },
   { href: '/tasks', label: 'Tasks', icon: ClipboardList },
@@ -68,7 +65,6 @@ const mobilePrimaryNavItems = [
 
 const mobileOverflowNavItems = [
   { href: '/agents', label: 'Agents', description: 'Agent directory and setup', icon: Bot },
-  { href: '/integrations', label: 'Integrations', description: 'External clients, event access and deliveries', icon: Plug },
   { href: '/approvals', label: 'Approvals', description: 'Agents that can’t start, and changes waiting for you', icon: ShieldCheck },
   { href: '/workflows', label: 'Workflows', description: 'Workflow boards and execution', icon: Rocket },
   { href: '/tasks/recurring', label: 'Recurring Tasks', description: 'Fixed-workflow task schedules', icon: CalendarClock },
@@ -80,7 +76,7 @@ const mobileOverflowNavItems = [
   { href: '/context', label: 'Context', description: 'What agents are given, and edits to it', icon: Layers },
   { href: '/capabilities', label: 'Capabilities', description: 'Skills, tools, and MCP servers', icon: BookOpen },
   { href: '/workspaces', label: 'Workspaces', description: 'Workspace files and artifacts', icon: Files },
-  { href: '/settings', label: 'Settings', description: 'Display, providers, gateway, GitHub, logs, and API docs', icon: Settings },
+  { href: '/settings', label: 'Settings', description: 'Display, providers, integrations, logs and API docs', icon: Settings },
 ];
 
 function isNavItemActive(pathname: string, href: string) {
