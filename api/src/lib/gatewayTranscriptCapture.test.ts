@@ -110,26 +110,27 @@ async function seedRunFixtures(): Promise<void> {
   await db.run(`INSERT INTO job_instances (id, tenant_id, agent_id, durable_run_id) VALUES (4698, 7, 94, 'durable-4698')`);
 }
 
-/**
- * Drains the event loop until the capture's in-flight persistence has settled.
- *
- * A single history persist is a dozen socket round trips — two introspection queries, a
- * checkout, BEGIN, a DELETE, one INSERT per row, COMMIT — so a fixed count of setImmediate
- * frames does not bound the work it is waiting for. Yielding repeatedly for a wall-clock budget
- * does, and setImmediate resolves after the poll phase, so socket replies are processed each
- * turn.
- */
-const SETTLE_MS = 150;
-
-async function waitForAsyncFrames(): Promise<void> {
-  const deadline = Date.now() + SETTLE_MS;
+// A history response can require several PostgreSQL round trips. Wait for
+// the observable result of each event, even on a busy runner.
+async function waitForCapture(description: string, ready: () => boolean | Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 3_000;
   while (Date.now() < deadline) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (await ready()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
   }
+  throw new Error(`Timed out waiting for ${description}`);
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function waitForHistory(requests = 1): Promise<void> {
+  return waitForCapture(`${requests} history requests`, () =>
+    sentRequests.filter(req => req.method === 'chat.history').length >= requests);
+}
+
+function waitForMessages(count: number): Promise<void> {
+  return waitForCapture(`${count} persisted messages`, async () => {
+    const rows = await getDb().value<number>('SELECT count(*) FROM chat_messages WHERE instance_id = 4698');
+    return Number(rows) >= count;
+  });
 }
 
 describe('gatewayTranscriptCapture', () => {
@@ -159,10 +160,6 @@ describe('gatewayTranscriptCapture', () => {
   });
 
   afterEach(async () => {
-    // Quiesce BEFORE teardown. A capture that saw a terminal event kicks off one last
-    // chat.history persist that nothing in the test awaits; teardown ends the connection pool,
-    // and that write would then fail into the module's catch-and-warn and disappear.
-    await waitForAsyncFrames();
     await stopTranscriptCapture(SESSION_KEY);
     await teardownTestDb();
   });
@@ -170,7 +167,7 @@ describe('gatewayTranscriptCapture', () => {
   it('subscribes with the routed agent run key and persists assistant/tool history rows', async () => {
     await startTranscriptCapture(4698, 94, SESSION_KEY);
 
-    await waitForAsyncFrames();
+    await waitForMessages(3);
 
     expect(sentRequests).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -220,7 +217,7 @@ describe('gatewayTranscriptCapture', () => {
     mockHistoryMessages = [];
     await startTranscriptCapture(4698, 94, SESSION_KEY);
 
-    await waitForAsyncFrames();
+    await waitForHistory();
 
     mockSockets[0]?.emit('message', Buffer.from(JSON.stringify({
       type: 'event',
@@ -252,7 +249,7 @@ describe('gatewayTranscriptCapture', () => {
 
     // The gateway 'message' handler is async: emitting only starts the persistence
     // work. Let the in-flight writes settle before asserting on the rows.
-    await waitForAsyncFrames();
+    await waitForMessages(2);
 
     const rows = await getDb().all(`
       SELECT id, role, event_type, content, session_key, durable_run_id
@@ -287,7 +284,7 @@ describe('gatewayTranscriptCapture', () => {
             historyRetryCount: 0,
           });
 
-    await waitForAsyncFrames();
+    await waitForHistory();
 
     expect(sentRequests.filter((req) => req.method === 'chat.history')).toHaveLength(1);
     expect(await getDb().get('SELECT COUNT(*) AS count FROM chat_messages WHERE instance_id = 4698')).toEqual({ count: 0 });
@@ -306,7 +303,7 @@ describe('gatewayTranscriptCapture', () => {
             historyRetryCount: 0,
           });
 
-    await waitForAsyncFrames();
+    await waitForMessages(1);
 
     expect(sentRequests.filter((req) => req.method === 'chat.history')).toHaveLength(2);
     const rows = await getDb().all(`
@@ -333,7 +330,7 @@ describe('gatewayTranscriptCapture', () => {
             onTurnEnd,
             historyRetryCount: 0,
           });
-    await waitForAsyncFrames();
+    await waitForHistory();
 
     await startTranscriptCapture(4698, 94, SESSION_KEY, {
             forceHistoryRefresh: true,
@@ -341,7 +338,7 @@ describe('gatewayTranscriptCapture', () => {
             onTurnEnd,
             historyRetryCount: 0,
           });
-    await waitForAsyncFrames();
+    await waitForHistory(2);
 
     expect(mockSockets).toHaveLength(1);
 
@@ -381,13 +378,15 @@ describe('gatewayTranscriptCapture', () => {
       sessionKey: SESSION_KEY,
       runId: 'run-4698',
     }));
+    // The terminal event triggers one last history fetch before closing the socket.
+    await waitForCapture('terminal history flush', () => getActiveCaptureCount() === 0);
   });
 
   it('cleans up the shared capture on gateway disconnect', async () => {
     mockHistoryMessages = [];
     await startTranscriptCapture(4698, 94, SESSION_KEY);
 
-    await waitForAsyncFrames();
+    await waitForHistory();
     expect(getActiveCaptureCount()).toBe(1);
 
     mockSockets[0]?.emit('close');
@@ -399,7 +398,7 @@ describe('gatewayTranscriptCapture', () => {
     mockHistoryMessages = [];
     await startTranscriptCapture(4698, 94, SESSION_KEY);
 
-    await waitForAsyncFrames();
+    await waitForHistory();
     expect(getActiveCaptureCount()).toBe(1);
 
     await stopTranscriptCapture(SESSION_KEY);
@@ -431,9 +430,7 @@ describe('gatewayTranscriptCapture', () => {
             historyRetryDelayMs: 1,
           });
 
-    await waitForAsyncFrames();
-    await delay(10);
-    await waitForAsyncFrames();
+    await waitForMessages(1);
 
     expect(sentRequests.filter((req) => req.method === 'chat.history')).toHaveLength(2);
     const rows = await getDb().all(`
