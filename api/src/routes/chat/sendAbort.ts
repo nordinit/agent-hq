@@ -275,7 +275,7 @@ export function registerSendAbortRoutes(router: Router): void {
       const db = getDb();
       const agent = await resolveAgentRowById(agentId);
       if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
-      if (agent.agent_kind === 'external') return res.status(409).json({error:'This external agent has no connected chat runtime'});
+      if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) return res.status(409).json({error:'This external agent has no connected chat runtime'});
       if(agent.tenant_id!==await resolveTenantIdFromRequest(db,req))return res.status(404).json({ok:false,error:'Agent not found'});
       await requirePublishedProfile(db,agentId,'agent_runtime',agentId);
 

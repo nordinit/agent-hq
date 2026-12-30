@@ -397,7 +397,7 @@ export default function AgentDetailPage() {
     setEditForm(null);
     setSaveError(null);
     // Strip ?mode=edit from URL
-    router.replace(`/agents/${id}`);
+    router.replace(agent?.agent_kind==='integration'?`/integrations/${id}`:`/agents/${id}`);
   };
 
   const buildSavePayload = (form: EditFormState) => {
@@ -527,7 +527,7 @@ export default function AgentDetailPage() {
       setApprovalNotice(updated.execution_held_for_approval === true);
       setEditMode(false);
       setEditForm(null);
-      router.replace(`/agents/${id}`);
+      router.replace(agent?.agent_kind==='integration'?`/integrations/${id}`:`/agents/${id}`);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -627,7 +627,7 @@ export default function AgentDetailPage() {
     let current = true;
     api.getAgent(id).then(async a => {
       if (!current) return;
-      if (a.agent_kind === 'external') {
+      if ((a.agent_kind === 'external' || a.agent_kind === 'integration')) {
         const [policy, projects] = await Promise.all([api.getAgentMcpPermissions(id), api.getProjects()]);
         if (!current) return;
         setAgent(a);
@@ -756,24 +756,24 @@ export default function AgentDetailPage() {
         <ArrowLeft className="w-4 h-4" />
       </Button>
       <div className="flex flex-wrap items-center gap-2">
-        {agent.agent_kind !== 'external' && <StatusDot status={agent.status} />}
+        {agent.agent_kind !== 'external' && agent.agent_kind !== 'integration' && <StatusDot status={agent.status} />}
         <h1 className="text-2xl font-bold text-white">{agent.name}</h1>
         <span className="text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded whitespace-nowrap">
           Agent #{agent.id}
         </span>
       </div>
-      {agent.agent_kind === 'external' ? <span className="text-sm text-cyan-300">External</span> : <Badge variant={agent.status}>{agent.status}</Badge>}
+      {(agent.agent_kind === 'external' || agent.agent_kind === 'integration') ? <span className="text-sm text-cyan-300">{agent.agent_kind==='integration'?'Integration':'External'}</span> : <Badge variant={agent.status}>{agent.status}</Badge>}
     </div>
   );
 
-  if (agent.agent_kind === 'external') {
-    const finishEdit = () => { setEditMode(false); router.replace(`/agents/${id}`); };
+  if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) {
+    const finishEdit = () => { setEditMode(false); router.replace(agent?.agent_kind==='integration'?`/integrations/${id}`:`/agents/${id}`); };
     return <div className="space-y-6">
       {identityHeader}
       <Card>
         {editMode ? <AgentIdentityForm agent={agent} projects={externalProjects} onCancel={finishEdit}
           onSave={updated => { setAgent(updated); finishEdit(); }} /> : <>
-          <div className="flex items-center justify-between"><h2 className="font-semibold">External identity</h2>
+          <div className="flex items-center justify-between"><h2 className="font-semibold">{agent.agent_kind==='integration'?'Integration credentials':'External identity'}</h2>
             <Button size="sm" onClick={() => setEditMode(true)}>Edit identity</Button></div>
           <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
             <div><dt className="text-slate-400">Chat</dt><dd>No runtime connected</dd></div>

@@ -9,6 +9,9 @@ test('the external identity migration preserves existing credentials, IDs and co
   const db = await setupTestDb();
   const migration = readFileSync(path.join(POSTGRES_MIGRATION_DIRS[0], '65-external-agent-identities.sql'), 'utf8');
   await db.withTransaction(async tx => {
+    await tx.exec('SAVEPOINT before_legacy_migration');
+    // Recreate the pre-65 schema without the projection added in migration 85.
+    await tx.exec('DROP VIEW IF EXISTS core.integrations');
     await tx.exec('ALTER TABLE agents DROP COLUMN agent_kind, DROP COLUMN oauth_selectable');
     await tx.run("INSERT INTO tenants (id,name,slug) VALUES (1,'Workspace','workspace')");
     await tx.run("INSERT INTO projects (id,tenant_id,name) VALUES (99,1,'Agency')");
@@ -30,5 +33,6 @@ test('the external identity migration preserves existing credentials, IDs and co
     expect(await tx.value('SELECT model FROM agents WHERE id=5')).toBe('explicit-model');
     expect(await tx.get('SELECT agent_id,enabled,key_hash FROM mcp_api_keys WHERE id=11'))
       .toEqual({ agent_id: 2, enabled: 1, key_hash: 'fixture' });
+    await tx.exec('ROLLBACK TO SAVEPOINT before_legacy_migration');
   });
 });

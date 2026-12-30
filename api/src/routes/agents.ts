@@ -244,10 +244,10 @@ export interface AgentDeletionResult {
  */
 export async function deleteAgentWithCleanup(db: ReturnType<typeof getDb>, agent: Record<string, unknown>): Promise<AgentDeletionResult> {
   const id = Number(agent.id);
-  if (agent.agent_kind !== 'external') await cleanupAgentGlobalMcpBeforeDeletion(db, id);
+  if (agent.agent_kind !== 'external' && agent.agent_kind !== 'integration') await cleanupAgentGlobalMcpBeforeDeletion(db, id);
 
   // OpenClaw native cleanup (if provisioned)
-  if (agent.agent_kind !== 'external' && agent.openclaw_agent_id) {
+  if (agent.agent_kind !== 'external' && agent.agent_kind !== 'integration' && agent.openclaw_agent_id) {
     const result = runOpenClawSync(
       ['agents', 'delete', '--force', agent.openclaw_agent_id as string],
       { stdio: 'pipe' },
@@ -261,7 +261,7 @@ export async function deleteAgentWithCleanup(db: ReturnType<typeof getDb>, agent
 
   // Workspace cleanup — only delete a real ~/.openclaw/workspace-* directory
   const workspacePath = agent.workspace_path as string;
-  if (agent.agent_kind !== 'external' && workspacePath && isDeletableOpenClawWorkspace(workspacePath) && fs.existsSync(workspacePath)) {
+  if (agent.agent_kind !== 'external' && agent.agent_kind !== 'integration' && workspacePath && isDeletableOpenClawWorkspace(workspacePath) && fs.existsSync(workspacePath)) {
     fs.rmSync(workspacePath, { recursive: true, force: true });
     console.log(`[agents] Removed workspace: ${workspacePath}`);
   }
@@ -726,7 +726,7 @@ router.get('/', async (req: Request, res: Response) => {
       ${hasProjectsTable ? 'LEFT JOIN projects p ON p.id = a.project_id' : ''}
     `;
 
-    const visibleFilter = hasDeletedAt && !includeDeleted ? 'a.deleted_at IS NULL' : '';
+    const visibleFilter = "a.agent_kind <> 'integration'" + (hasDeletedAt && !includeDeleted ? ' AND a.deleted_at IS NULL' : '');
 
     let agents: unknown[];
     if (projectId !== null) {
@@ -1889,7 +1889,8 @@ router.put('/:id', async (req: Request, res: Response) => {
       return res.status(409).json({ error: 'Change this agent’s memberships from the project roster.' });
     }
     if (rawBody.agent_kind !== undefined) return res.status(400).json({ error: 'Agent kind cannot be changed' });
-    if (agent.agent_kind === 'external') {
+    if (agent.agent_kind==='integration' && (agent.role==='Webhook' || req.mcpIdentity)) return res.sendStatus(403);
+    if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) {
       const invalid = validateExternalAgentFields(rawBody, false);
       if (invalid) return res.status(400).json({ error: invalid });
       if (rawBody.oauth_selectable !== undefined && req.mcpIdentity) return res.status(403).json({ error: 'Only an operator can change OAuth consent eligibility' });
@@ -1898,7 +1899,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       }
       await db.run(`UPDATE agents SET name = COALESCE(?, name), role = COALESCE(?, role),
         project_id = COALESCE(?, project_id), enabled = COALESCE(?, enabled), oauth_selectable = COALESCE(?, oauth_selectable)
-        WHERE id = ? AND tenant_id = ? AND agent_kind = 'external'`, name?.trim() ?? null, role?.trim() ?? null,
+        WHERE id = ? AND tenant_id = ? AND agent_kind IN ('external','integration')`, name?.trim() ?? null, role?.trim() ?? null,
         project_id ?? null, enabled === undefined ? null : Number(!!enabled), rawBody.oauth_selectable ?? null, agent.id, tenantId);
       return res.json(parseAgentRuntimeConfig((await selectAgentWithProject(db, Number(agent.id), true))!));
     }
@@ -2096,7 +2097,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     // Anyone else's edit (a named account, an MCP key) approves nothing, so tell the caller when
     // the agent's runtime profile now waits at Approvals before it can launch again.
     let heldForApproval = false;
-    if (!approval.active && agent.agent_kind !== 'external') {
+    if (!approval.active && agent.agent_kind !== 'external' && agent.agent_kind !== 'integration') {
       try {
         await requirePublishedProfile(db, Number(agent.id), 'agent_runtime', Number(agent.id));
       } catch (error) {
@@ -2123,7 +2124,7 @@ router.get('/:id/docs', async (req: Request, res: Response) => {
     const agent = await db.get('SELECT id, agent_kind FROM agents WHERE id = ? AND tenant_id = ?', req.params.id, tenantId) as Record<string, unknown> | undefined;
     if (!agent) return res.status(404).json({ error: 'Agent not found' });
 
-    if (agent.agent_kind === 'external') return res.json([]);
+    if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) return res.json([]);
     const docFiles = ['SOUL.md', 'AGENTS.md', 'USER.md', 'IDENTITY.md', 'MEMORY.md', 'TOOLS.md', 'HEARTBEAT.md', 'LESSONS.md'];
     let docs;
     try {
@@ -2191,7 +2192,7 @@ router.get('/:id/provision-status', async (req: Request, res: Response) => {
     if (!agent) return res.status(404).json({ error: 'Agent not found' });
 
     // Non-OpenClaw runtimes don't use workspace/openclaw.json provisioning
-    if (agent.agent_kind === 'external' || (agent.runtime_type && agent.runtime_type !== 'openclaw')) {
+    if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration') || (agent.runtime_type && agent.runtime_type !== 'openclaw')) {
       return res.json({
         provisioned: false,
         not_applicable: true,
@@ -2244,7 +2245,7 @@ router.post('/:id/provision', async (req: Request, res: Response) => {
     if (!agent) return res.status(404).json({ error: 'Agent not found' });
 
     // Provisioning is an OpenClaw-specific operation
-    if (agent.agent_kind === 'external' || (agent.runtime_type && agent.runtime_type !== 'openclaw')) {
+    if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration') || (agent.runtime_type && agent.runtime_type !== 'openclaw')) {
       return res.status(400).json({
         error: `Provisioning is only available for openclaw runtime agents. This agent uses '${agent.runtime_type}'.`,
         runtime_type: agent.runtime_type,
@@ -2630,7 +2631,7 @@ router.post('/:id/skills', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantIdFromRequest(db, req);
     const agent = await db.get('SELECT * FROM agents WHERE id = ? AND tenant_id = ?', req.params.id, tenantId) as Record<string, unknown> | undefined;
     if (!agent) return res.status(404).json({ error: 'Agent not found' });
-    if (agent.agent_kind === 'external') return res.status(400).json({ error: 'External identities do not have a managed workspace' });
+    if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) return res.status(400).json({ error: 'External identities do not have a managed workspace' });
 
     const requestedSkillName = resolveSkillNameInput(req.body?.skill_name);
     const requestedSkillId = Number.isInteger(req.body?.skill_id) ? Number(req.body.skill_id) : null;
@@ -2684,7 +2685,7 @@ router.delete('/:id/skills/:skillName', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantIdFromRequest(db, req);
     const agent = await db.get('SELECT * FROM agents WHERE id = ? AND tenant_id = ?', req.params.id, tenantId) as Record<string, unknown> | undefined;
     if (!agent) return res.status(404).json({ error: 'Agent not found' });
-    if (agent.agent_kind === 'external') return res.status(400).json({ error: 'External identities do not have a managed workspace' });
+    if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) return res.status(400).json({ error: 'External identities do not have a managed workspace' });
 
     const skillNames = resolveAgentSkillNames(agent.skill_names);
     const skillIdentifier = resolveSkillNameInput(req.params.skillName) || resolveSkillNameInput(req.body?.skill_name) || resolveSkillNameInput(req.body?.skill_id);
@@ -2742,7 +2743,7 @@ router.post('/:id/skills/sync', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantIdFromRequest(db, req);
     const agent = await db.get(`SELECT * FROM agents WHERE id = ? AND tenant_id = ?`, req.params.id, tenantId) as Record<string, unknown> | undefined;
     if (!agent) return res.status(404).json({ error: 'Agent not found' });
-    if (agent.agent_kind === 'external') return res.status(400).json({ error: 'External identities do not have a managed workspace' });
+    if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) return res.status(400).json({ error: 'External identities do not have a managed workspace' });
 
     // Resolve working directory: prefer explicit body override, then workspace_path
     const bodyWorkDir = typeof (req.body as Record<string, unknown>)?.working_directory === 'string'
@@ -2822,7 +2823,7 @@ router.post('/:id/mcp/sync', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantIdFromRequest(db, req);
     const agent = await db.get(`SELECT * FROM agents WHERE id = ? AND tenant_id = ?`, req.params.id, tenantId) as Record<string, unknown> | undefined;
     if (!agent) return res.status(404).json({ error: 'Agent not found' });
-    if (agent.agent_kind === 'external') return res.status(400).json({ error: 'External identities do not have a managed workspace' });
+    if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) return res.status(400).json({ error: 'External identities do not have a managed workspace' });
 
     const bodyWorkDir = typeof (req.body as Record<string, unknown>)?.working_directory === 'string'
       ? (req.body as Record<string, unknown>).working_directory as string
@@ -2980,9 +2981,10 @@ router.delete('/:id', async (req: Request, res: Response) => {
       });
     }
 
-    if (req.person && agent.agent_kind !== 'external') {
+    if (req.person && agent.agent_kind !== 'external' && agent.agent_kind !== 'integration') {
       return res.status(403).json({error: 'Deleting a managed agent also cleans up the host. Disable it here or ask the installation operator to delete it.'});
     }
+    if (agent.agent_kind==='integration') return res.status(409).json({error:'Disable integrations through their own identity settings'});
     const deletion = await deleteAgentWithCleanup(db, agent);
     if (deletion.archived) {
       return res.json({
@@ -3065,7 +3067,7 @@ export function parseAgentRuntimeConfig(agent: Record<string, unknown>): Record<
 
   const result: Record<string, unknown> = {
     ...agent,
-    runtime_type: agent.agent_kind === 'external' ? agent.runtime_type ?? null : agent.runtime_type ?? 'openclaw',
+    runtime_type: (agent.agent_kind === 'external' || agent.agent_kind === 'integration') ? agent.runtime_type ?? null : agent.runtime_type ?? 'openclaw',
     runtime_config: parsed,
     skill_names: skillNames,
     sort_rules: sortRules,

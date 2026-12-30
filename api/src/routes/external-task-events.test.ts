@@ -1195,3 +1195,84 @@ describe('external task events route', () => {
     }
   });
 });
+
+import integrations,{inbound} from './integrations';
+import {deliver,enqueue,sign} from '../lib/integrationEvents';
+import {listRemoteMcpIdentities} from '../mcp/oauth/identities';
+
+describe('standalone integrations',()=>{
+  beforeEach(async()=>{
+    tempDir=fs.mkdtempSync(path.join(os.tmpdir(),'integration-test-'));
+    await resetDb();
+    process.env.AGENT_HQ_INTEGRATION_KEYS=tempDir;
+  });
+  afterEach(async()=>{
+    delete process.env.AGENT_HQ_INTEGRATION_KEYS;
+    await teardownTestDb();
+    fs.rmSync(tempDir,{recursive:true,force:true});
+  });
+  it('keeps both external and integration consent identities independent', async()=>{
+    const db=getDb();
+    await db.run("UPDATE agents SET agent_kind='external',oauth_selectable=true WHERE id IN (7,43)");
+    const key=await issueLeaseManagerApiKey();
+    await db.run("UPDATE agents SET agent_kind='integration' WHERE id=7");
+    expect((await listRemoteMcpIdentities(db)).map(x=>x.agentId).sort()).toEqual([43,7]);
+    expect(key).toBeTruthy();
+    expect(Number(await db.value("SELECT count(*) FROM mcp_api_keys WHERE agent_id=7"))).toBeGreaterThan(0);
+    expect(await db.value('SELECT id FROM core.integrations')).toBe(7);
+  });
+  it('enforces scopes, authenticates in both directions, persists only committed events and retries',async()=>{
+    const db=getDb();
+    const secret='x'.repeat(44);
+    fs.writeFileSync(path.join(tempDir,'1-example.key'),secret);
+    const app=express();
+    let attempts=0;
+    let sent:Record<string,unknown>={};
+    app.post('/events',express.raw({type:'application/json'}),(req,res)=>{
+      if(req.get('x-hq-signature')!==sign(secret,'out',req.get('x-hq-time')!,req.body.toString()))return res.sendStatus(401);
+      sent=JSON.parse(req.body.toString());
+      return res.sendStatus(++attempts===1?503:204);
+    });
+    app.post('/integration-events/:tenant/:slug',express.raw({type:'application/json'}),inbound);
+    app.use(express.json());
+    app.use('/api/v1',authenticateTestApiRequest());
+    app.use('/api/v1/integrations',integrations);
+    const server=app.listen(0,'127.0.0.1');
+    await new Promise<void>(resolve=>server.once('listening',resolve));
+    const base='http://127.0.0.1:'+(server.address() as {port:number}).port;
+    try {
+      const settings={scopes:[{project:1,workflow:10}],types:['backend'],receive:true,send:true,
+        subscribe:['qa_pass'],publish:['ack'],fields:['review_commit'],url:base+'/events'};
+      const response=await fetch(base+'/api/v1/integrations',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({slug:'example',name:'Example',settings})});
+      expect(response.status).toEqual(200);
+      expect((await fetch(base+'/api/v1/integrations')).status).toBe(200);
+      await db.run("UPDATE tasks SET custom_fields_json=? WHERE id=449",JSON.stringify({review_commit:'a'.repeat(40),private:'omit'}));
+      await db.run("UPDATE job_instances SET task_outcome='qa_pass' WHERE id=1784");
+      await expect(db.withTransaction(async tx=>{
+        await enqueue(tx,449,'review','awaiting_release_approval','qa_pass',1784,'cinder-backend');
+        throw Error('rollback');
+      })).rejects.toThrow('rollback');
+      await enqueue(db,449,'review','ready','qa_fail',1784,'cinder-backend');
+      expect(await deliver(db)).toBe(false);
+      await enqueue(db,449,'review','awaiting_release_approval','qa_pass',1784,'cinder-backend');
+      expect(await deliver(db)).toBe(true);
+      expect(sent).toMatchObject({agent_id:42,task_id:449});
+      expect(sent.evidence).toEqual({review_commit:'a'.repeat(40)});
+      await db.run('UPDATE core.integration_deliveries SET due_at=now()');
+      expect(await deliver(db)).toBe(true);
+      expect(await db.value('SELECT state FROM core.integration_deliveries')).toEqual('delivered');
+      const post=(event:string,task=449,direction:'in'|'out'='in')=>{
+        const raw=JSON.stringify({source:'example',event,event_id:'unique',task_id:task});
+        const ts=String(Math.floor(Date.now()/1000));
+        return globalThis.fetch(base+'/integration-events/1/example',{method:'POST',body:raw,headers:{
+          'content-type':'application/json','x-hq-time':ts,'x-hq-signature':sign(secret,direction,ts,raw)}});
+      };
+      expect((await post('ack',449,'out')).status).toBe(401);
+      expect((await post('ack',800)).status).toBe(403);
+      expect((await post('nope')).status).toBe(403);
+      expect((await post('ack')).status).toBe(200);
+      expect(await (await post('ack')).json()).toMatchObject({duplicate:true});
+    } finally {await stopTestServer(server);}
+  });
+});

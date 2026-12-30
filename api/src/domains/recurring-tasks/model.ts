@@ -320,7 +320,7 @@ async function requireAgent(db: Db, agentId: number | null, tenantId: number | n
   if (tenantId != null && row.tenant_id !== tenantId) {
     throw badRequest(`agent_id ${agentId} is not available in this tenant`, 'agent_not_found');
   }
-  if (row.agent_kind === 'external') throw badRequest('External identities cannot be pinned to recurring tasks', 'external_agent');
+  if ((row.agent_kind === 'external' || row.agent_kind === 'integration')) throw badRequest('External identities cannot be pinned to recurring tasks', 'external_agent');
 }
 
 async function validateWorkflowFields(db: Db, workflow: WorkflowValidationRow, taskType: string, statusOnCreate: string): Promise<void> {

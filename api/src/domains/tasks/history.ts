@@ -1,3 +1,4 @@
+import {enqueue} from '../../lib/integrationEvents';
 import { isOperatorActor } from '../../lib/operatorActor';
 import { resolveRuntimeTenantId, tenantInsertColumns } from '../../lib/runtimeTenantScope';
 import { recordLiveRunStatusOwner } from './statusOwners';
@@ -117,6 +118,7 @@ export async function writeTaskStatusChange(
   },
 ): Promise<void> {
   await writeTaskHistory(db, taskId, changedBy, 'status', oldStatus, newStatus);
+  if(oldStatus!==newStatus && newStatus==='cancelled') await enqueue(db,taskId,oldStatus,newStatus,'task.cancelled',null,changedBy);
   if (oldStatus !== newStatus) {
     try {
       await recordLiveRunStatusOwner(db, taskId, newStatus);

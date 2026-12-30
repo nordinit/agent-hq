@@ -290,7 +290,7 @@ export async function exportProjectManifest(db: Db, projectId: number, includeFi
   const tenantId=project.tenant_id==null?null:Number(project.tenant_id);
   const agentRows=await selectRows(db,'agents','WHERE id IN (SELECT agent_id FROM agent_project_memberships WHERE project_id=?) AND tenant_id IS NOT DISTINCT FROM ?',[projectId,tenantId],'name ASC,id ASC');
   const workflowRows=await selectRows(db,'workflows','WHERE project_id=? AND tenant_id IS NOT DISTINCT FROM ?',[projectId,tenantId],'name ASC,id ASC');
-  const agents = agentRows.map(portableAgent);
+  const agents = agentRows.filter(row=>row.agent_kind!=='integration').map(portableAgent);
   const workflows = workflowRows.map(portableWorkflow);
   const agentIdToRef = new Map(agentRows.map((row) => [Number(row.id), `agent:${row.id}`]));
   const workflowIdToRef = new Map(workflowRows.map((row) => [Number(row.id), `workflow:${row.id}`]));

@@ -143,7 +143,7 @@ export interface RuntimeRecovery {
 
 export interface Agent {
   project_ids?: number[];
-  agent_kind?: 'managed' | 'external';
+  agent_kind?: 'managed' | 'external' | 'integration';
   oauth_selectable?: boolean;
   last_authenticated_at?: string | null;
   connected_clients?: string[];

@@ -619,6 +619,6 @@ export async function resolveRoutingRuleTarget(
     `SELECT agent_kind FROM agents WHERE id = ?${tenant.sql}`, id, ...tenant.params,
   );
   if (!agent) throw withStatus(`Agent ${id} not found`, 404);
-  if (agent.agent_kind === 'external') throw withStatus('External identities cannot receive dispatch rules', 400);
+  if ((agent.agent_kind === 'external' || agent.agent_kind === 'integration')) throw withStatus('External identities cannot receive dispatch rules', 400);
   return { agent_id: id };
 }

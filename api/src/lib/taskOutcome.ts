@@ -1,3 +1,4 @@
+import {enqueue} from './integrationEvents';
 import { cleanupTaskExecutionLinkage, cleanupTerminalTaskWorkspaces } from './taskLifecycle';
 import { canonicalOutcomeRoute, requireReleaseGate, resolveWorkflowModelOutcome } from './taskRelease';
 import { notifyTaskStatusChange } from './taskNotifications';
@@ -649,6 +650,7 @@ export async function applyTaskOutcome(db: Db, input: ApplyTaskOutcomeInput): Pr
     }
 
     if (!input.dryRun) {
+      await enqueue(db,input.taskId,priorStatus,nextStatus,effectiveOutcome,authoritativeInstanceId??null,changedBy);
       const event = { taskId: input.taskId, fromStatus: priorStatus, toStatus: nextStatus, source: changedBy };
       if (isRuntimeFailureOutcome(effectiveOutcome)) {
         afterCommit(db, pool => { void notifyTaskStatusChange(pool, event).catch(error =>

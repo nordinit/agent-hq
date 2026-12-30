@@ -1,3 +1,5 @@
+import integrationsRouter,{inbound} from './routes/integrations';
+import {startDelivery} from './lib/integrationEvents';
 import { publicAccountRouter,peopleRouter } from './routes/people';
 import executionRouter from './routes/execution';
 import contextRouter from './routes/context';
@@ -95,6 +97,7 @@ const PORT = process.env.PORT ?? 3501;
 const HOST = process.env.HOST ?? '127.0.0.1';
 const allowedBrowserOrigins = parseAllowedOrigins(process.env.AGENT_HQ_ALLOWED_ORIGINS);
 
+app.post('/integration-events/:tenant/:slug',express.raw({type:'application/json',limit:'64kb'}),inbound);
 app.use(cors(corsOptionsDelegate(allowedBrowserOrigins)));
 app.use('/api/v1', rejectCrossOriginRequests(allowedBrowserOrigins));
 // Every /api/v1 request authenticates as the operator or as an agent's MCP key; see lib/apiAuth.
@@ -184,6 +187,7 @@ app.get('/api/v1/mcp/catalog/health', (_req, res) => {
   });
 });
 
+app.use('/api/v1/integrations', integrationsRouter);
 app.use('/api/v1/agents', agentsRouter);
 app.use('/api/v1/skills', skillsRouter);
 app.use('/api/v1/logs', logsRouter);
@@ -648,6 +652,7 @@ async function startServer(): Promise<void> {
   server.listen(Number(PORT), HOST, () => {
     const displayHost = HOST === '0.0.0.0' ? '127.0.0.1' : HOST;
     console.log(`Agent HQ API running on http://${displayHost}:${PORT}`);
+    startDelivery(getDb());
     startOpenClawMcpSyncWorker(getDb());
   });
 }

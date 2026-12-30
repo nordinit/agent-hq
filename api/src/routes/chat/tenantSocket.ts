@@ -16,7 +16,7 @@ interface GatewayAgent extends AgentSessionIdentity {
 export async function tenantGatewayAgent(db: Db, agentId: number, tenantId: number) {
   const agents = await db.all<GatewayAgent>(`
     SELECT id, tenant_id, name, session_key, openclaw_agent_id, hooks_url FROM agents
-    WHERE COALESCE(agent_kind, 'managed') <> 'external' AND COALESCE(runtime_type, 'openclaw') = 'openclaw'`);
+    WHERE COALESCE(agent_kind, 'managed') = 'managed' AND COALESCE(runtime_type, 'openclaw') = 'openclaw'`);
   const agent = agents.find(row => row.id === agentId && row.tenant_id === tenantId);
   const slug = resolveRuntimeAgentSlug(agent)?.toLowerCase();
   if (!agent || !slug || agents.some(other => other.tenant_id !== tenantId && resolveRuntimeAgentSlug(other)?.toLowerCase() === slug)) return null;

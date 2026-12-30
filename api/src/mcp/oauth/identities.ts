@@ -47,7 +47,7 @@ export async function listRemoteMcpIdentities(db: Db): Promise<ConsentIdentity[]
     SELECT a.id, a.name, a.slug, a.tenant_id, (SELECT string_agg(p.name, ', ' ORDER BY p.name) FROM agent_project_memberships m
       JOIN projects p ON p.id = m.project_id WHERE m.agent_id = a.id) AS project_name
     FROM agents a
-    WHERE a.agent_kind = 'external' AND a.oauth_selectable AND a.enabled = 1 AND a.deleted_at IS NULL
+    WHERE a.agent_kind IN ('external','integration') AND a.oauth_selectable AND a.enabled = 1 AND a.deleted_at IS NULL
     ORDER BY a.name ASC
   `) as Array<Record<string, unknown>>;
 

@@ -1,3 +1,4 @@
+import {allowed,type Integration} from '../lib/integrationEvents';
 import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../db/client';
@@ -772,16 +773,24 @@ router.get('/task-events/receipts/:receiptId', async (req: Request, res: Respons
   }
 });
 
-router.post('/task-events', async (req: Request, res: Response) => {
+router.post('/task-events', (req,res)=>receiveTaskEvent(req,res));
+export async function receiveTaskEvent(req:Request,res:Response,source?:Integration){
   try {
     const identity = getMcpIdentityFromRequest(req);
     const normalized = normalizeExternalTaskEvent((req.body ?? {}) as Record<string, unknown>);
-    assertTrustedExternalSource(identity, normalized.source);
-
-    const changedBy = identity.auditActor;
+    let changedBy:string;
+    if(source) changedBy='integration:'+source.slug;
+    else {
+      assertTrustedExternalSource(identity,normalized.source);
+      changedBy=identity.auditActor;
+    }
     const fingerprint = buildFingerprint(normalized);
     const db = getDb();
     const task = await loadTask(normalized.taskId);
+    if(source && (source.tenant_id!==task.tenant_id || !allowed(source.settings,Number(task.project_id),Number(task.workflow_id),task.task_type||'')))return res.sendStatus(403);
+    if(!source && await sharedTableExists(db,'integrations') && await db.value(
+      `SELECT 1 FROM core.integrations WHERE tenant_id=? AND slug=? AND role='Webhook' AND EXISTS (SELECT 1 FROM jsonb_array_elements(settings->'scopes') s WHERE (s->>'project')::bigint=? AND ((s->>'workflow') IS NULL OR (s->>'workflow')::bigint=?))`,
+      task.tenant_id,normalized.source,task.project_id,task.workflow_id))return res.sendStatus(403);
     let receiptId = 0;
     let reprocessingRejectedReceipt = false;
     try {
@@ -829,6 +838,7 @@ router.post('/task-events', async (req: Request, res: Response) => {
       }
 
       const applied = await withMetricsCausation(db, `external:${fingerprint}`, async (tx) => {
+        if(source && !await tx.value('SELECT 1 FROM tasks WHERE id=? AND tenant_id=? AND project_id=? AND workflow_id=? AND status=? FOR UPDATE',task.id,task.tenant_id,task.project_id,task.workflow_id,task.status))throw Error('Task changed during event processing');
         let actionApplied = false;
         let nextStatus = task.status;
         let outcome: string | null = null;
@@ -994,6 +1004,6 @@ router.post('/task-events', async (req: Request, res: Response) => {
     }
     return res.status(500).json({ error: message, code: code ?? 'external_task_event_failed' });
   }
-});
+}
 
 export default router;
