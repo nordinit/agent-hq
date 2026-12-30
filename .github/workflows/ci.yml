@@ -131,7 +131,7 @@ jobs:
         run: npm run build
 
   cli:
-    name: CLI and OpenClaw plugin — test
+    name: CLI & Plugins
     runs-on: ubuntu-latest
     # Neither suite needs an install: both run node:test against dependency-free modules.
     steps:
