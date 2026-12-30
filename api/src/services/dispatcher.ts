@@ -526,7 +526,7 @@ async function persistDispatchStartupFailure(
     ...(hasAssignedAgentColumn ? ['agent_id = NULL'] : []),
     'active_instance_id = NULL',
     ...(hasClaimedAtColumn ? ['claimed_at = NULL'] : []),
-    "dispatched_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')",
+    // recordDispatchFailure already set dispatched_at from the retry clock.
     "updated_at = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')",
   ];
   const values: Array<string | number | null> = [nextStatus, params.matchedAgentId];

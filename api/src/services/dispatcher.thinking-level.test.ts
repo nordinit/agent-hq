@@ -59,7 +59,7 @@ jest.mock('../lib/agentHqBaseUrl', () => ({
 import { resolveRuntime } from '../runtimes';
 import type { AgentRuntime } from '../runtimes';
 import { dispatchFailureBackoffSeconds, dispatchInstance, resolveModelFromStoryPoints, runDispatcher } from './dispatcher';
-import { parseTimestamp, timestampFromEpochMs } from '../lib/timestamps';
+import * as timestamps from '../lib/timestamps';
 
 const mockedResolveRuntime = resolveRuntime as jest.MockedFunction<typeof resolveRuntime>;
 const mockedTaskNotifications = jest.requireMock('../lib/taskNotifications') as {
@@ -876,9 +876,7 @@ describe('runDispatcher thinking-level routing', () => {
     const dispatchMock = jest.fn().mockRejectedValue(new Error('Gateway connect timeout'));
     mockedResolveRuntime.mockReturnValue(mockRuntime(dispatchMock));
 
-    const result = await runDispatcher(db, 86);
-    expect(result.dispatched).toBe(1);
-    await waitFor(async () => {
+    const failurePersisted = async () => {
       const row = await db.get(`
         SELECT
           retry_count,
@@ -903,7 +901,18 @@ describe('runDispatcher thinking-level routing', () => {
         && Number(row.notification_count) === (held ? 1 : 0)
         && row.instance_status === 'failed'
         && row.instance_error === 'Gateway connect timeout';
-    }, 'all durable task #444 dispatch failure effects');
+    };
+
+    // Force the failure clock across a second boundary from PostgreSQL's
+    // transaction start. The retry deadline must use the same anchor as dispatched_at.
+    const failedAt = timestamps.timestampFromEpochMs(Date.now() + 5_000)!;
+    const failureClock = jest.spyOn(timestamps, 'nowTimestamp').mockReturnValue(failedAt);
+    try {
+      expect((await runDispatcher(db, 86)).dispatched).toBe(1);
+      await waitFor(failurePersisted, 'all durable task #444 dispatch failure effects');
+    } finally {
+      failureClock.mockRestore();
+    }
 
     // The notification is the final awaited persistence step in the detached
     // fireAgentRun failure path. Yield once more so that promise can return
@@ -941,8 +950,11 @@ describe('runDispatcher thinking-level routing', () => {
     expect(instance.status).toBe('failed');
     expect(instance.error).toBe('Gateway connect timeout');
 
-    const failure = await db.get<{ dispatched_at: string }>('SELECT dispatched_at FROM tasks WHERE id = 444');
-    const retryAt = parseTimestamp(failure!.dispatched_at)!.getTime() + delaySeconds * 1000;
+    const failure = await db.get<{ dispatched_at: string; next_at: number | null }>(
+      "SELECT dispatched_at, dispatch_retry->'nextAt' AS next_at FROM tasks WHERE id = 444",
+    );
+    const retryAt = timestamps.parseTimestamp(failedAt)!.getTime() + delaySeconds * 1000;
+    expect(failure).toEqual({ dispatched_at: failedAt, next_at: held ? null : retryAt });
     const clock = jest.spyOn(Date, 'now');
     try {
       clock.mockReturnValue(retryAt - 1);
@@ -951,7 +963,7 @@ describe('runDispatcher thinking-level routing', () => {
 
       // Being due must never override an operator pause.
       clock.mockReturnValue(retryAt);
-      await db.run("UPDATE tasks SET paused_at = ?, pause_reason = 'Operator investigation' WHERE id = 444", timestampFromEpochMs(retryAt));
+      await db.run("UPDATE tasks SET paused_at = ?, pause_reason = 'Operator investigation' WHERE id = 444", timestamps.timestampFromEpochMs(retryAt));
       expect((await runDispatcher(db, 86)).dispatched).toBe(0);
       await db.run('UPDATE tasks SET paused_at = NULL, pause_reason = NULL WHERE id = 444');
 
