@@ -147,6 +147,20 @@ describe('runtime tenant scope', () => {
     expect(instances.body.map((row: any) => row.id)).toEqual([602]);
   });
 
+  it('searches within the current tenant and pages equal timestamps in stable order', async () => {
+    await setActiveTenant(2);
+    const app = buildApp();
+    await db.run("INSERT INTO logs (tenant_id,instance_id,agent_id,message,created_at,level) VALUES (2,602,202,'Another PRIVATE log','2026-06-01 02:02:00','error')");
+    const path = '/api/v1/logs?page=1&q=private&limit=1&from=2026-06-01T00:00:00Z';
+    const first = await requestJson(app, path);
+    expect(first.body).toMatchObject({more:true,counts:{info:1,error:1},entries:[{id:4}]});
+    const next = await requestJson(app, path + '&before=2026-06-01T02:02:00Z&before_id=4');
+    expect(next.body).toMatchObject({more:false,entries:[{id:2}]});
+    const filtered = await requestJson(app, path + '&level=info&instance_id=602&agent_id=202');
+    expect(filtered.body).toMatchObject({more:false,counts:{info:1,error:1},entries:[{id:2}]});
+    expect((await requestJson(app, path + '&before_id=abc')).status).toBe(400);
+  });
+
   it('imports canonical sessions with tenant ownership derived from the owning task', async () => {
     await setActiveTenant(2);
     await db.run(`DELETE FROM sessions WHERE id = 2`);

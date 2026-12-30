@@ -32,10 +32,9 @@ test('every setting says what it is, why it needs approval and where to change i
   assert.deepEqual(fieldGuide(change('skills.create-task'), ctx).where, { label: 'Skills → create-task', href: '/skills/create-task' });
   assert.deepEqual(fieldGuide(change('skill_files.create-task/run.sh'), ctx).where, { label: 'Skills → create-task', href: '/skills/create-task' });
   assert.deepEqual(fieldGuide(change('teams.12'), ctx).where, { label: 'The team’s page', href: '/teams/12' });
-  assert.deepEqual(fieldGuide(change('credentials.github_identities.3'), ctx).where, { label: 'Settings → GitHub', href: '/settings/github' });
   assert.deepEqual(fieldGuide(change('credentials.provider_connections.3'), ctx).where, { label: 'Settings → Providers', href: '/settings/providers' });
   for (const path of ['name', 'role', 'model', 'preferred_provider', 'runtime_type', 'runtime_config', 'workspace_path', 'hooks_url', 'hooks_auth_header',
-    'os_user', 'github_identity_id', 'provider_connection_id', 'job_instructions', 'skill_names', 'repo_path', 'repo_url', 'repo_access_mode', 'environment_setup']) {
+    'os_user', 'provider_connection_id', 'job_instructions', 'skill_names', 'repo_path', 'repo_url', 'repo_access_mode', 'environment_setup']) {
     const guide = fieldGuide(change(path), ctx);
     assert.ok(guide.what.length > 20 && guide.why.length > 10 && guide.where, `${path} is explained`);
   }

@@ -20,6 +20,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { api, ProviderRecord, ProviderSlug } from '@/lib/api';
+import { Refresh, Sections, SettingsHeader } from './SettingsUI';
 import RuntimeProviderConnections from './RuntimeProviderConnections';
 
 interface ProviderMeta {
@@ -202,6 +203,8 @@ export default function ProviderConnectionsManager({
   onGatePassed?: () => void;
   onBack?: () => void;
 }) {
+  const [section, setSection] = useState<'Runtimes' | 'Model Providers'>('Runtimes');
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [cards, setCards] = useState<Record<ProviderSlug, CardState>>(() => {
     const init = {} as Record<ProviderSlug, CardState>;
     for (const meta of PROVIDERS) init[meta.slug] = initialCardState(meta);
@@ -346,7 +349,7 @@ export default function ProviderConnectionsManager({
         : await api.createProvider({ slug: meta.slug, display_name: meta.name, config });
       await load();
       setCard(meta.slug, {
-        expanded: false,
+        expanded: !result.validation.ok,
         status: result.validation.ok ? 'connected' : 'failed',
         error: result.validation.ok ? null : result.validation.error,
         warning: result.validation.ok ? result.validation.error : null,
@@ -391,34 +394,24 @@ export default function ProviderConnectionsManager({
     }
   }
 
-  const heading = mode === 'onboarding'
-    ? 'Connect your first AI provider'
-    : 'Providers & runtimes';
-  const intro = mode === 'onboarding'
-    ? gatePassed
-      ? 'You\u2019re ready to go. You can connect more providers later from Settings \u2192 Providers.'
-      : 'Agent HQ needs at least one AI provider to work. Connect one now, then add or rotate others later from Settings.'
-    : 'Manage the runtimes that execute agents and the model providers they use.';
-
+  const connected = (meta: ProviderMeta) => cards[meta.slug].status === 'connected'
+    || !!(meta.supportsCodexOAuth && cards[meta.supportsCodexOAuth].status === 'connected')
+    || (meta.slug === 'anthropic' && anthropicSubscriptionConnected);
+  const visible = PROVIDERS.filter(m => !m.hidden);
+  if (mode === 'settings') visible.sort((a,b) => Number(connected(b)) - Number(connected(a)));
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white">{heading}</h1>
-          <p className="text-slate-400 text-sm mt-1 max-w-3xl">{intro}</p>
-        </div>
-        {mode === 'settings' && (
-          <button
-            type="button"
-            onClick={() => { void load(); }}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:border-slate-600 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        )}
-      </div>
+    <div className="space-y-5">
+      {mode === 'settings' ? <>
+        <SettingsHeader title="Providers & Runtimes" description="Manage runtime profiles and connections to model providers.">
+          <Refresh busy={loading} onClick={() => { setRefreshVersion(v => v + 1); void load(); }} />
+        </SettingsHeader>
+        <Sections items={['Runtimes', 'Model Providers'] as const} current={section} onChange={setSection} />
+      </> : <div>
+        <h1 className="text-2xl font-bold text-white">Connect your first AI provider</h1>
+        <p className="text-slate-400 text-sm mt-1 max-w-3xl">{gatePassed
+          ? 'You’re ready to go. You can connect more providers later from Settings.'
+          : 'Agent HQ needs at least one AI provider to work. Connect one now, then add or rotate others later from Settings.'}</p>
+      </div>}
 
       {pageError && (
         <div className="bg-red-900/30 border border-red-700 rounded-xl p-4 text-red-300 text-sm">
@@ -426,21 +419,24 @@ export default function ProviderConnectionsManager({
         </div>
       )}
 
+      <div hidden={mode === 'settings' && section !== 'Runtimes'}>
       <RuntimeProviderConnections
+        refreshVersion={refreshVersion}
         settings={mode === 'settings'}
         initialRuntime={initialRuntime}
         onChanged={() => load(false)}
         onConnectionStateChange={handleAnthropicSubscriptionState}
       />
 
-      {mode === 'settings' && <h2 className="text-lg font-semibold text-white">Model providers</h2>}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+      </div>
+      <div hidden={mode === 'settings' && section !== 'Model Providers'}>
+      <div className={mode === 'onboarding' ? 'grid grid-cols-1 xl:grid-cols-3 gap-4' : ''}>
         <div className="xl:col-span-2 space-y-3">
           {loading ? (
             <div className="flex items-center justify-center py-16">
               <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
             </div>
-          ) : PROVIDERS.filter(m => !m.hidden).map(meta => {
+          ) : visible.map(meta => {
             const card = cards[meta.slug];
             const provider = providers.find(item => item.slug === meta.slug);
 
@@ -452,8 +448,8 @@ export default function ProviderConnectionsManager({
             // Sub-OAuth (Codex) derived state
             const subOAuthConnected = subOAuthCard?.status === 'connected';
             const hasAnthropicSubscription = meta.slug === 'anthropic' && anthropicSubscriptionConnected;
-            const isExpanded = card.expanded || card.status === 'failed' || subOAuthCard?.status === 'failed';
-            const isConnected = card.status === 'connected' || (!!subOAuthSlug && subOAuthConnected) || hasAnthropicSubscription;
+            const isExpanded = card.expanded || (mode === 'onboarding' && (card.status === 'failed' || subOAuthCard?.status === 'failed'));
+            const isConnected = connected(meta);
             const isFailed = card.status === 'failed';
             const busy = card.loading || card.status === 'connecting';
             const subOAuthFailed = subOAuthCard?.status === 'failed';
@@ -470,7 +466,8 @@ export default function ProviderConnectionsManager({
               >
                 <button
                   type="button"
-                  className="w-full p-4 flex items-center gap-3 text-left"
+                  aria-expanded={isExpanded}
+                  className="w-full p-4 flex items-center gap-3 text-left hover:bg-white/[0.03]"
                   onClick={() => setCard(meta.slug, { expanded: !card.expanded })}
                 >
                   <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${isConnected ? 'bg-emerald-500/15 text-emerald-400' : isFailed ? 'bg-red-500/15 text-red-400' : 'bg-slate-700 text-slate-300'}`}>
@@ -494,6 +491,8 @@ export default function ProviderConnectionsManager({
                       )}
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
+                      {mode === 'settings' && !subOAuthConnected && !hasAnthropicSubscription &&
+                        (meta.connectionMethod === 'base-url' ? 'Endpoint · ' : meta.connectionMethod === 'oauth' ? 'OAuth · ' : 'API key · ')}
                       {meta.tagline}
                       {subOAuthConnected ? ' · Codex OAuth connected' : ''}
                       {hasAnthropicSubscription ? ' · Claude subscription connected' : ''}
@@ -502,6 +501,7 @@ export default function ProviderConnectionsManager({
                       <p className="text-xs text-slate-500 mt-1">Last validated: {provider.last_validated_at}</p>
                     )}
                   </div>
+                  {mode === 'settings' && <span className="hidden text-xs font-medium text-amber-300 sm:inline">{isExpanded ? 'Close' : isConnected ? 'Manage' : 'Connect'}</span>}
                   {busy ? <Loader2 className="w-4 h-4 text-amber-400 animate-spin" /> : isExpanded ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
                 </button>
 
@@ -713,7 +713,7 @@ export default function ProviderConnectionsManager({
           })}
         </div>
 
-        <div className="space-y-4">
+        {mode === 'onboarding' && <div className="space-y-4">
           <div className="bg-slate-900/50 border border-slate-700/50 rounded-xl p-4">
             <h2 className="text-sm font-semibold text-white mb-2">Status</h2>
             <div className="space-y-2 text-sm">
@@ -730,7 +730,8 @@ export default function ProviderConnectionsManager({
             </div>
           </div>
 
-        </div>
+        </div>}
+      </div>
       </div>
 
       {mode === 'onboarding' && (

@@ -136,7 +136,7 @@ export default function RoutingPage() {
     { id: 'rules', label: 'Assignment Rules' },
     { id: 'transitions', label: 'Automatic Transitions' },
     { id: 'transition-reqs', label: 'Gate Requirements' },
-    { id: 'external-events', label: 'Workflow Events' },
+    { id: 'external-events', label: 'Events' },
     { id: 'agent-contract', label: 'Agent Contract' },
   ];
   // resolved flattens the base outcomes plus one copy per task type, so the same key recurs
@@ -144,7 +144,7 @@ export default function RoutingPage() {
   // runtime_failed is built in, so it is never in the catalog but can always be routed.
   const graphOutcomeKeys = [...new Set([...outcomeCatalog.resolved.map(outcome => outcome.outcome_key), RUNTIME_FAILED_OUTCOME])].sort();
 
-  // Every scoped tab, Workflow Events included, keeps its settings per project (or all projects),
+  // Every scoped tab, Events included, keeps its settings per project (or all projects),
   // per workflow type, with optional per-workflow exceptions.
   const scopeHelp = 'Settings apply per project and workflow type, with optional per-workflow exceptions. Select All Projects for settings shared by every project, or choose a project and workflow type to manage that project\'s settings. Pick a workflow only when it needs exceptions on top.';
 

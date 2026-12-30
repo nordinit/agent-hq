@@ -208,7 +208,6 @@ const TENANT_OWNED_TABLES = [
   'workflow_task_transition_requirements',
   'story_point_model_routing',
   'provider_config',
-  'github_identities',
   'external_event_mappings',
   'tools',
   'skills',
@@ -1004,7 +1003,6 @@ export async function deleteTenant(db: Db, tenantId: number, input: { confirmati
       'skills',
       'mcp_servers',
       'provider_config',
-      'github_identities',
       'agents',
       'projects',
     ]) {

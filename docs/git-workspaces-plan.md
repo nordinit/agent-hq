@@ -73,7 +73,6 @@ No file in the workspace decides what is committed. Agent HQ stages with
 
 | Excluded | Why |
 | --- | --- |
-| `.atlas-gh-token`, `.atlas-gh-identity.env` | GitHub token files that Agent HQ writes into every workspace (`lib/githubIdentity.ts`) |
 | `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `id_*` | likely credentials |
 | `.agent-hq-run-context.json`, `.agent-hq/`, `.agents/` | rewritten by Agent HQ every run (run context, skill sources, materialized skills) |
 | `task-*/`, `agent-hq-task-*/` | task checkouts, which are their own repositories and can run to gigabytes |
@@ -121,7 +120,6 @@ subfolder of a repository, and each should compare `--show-toplevel` with the fo
 
 - `services/repoWorkspaceManager.ts:125` and `:217`: would "reuse" a broken task folder as a
   worktree.
-- `lib/githubIdentity.ts:80`: would write the agent's GitHub identity into a parent repository.
 
 `services/workspaceSafety.ts` already compares `--show-toplevel` and needs no change.
 

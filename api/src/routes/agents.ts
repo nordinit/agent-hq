@@ -400,7 +400,6 @@ interface ProvisionFullRequest {
   hooks_auth_header?: string | null;
   os_user?: string | null;
   enabled?: number | boolean;
-  github_identity_id?: number | null;
   /** Legacy compatibility column; no longer active agent configuration. */
   job_title?: string;
   job_instructions?: string | null;
@@ -445,7 +444,6 @@ interface AgentInsertParams {
   hooksAuthHeader: string | null;
   osUser: string | null;
   enabled: number;
-  githubIdentityId: number | null;
   /** Legacy compatibility column; new agent configuration stores this blank. */
   jobTitle: string;
   jobInstructions: string;
@@ -627,7 +625,7 @@ async function insertProvisionedAgent(db: ReturnType<typeof getDb>, params: Agen
     'tenant_id',
     'name', 'role', 'session_key', 'workspace_path', 'repo_path', 'repo_url', 'repo_access_mode', 'status', 'openclaw_agent_id',
     'runtime_type', 'runtime_config', 'project_id', 'preferred_provider', 'model', 'system_role', 'provider_connection_id',
-    'hooks_url', 'hooks_auth_header', 'os_user', 'enabled', 'github_identity_id', 'job_title',
+    'hooks_url', 'hooks_auth_header', 'os_user', 'enabled', 'job_title',
     'job_instructions', 'skill_names', 'timeout_seconds', 'startup_grace_seconds', 'heartbeat_stale_seconds',
     'stall_threshold_min', 'max_retries', 'sort_rules',
   ];
@@ -654,7 +652,6 @@ async function insertProvisionedAgent(db: ReturnType<typeof getDb>, params: Agen
     params.hooksAuthHeader,
     params.osUser,
     params.enabled,
-    params.githubIdentityId,
     params.jobTitle,
     params.jobInstructions,
   ];
@@ -744,7 +741,7 @@ router.get('/', async (req: Request, res: Response) => {
     const recoveries = await db.all<{ agent_id: number }>(`SELECT r.* FROM agent_mcp_recovery r
       JOIN agents a ON a.id = r.agent_id WHERE a.tenant_id = ? AND r.resolved_at IS NULL ORDER BY r.started_at DESC`, tenantId);
     const recoveryByAgent = new Map(recoveries.map(r => [r.agent_id, r]));
-    res.json(parseAgents(agents).map(agent => ({ ...agent, runtime_recovery: recoveryByAgent.get(Number(agent.id)) ?? null })));
+    res.json(parseAgents(agents).map(agent => ({ ...agent, slug: agent.slug || resolveSlug(agent), runtime_recovery: recoveryByAgent.get(Number(agent.id)) ?? null })));
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
@@ -1025,7 +1022,6 @@ router.post('/provision-full', async (req: Request, res: Response) => {
                 hooksAuthHeader: body.hooks_auth_header ?? null,
                 osUser: body.os_user ?? null,
                 enabled: body.enabled === undefined ? 1 : (body.enabled ? 1 : 0),
-                githubIdentityId: body.github_identity_id ?? null,
                 jobTitle: '',
                 jobInstructions: requestedJobInstructions,
                 skillNames: normalizeJsonArray(body.skill_names),
@@ -1550,7 +1546,7 @@ router.post('/', async (req: Request, res: Response) => {
     const {
       name, role, session_key, workspace_path, repo_path, repo_url, repo_access_mode, status, provision_openclaw,
       runtime_type, runtime_config, project_id, preferred_provider, provider_connection_id, model, system_role,
-      hooks_url, hooks_auth_header, os_user, enabled, github_identity_id,
+      hooks_url, hooks_auth_header, os_user, enabled,
       skill_names, timeout_seconds,
       startup_grace_seconds, heartbeat_stale_seconds, stall_threshold_min, max_retries, sort_rules,
     } = req.body as {
@@ -1574,7 +1570,6 @@ router.post('/', async (req: Request, res: Response) => {
       hooks_auth_header?: string | null;
       os_user?: string | null;
       enabled?: number | boolean;
-      github_identity_id?: number | null;
       job_instructions?: string | null;
       skill_names?: string[];
       timeout_seconds?: number | null;
@@ -1759,7 +1754,6 @@ router.post('/', async (req: Request, res: Response) => {
           hooksAuthHeader: hooks_auth_header ?? null,
           osUser: os_user ?? null,
           enabled: enabled === undefined ? 1 : (enabled ? 1 : 0),
-          githubIdentityId: github_identity_id ?? null,
           jobTitle: '',
           jobInstructions: requestedJobInstructions,
           skillNames: normalizeJsonArray(skill_names),
@@ -1815,7 +1809,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     const {
       name, role, session_key, workspace_path, repo_path, repo_url, repo_access_mode, status, model,
       runtime_type, runtime_config, hooks_url, hooks_auth_header,
-      preferred_provider, provider_connection_id, os_user, enabled, github_identity_id,
+      preferred_provider, provider_connection_id, os_user, enabled,
       skill_names, timeout_seconds,
       // Watchdog per-agent timeout overrides (T#681)
       startup_grace_seconds, heartbeat_stale_seconds,
@@ -1858,8 +1852,6 @@ router.put('/:id', async (req: Request, res: Response) => {
       os_user?: string | null;
       /** enabled — whether this agent is eligible for routing (1 = enabled, 0 = disabled) */
       enabled?: number | boolean;
-      /** github_identity_id — FK to github_identities for per-agent GitHub credentials (task #613) */
-      github_identity_id?: number | null;
       /** job_instructions — canonical pre-task instructions appended to dispatch payload (T#619/T#407) */
       job_instructions?: string | null;
       /** skill_names — JSON array of skill names (T#619) */
@@ -2021,7 +2013,6 @@ router.put('/:id', async (req: Request, res: Response) => {
       'provider_connection_id = ?',
       'os_user = ?',
       'enabled = ?',
-      'github_identity_id = ?',
       'job_instructions = ?',
       'skill_names = ?',
       'timeout_seconds = ?',
@@ -2051,7 +2042,6 @@ router.put('/:id', async (req: Request, res: Response) => {
       resolvedProviderConnectionId,
       os_user !== undefined ? os_user : (agent.os_user ?? null),
       enabled !== undefined ? (enabled ? 1 : 0) : agent.enabled,
-      github_identity_id !== undefined ? github_identity_id : (agent.github_identity_id ?? null),
       resolvedJobInstructions,
       resolvedSkillNames,
       timeout_seconds !== undefined ? timeout_seconds : (agent.timeout_seconds as number | null) ?? DEFAULT_RUN_MAX_DURATION_SECONDS,

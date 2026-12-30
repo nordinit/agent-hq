@@ -32,13 +32,6 @@ jest.mock('../runtimes/mcpMaterialization', () => ({
   syncAssignedMcpForAgent: jest.fn(() => ({ ok: true, count: 0, warnings: [] })),
 }));
 
-jest.mock('../lib/githubIdentity', () => ({
-  resolveGitHubIdentity: jest.fn(() => null),
-  injectGitHubCredentials: jest.fn(),
-  cleanupGitHubCredentials: jest.fn(),
-  buildGitHubCredentialEnv: jest.fn(() => ({})),
-}));
-
 const { resolveRuntime } = jest.requireMock('../runtimes') as { resolveRuntime: jest.Mock };
 const { syncAssignedMcpForAgent } = jest.requireMock('../runtimes/mcpMaterialization') as { syncAssignedMcpForAgent: jest.Mock };
 

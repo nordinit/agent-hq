@@ -35,11 +35,12 @@ export default function TelegramSettings({ onChange }: { onChange?: () => void }
   const fetchStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/v1/settings/telegram');
+      if (!res.ok) throw new Error('Unable to load Telegram settings.');
       const data = await res.json() as TelegramStatus;
       setStatus(data);
       if (data.chatId) setChatId(data.chatId);
     } catch (err) {
-      console.error('[telegram-settings] fetch error:', err);
+      setSaveError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
@@ -96,14 +97,16 @@ export default function TelegramSettings({ onChange }: { onChange?: () => void }
   const handleDisconnect = async () => {
     setDisconnecting(true);
     try {
-      await fetch('/api/v1/settings/telegram', { method: 'DELETE' });
+      setSaveError(null);
+      const res = await fetch('/api/v1/settings/telegram', { method: 'DELETE' });
+      if (!res.ok) throw new Error('Unable to disconnect Telegram.');
       setTestResult(null);
       setBotToken('');
       setChatId('');
       await fetchStatus();
       onChange?.();
     } catch (err) {
-      console.error('[telegram-settings] disconnect error:', err);
+      setSaveError(err instanceof Error ? err.message : String(err));
     } finally {
       setDisconnecting(false);
     }

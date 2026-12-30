@@ -157,7 +157,12 @@ router.get('/notifications', async (req: Request, res: Response) => {
     const botToken = (await getSetting('telegram_bot_token')) ?? '';
     const chatId = (await getSetting('telegram_chat_id')) ?? '';
     const preferences = await readNotificationPreferences(db, tenantId);
-    const page = await listNotificationRecordsPage(db, tenantId, { limit, cursor });
+    const page = await listNotificationRecordsPage(db, tenantId, {
+      limit, cursor,
+      search: typeof req.query.q === 'string' ? req.query.q : undefined,
+      channel: typeof req.query.channel === 'string' ? req.query.channel : undefined,
+      delivery: typeof req.query.delivery === 'string' ? req.query.delivery : undefined,
+    });
     res.json({
       ok: true,
       tenant_id: tenantId,

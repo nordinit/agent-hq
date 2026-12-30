@@ -92,10 +92,10 @@ test('task routing priority input preserves editable text until save', () => {
 
 test('workflow events header matches the task routing tab header pattern', () => {
   assert.ok(workflowEventsSource.includes('<SectionHeader'));
-  assert.ok(workflowEventsSource.includes('label="Workflow Events"'));
+  assert.ok(workflowEventsSource.includes('label="Events"'));
   assert.ok(workflowEventsSource.includes('Workflow events from Agent HQ runtime or trusted external systems map lifecycle signals'));
   assert.ok(workflowEventsSource.includes('<Plus className="h-3.5 w-3.5" /> Add Mapping'));
-  assert.ok(!workflowEventsSource.includes('<h3 className="text-sm font-semibold text-white">Workflow Events</h3>'));
+  assert.ok(!workflowEventsSource.includes('<h3 className="text-sm font-semibold text-white">Events</h3>'));
   assert.ok(!workflowEventsSource.includes('Conflict badges show overlapping enabled mappings at the same priority.'));
 });
 

@@ -20,13 +20,6 @@ jest.mock('../runtimes/mcpMaterialization', () => ({
   syncAssignedMcpForAgent: jest.fn(() => ({ ok: true, count: 0, warnings: [] })),
 }));
 
-jest.mock('../lib/githubIdentity', () => ({
-  resolveGitHubIdentity: jest.fn(() => null),
-  injectGitHubCredentials: jest.fn(),
-  cleanupGitHubCredentials: jest.fn(),
-  buildGitHubCredentialEnv: jest.fn(() => ({})),
-}));
-
 async function setupDb(): Promise<Db> {
   const db = await setupTestDb();
 

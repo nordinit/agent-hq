@@ -51,7 +51,6 @@ import teamsRouter, {
 } from './routes/teams';
 import providersRouter from './routes/providers';
 import providerConnectionsRouter from './routes/provider-connections';
-import githubIdentitiesRouter from './routes/github-identities';
 import sessionsRouter from './routes/sessions';
 import recurringTaskSeriesRouter from './routes/recurring-task-series';
 import runtimeDriversRouter from './routes/runtime-drivers';
@@ -540,7 +539,6 @@ app.use('/api/v1/agents/:id/effective-capabilities', agentEffectiveCapabilitiesR
 app.use('/api/v1/workflows/:workflowId/team', workflowTeamRouter);
 app.use('/api/v1/providers', providersRouter);
 app.use('/api/v1/provider-connections', providerConnectionsRouter);
-app.use('/api/v1/github-identities', githubIdentitiesRouter);
 app.use('/api/v1/sessions', sessionsRouter);
 
 // Dashboard stats

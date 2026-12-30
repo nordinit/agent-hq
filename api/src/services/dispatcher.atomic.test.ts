@@ -55,20 +55,6 @@ jest.mock('../runtimes/mcpMaterialization', () => ({
   })),
 }));
 
-jest.mock('../lib/githubIdentity', () => ({
-  resolveGitHubIdentity: jest.fn(() => null),
-  injectGitHubCredentials: jest.fn(),
-  cleanupGitHubCredentials: jest.fn(),
-  buildGitHubCredentialEnv: jest.fn(() => ({ GH_TOKEN: 'ghp-test-token' })),
-}));
-
-const mockedGitHubIdentity = jest.requireMock('../lib/githubIdentity') as {
-  resolveGitHubIdentity: jest.Mock;
-  injectGitHubCredentials: jest.Mock;
-  cleanupGitHubCredentials: jest.Mock;
-  buildGitHubCredentialEnv: jest.Mock;
-};
-
 jest.mock('../lib/agentHqBaseUrl', () => ({
   getAgentHqBaseUrl: jest.fn(() => 'http://localhost:3501'),
 }));

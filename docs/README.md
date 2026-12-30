@@ -30,7 +30,6 @@ When a document and the code disagree, the code is right; please open an issue o
 ## Runtimes and integrations
 
 - [hermes-runtime.md](hermes-runtime.md) — running agents on the Hermes CLI.
-- [github-identity-runtime-support.md](github-identity-runtime-support.md) — which GitHub identity delivery paths reach each runtime.
 - [agent-hq-mcp.md](agent-hq-mcp.md) — connect to the Agent HQ MCP server over Streamable HTTP and configure tool permissions and OAuth for connectors.
 - [external-task-events.md](external-task-events.md) — the workflow events API for trusted external systems.
 - [openapi.md](openapi.md) — the published OpenAPI document, tenants, and how to document new routes.

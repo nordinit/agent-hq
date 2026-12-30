@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Copy, Loader2, RefreshCw, Shield, Trash2 } from 'lucide-react';
+import { State, surface } from './SettingsUI';
 import OpenClawGateway from './OpenClawGateway';
 import { ConnectCodexProfile } from './ConnectCodexProfile';
 import { api, type DiscoveredProviderConnection, type ProviderConnectionRecord } from '@/lib/api';
@@ -17,6 +18,7 @@ type RuntimeKey = (typeof RUNTIMES)[number]['key'];
 
 interface RuntimeProviderConnectionsProps {
   settings?: boolean;
+  refreshVersion?: number;
   initialRuntime?: string;
   onChanged?: () => void | Promise<void>;
   onConnectionStateChange?: (connected: boolean) => void;
@@ -24,6 +26,7 @@ interface RuntimeProviderConnectionsProps {
 
 export default function RuntimeProviderConnections({
   settings = false,
+  refreshVersion,
   initialRuntime,
   onChanged,
   onConnectionStateChange,
@@ -80,7 +83,7 @@ export default function RuntimeProviderConnections({
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshVersion]);
   useEffect(() => { if (managing) void loadInstructions(selectedRuntime); }, [loadInstructions, selectedRuntime, managing]);
 
   const runtimeConnections = useMemo(
@@ -171,23 +174,20 @@ export default function RuntimeProviderConnections({
   }
 
   return (
-    <section className="rounded-xl border border-slate-700 bg-slate-800/40 p-4 space-y-3" aria-label="Runtime subscription authentication">
+    <section className={settings ? 'space-y-4' : 'rounded-xl border border-slate-700 bg-slate-800/40 p-4 space-y-3'} aria-label="Runtime subscription authentication">
       {settings ? (
         <>
-          <h2 className="text-lg font-semibold text-white">Runtimes</h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <div className={surface + ' divide-y divide-zinc-800'}>
             {RUNTIMES.map(item => {
-              const connected = connections.some(link => link.runtime_type === item.key && link.status === 'connected');
+              const count = connections.filter(link => link.runtime_type === item.key && link.status === 'connected').length;
               const active = managing && selectedRuntime === item.key;
               return <button key={item.key} type="button" disabled={busy !== null} aria-expanded={active}
                 aria-label={`Manage ${item.label}`}
-                className={`rounded-lg border p-3 text-left ${active ? 'border-amber-500 bg-amber-500/10' : 'border-slate-700 bg-slate-900 hover:border-slate-500'}`}
+                className={'grid w-full grid-cols-[1fr_auto] items-center gap-2 px-4 py-3 text-left sm:grid-cols-[1fr_10rem_5rem] ' + (active ? 'bg-amber-400/5' : 'hover:bg-zinc-800/50')}
                 onClick={() => active ? setManaging(false) : selectRuntime(item.key)}>
-                <span className="block font-medium text-white">{item.label}</span>
-                <span className="mt-1 flex justify-between gap-2 text-xs text-slate-400">
-                  <span>{connected ? 'Profile connected' : 'No profile connected'}</span>
-                  <span className="text-amber-400">Manage</span>
-                </span>
+                <span className="text-sm font-medium text-white">{item.label}</span>
+                <span className="row-start-2 sm:row-start-auto"><State tone={count ? 'good' : 'muted'}>{count ? count + (count === 1 ? ' profile' : ' profiles') : 'No profile'}</State></span>
+                <span className="text-right text-xs font-medium text-amber-300">{active ? 'Close' : count ? 'Manage' : 'Set up'}</span>
               </button>;
             })}
           </div>
@@ -218,12 +218,13 @@ export default function RuntimeProviderConnections({
         </div>
 
       </>}
-      {managing && <div key={selectedRuntime} className="space-y-3">
+      {managing && <div key={selectedRuntime} className={settings ? surface + ' space-y-4 p-4' : 'space-y-3'}>
         {settings && <h3 className="font-semibold text-white">{runtime.label}</h3>}
         {settings && selectedRuntime === 'openclaw' && <OpenClawGateway />}
         {settings && selectedRuntime === 'codex' && <ConnectCodexProfile connections={connections}
           onConnected={() => { void load(); void onChanged?.(); }} />}
-        <div className="space-y-2 text-xs text-slate-300">
+        <details open={!settings || !runtimeConnections.length} className="space-y-2 text-xs text-slate-300">
+          <summary className="cursor-pointer font-medium text-amber-300">Sign in from the terminal</summary>
           <p><span className="font-semibold text-slate-100">1. Run this command in a terminal.</span></p>
           <div className="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-md p-2">
             {instructionsLoading && !command ? (
@@ -245,7 +246,7 @@ export default function RuntimeProviderConnections({
           {messages[selectedRuntime] && <p className="text-slate-500">{messages[selectedRuntime]}</p>}
           <p><span className="font-semibold text-slate-100">2. Complete the provider sign-in prompts in that terminal.</span> Enter the authorization code there if prompted.</p>
           <p><span className="font-semibold text-slate-100">3. Return here and refresh profiles.</span> Select the authenticated profile, then connect it.</p>
-        </div>
+        </details>
 
         <button
           type="button"

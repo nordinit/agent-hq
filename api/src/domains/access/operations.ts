@@ -140,7 +140,7 @@ export function sensitiveOperation(method: string, p: string, body: Record<strin
         return read(['host.files.read']);
     if (p === '/chat/config')
         return read(['host.configure']);
-    if (/^\/(?:settings|setup\/runtime\/config|providers|provider-connections|github-identities)/.test(p))
+    if (/^\/(?:settings|setup\/runtime\/config|providers|provider-connections)/.test(p))
         return { requirements: p.startsWith('/settings/')&&method!=='GET'?['host.configure','tools.publish','host.execute']:['host.configure'], effect: 'host_configuration' };
     if (/^\/dispatch\/(?:trigger|reconcile)$|^\/chat\/.*\/(?:send|rotate)$|^\/recurring-task-series\/[^/]+\/run-now$/.test(p))
         return { requirements: ['runs.dispatch', 'host.execute'], effect: 'host_execution' };
@@ -149,7 +149,7 @@ export function sensitiveOperation(method: string, p: string, body: Record<strin
     if ((p === '/agents' && method === 'POST') || (/^\/agents\/[^/]+$/.test(p) && method === 'DELETE'))
         return { requirements: ['host.configure', 'host.execute'], effect: 'host_configuration' };
     if (/^\/(?:agents|teams)(?:\/[^/]+)?$/.test(p) && method !== 'GET') {
-        const protectedFields = ['workspace_path', 'runtime_type', 'runtime_config', 'hooks_url', 'hooks_auth_header', 'os_user', 'github_identity_id', 'provider_connection_id', 'provision_openclaw', 'job_instructions', 'context', 'instructions', 'charter', 'skill_names'];
+        const protectedFields = ['workspace_path', 'runtime_type', 'runtime_config', 'hooks_url', 'hooks_auth_header', 'os_user', 'provider_connection_id', 'provision_openclaw', 'job_instructions', 'context', 'instructions', 'charter', 'skill_names'];
         const safeFields = ['name', 'slug', 'description', 'role', 'model', 'project_id', 'enabled', 'status', 'sort_order', 'goal', 'is_default', 'max_concurrent'];
         if (protectedFields.some(k => Object.prototype.hasOwnProperty.call(body, k)) || Object.keys(body).some(k => !safeFields.includes(k)))
             return { requirements: ['host.configure'], effect: 'host_configuration' };
@@ -202,7 +202,7 @@ export function navigationGroup(owner: string): string {
         return 'Capability Registry';
     if (['metrics', 'logs', 'stats'].includes(owner))
         return 'Observability';
-    if (['settings', 'setup', 'runtime-drivers', 'providers', 'provider-connections', 'github-identities', 'artifacts'].includes(owner))
+    if (['settings', 'setup', 'runtime-drivers', 'providers', 'provider-connections', 'artifacts'].includes(owner))
         return 'Host / Providers';
     if (['people', 'account', 'mcp', 'tenants', 'companies', 'advanced'].includes(owner))
         return 'Identity / Access';

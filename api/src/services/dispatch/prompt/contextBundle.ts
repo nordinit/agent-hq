@@ -113,8 +113,7 @@ export interface ContextSegmentDraft {
   text: string;
   /**
    * Written before this section when text already precedes it. Defaults to the historical
-   * paragraph break; the GitHub identity block passes '' because it carries its own leading
-   * newline and was concatenated without one.
+   * paragraph break.
    */
   separator?: string;
   source: ContextSegmentSource;

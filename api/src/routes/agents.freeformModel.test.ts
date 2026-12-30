@@ -50,6 +50,23 @@ describe('agents free-form model validation', () => {
     if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
+  it('lists explicit and legacy slugs separately from display names and excludes integrations', async () => {
+    const db = getDb();
+    await db.run(`INSERT INTO agents (tenant_id,name,session_key,slug,agent_kind) VALUES
+      (1,'Renamed','agent:old-name:main','current-name','managed'),
+      (1,'Legacy','agent:stable-key:main',NULL,'managed'),
+      (1,'Client','integration:1:demo','demo','integration')`);
+    const { server, baseUrl } = await startTestServer();
+    try {
+      const response = await fetch(`${baseUrl}/api/v1/agents`);
+      expect(response.status).toBe(200);
+      const agents = await response.json() as {slug: string}[];
+      expect(agents.map(a => a.slug).sort()).toEqual(['current-name', 'stable-key']);
+    } finally {
+      await stopTestServer(server);
+    }
+  });
+
   it('creates and updates an agent with a custom model outside the static catalog', async () => {
     const { server, baseUrl } = await startTestServer();
     try {

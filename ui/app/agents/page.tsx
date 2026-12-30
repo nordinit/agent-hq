@@ -1,4 +1,7 @@
 'use client';
+import { stringFilter, stringListFilter, usePersistentFilter } from '@/lib/persistentFilter';
+import { agentModel, matchesAgent } from '@/lib/agentDirectory';
+import { TableColumnFilter } from '@/components/TableColumnFilter';
 import { useNamedSession } from '@/components/AppShell';
 import { AgentIdentityForm } from '@/components/agents/AgentIdentityForm';
 import { formatDateTime } from '@/lib/date';
@@ -11,7 +14,7 @@ import { CodexRuntimeDetails } from '@/components/agents/CodexRuntimeDetails';
 import { Card } from '@/components/ui/card';
 import { Badge, StatusDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Bot, Plus, Trash2, X, Check, FolderOpen, ChevronDown, Zap, CheckCircle, AlertCircle, Loader2, ChevronRight, Power } from 'lucide-react';
+import { Bot, Plus, Trash2, X, Check, Search, ChevronDown, Zap, CheckCircle, AlertCircle, Loader2, ChevronRight, Power } from 'lucide-react';
 import Link from 'next/link';
 import { AgentDeleteNotice, buildAgentDeleteNotice, type AgentDeleteNoticeData } from '@/components/AgentDeleteNotice';
 import { DEFAULT_CLAUDE_ALLOWED_TOOLS, claudeRuntimeConfigToJson, defaultClaudeWorkspaceHint, serializeClaudeRuntimeConfig } from '@/lib/claudeRuntimeConfig';
@@ -250,6 +253,23 @@ export default function AgentsPage() {
   const [providerConnections, setProviderConnections] = useState<ProviderConnectionRecord[]>([]);
   const validProjectIds = useMemo(() => projects.map(project => project.id), [projects]);
   const [filterProjectId, setFilterProjectId] = useProjectFilterPreference({ validProjectIds });
+  const [query, setQuery] = usePersistentFilter('q', '', stringFilter);
+  const [runtimes, setRuntimes] = usePersistentFilter<string[]>('runtimes', [], stringListFilter);
+  const [models, setModels] = usePersistentFilter<string[]>('models', [], stringListFilter);
+  const [kind, setKind] = usePersistentFilter('kind', '', stringFilter);
+  const [enabled, setEnabled] = usePersistentFilter('enabled', '', stringFilter);
+  const filters = { query, runtimes, models, kind, enabled };
+  const filtered = agents.filter(agent => matchesAgent(agent, filters));
+  const modelOptionsInUse = Array.from(new Set([...models, ...agents.map(a => agentModel(a) || 'unconfigured')]))
+    .map(value => ({ value, label: value === 'unconfigured' ? 'No model set' : getAgentModelLabel(value) }));
+  function clearFilters() {
+    setQuery('');
+    setRuntimes([]);
+    setModels([]);
+    setKind('');
+    setEnabled('');
+    setFilterProjectId(null);
+  }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [agentKind, setAgentKind] = useState<'managed' | 'external'>('managed');
@@ -319,7 +339,7 @@ export default function AgentsPage() {
     if (form.runtime_type === 'codex' && !form.raw_json_expanded) {
       setForm(f => ({ ...f, raw_json: codexRuntimeConfigToJson(normalizeCodexRuntimeConfig(f.runtime_config)) }));
     }
-  }, [form.runtime_config, form.runtime_type]);
+  }, [form.runtime_config, form.runtime_type, form.raw_json_expanded]);
 
   // Fetch dynamic models when a dynamic-model provider is selected
   useEffect(() => {
@@ -586,7 +606,7 @@ export default function AgentsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Agents</h1>
-          <p className="text-slate-400 text-sm mt-1">Managed agents and external identities</p>
+          <p className="text-slate-400 text-sm mt-1">Internal agents and external identities</p>
         </div>
         <Button variant="primary" onClick={openCreate}>
           <Plus className="w-4 h-4" /> New Agent
@@ -600,31 +620,35 @@ export default function AgentsPage() {
         />
       )}
 
-      {/* Project filter */}
-      <div className="flex items-center gap-2">
-        <FolderOpen className="w-4 h-4 text-slate-500 shrink-0" />
-        <div className="relative">
-          <select
-            className="appearance-none bg-slate-800 border border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-sm text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
-            value={filterProjectId ?? ''}
-            onChange={e => setFilterProjectId(e.target.value ? Number(e.target.value) : null)}
-          >
-            <option value="">All Projects</option>
-            {projects.map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
+      <section aria-label="Filter agents" className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label className="flex h-9 min-w-0 basis-full items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 focus-within:border-amber-500 sm:min-w-60 sm:flex-1">
+            <Search className="h-4 w-4 text-slate-400" />
+            <input type="search" aria-label="Search by name or slug" placeholder="Search by name or slug" value={query}
+              onChange={e => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-white outline-none" />
+          </label>
+          <select aria-label="Project" className="h-9 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-2 text-slate-200 sm:max-w-48"
+            value={filterProjectId ?? ''} onChange={e => setFilterProjectId(Number(e.target.value) || null)}>
+            <option value="">All projects</option>
+            {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+          <div className="flex h-9 items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-2">
+            <TableColumnFilter label="Runtime" options={RUNTIME_TYPE_OPTIONS} selected={runtimes} onChange={setRuntimes} />
+            <TableColumnFilter label="Model" options={modelOptionsInUse} selected={models} onChange={setModels} align="right" />
+          </div>
+          <select aria-label="Agent type" className="h-9 rounded-lg border border-slate-700 bg-slate-900 px-2 text-slate-200" value={kind} onChange={e => setKind(e.target.value)}>
+            <option value="">All types</option><option value="managed">Internal</option><option value="external">External</option>
+          </select>
+          <select aria-label="Enabled status" className="h-9 rounded-lg border border-slate-700 bg-slate-900 px-2 text-slate-200" value={enabled} onChange={e => setEnabled(e.target.value)}>
+            <option value="">Any state</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option>
+          </select>
         </div>
-        {filterProjectId && (
-          <button
-            onClick={() => setFilterProjectId(null)}
-            className="text-xs text-slate-500 hover:text-slate-300 transition-colors"
-          >
-            Clear
-          </button>
-        )}
-      </div>
+        <div className="flex items-center gap-3 text-xs text-slate-400">
+          <span aria-live="polite">Showing {filtered.length} of {agents.length} agents</span>
+          {Boolean(query || runtimes.length || models.length || kind || enabled || filterProjectId) &&
+            <button onClick={clearFilters} className="text-amber-300 hover:underline">Clear filters</button>}
+        </div>
+      </section>
 
       {/* Form */}
       {showForm && (
@@ -634,7 +658,7 @@ export default function AgentsPage() {
           {provision.phase === 'idle' && <label className="mb-4 block text-sm text-slate-300">Agent kind
             <select value={agentKind} onChange={e => setAgentKind(e.target.value as 'managed' | 'external')}
               className="ml-3 rounded border border-slate-600 bg-slate-800 px-3 py-2">
-              <option value="managed">Managed</option><option value="external">External</option>
+              <option value="managed">Internal</option><option value="external">External</option>
             </select>
           </label>}
           {(agentKind === 'external' || tenantOperator) && <AgentIdentityForm kind={agentKind} projects={projects} initialProjectId={filterProjectId}
@@ -1432,22 +1456,24 @@ export default function AgentsPage() {
       )}
 
       {/* Agents list */}
-      {agents.length === 0 ? (
+      {filtered.length === 0 ? (
         <Card data-tour-target="agents-list">
           <div className="text-center py-12">
             <Bot className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-            <p className="text-slate-400">No agents yet</p>
-            <p className="text-slate-500 text-sm mt-1">Create your first agent to get started</p>
+            <p className="text-slate-400">{agents.length || filterProjectId ? 'No matching agents' : 'No agents yet'}</p>
+            {agents.length || filterProjectId ? <button onClick={clearFilters} className="text-sm text-amber-300">Clear filters</button> :
+              <p className="text-slate-500 text-sm mt-1">Create your first agent to get started</p>}
           </div>
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" data-tour-target="agents-list">
-          {agents.map(agent => (
+          {filtered.map(agent => (
             <Card key={agent.id} className="hover:border-slate-600 transition-colors">
               <div className="flex items-start justify-between mb-3">
                 <div className="flex items-center gap-2 flex-wrap">
                   {agent.agent_kind !== 'external' && <StatusDot status={agent.status} />}
-                  <h3 className="font-semibold text-white"><Link href={`/agents/${agent.id}`} className="hover:underline">{agent.name}</Link></h3>
+                  <div className="min-w-0"><h3 className="font-semibold text-white break-words"><Link href={`/agents/${agent.id}`} className="hover:underline">{agent.name}</Link></h3>
+                    <code className="block break-all text-xs text-slate-400">{agent.slug}</code></div>
                   <span className="text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded whitespace-nowrap">
                     Agent #{agent.id}
                   </span>
@@ -1491,16 +1517,16 @@ export default function AgentsPage() {
                   </span>
                 )}
               </div>
-              {(agent.model || agent.preferred_provider) && (
+              {(agentModel(agent) || agent.preferred_provider) && (
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap">
                   {agent.preferred_provider && (
                     <span className="text-xs text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/20">
                       {PROVIDER_LABELS[agent.preferred_provider as keyof typeof PROVIDER_LABELS] ?? agent.preferred_provider}
                     </span>
                   )}
-                  {agent.model && (
+                  {agentModel(agent) && (
                     <span className="text-xs text-indigo-400 bg-indigo-500/10 px-1.5 py-0.5 rounded border border-indigo-500/20 font-mono">
-                      {getAgentModelLabel(agent.model)}
+                      {getAgentModelLabel(agentModel(agent))}
                     </span>
                   )}
                 </div>

@@ -52,20 +52,6 @@ jest.mock('../runtimes/mcpMaterialization', () => ({
   })),
 }));
 
-jest.mock('../lib/githubIdentity', () => ({
-  resolveGitHubIdentity: jest.fn(() => null),
-  injectGitHubCredentials: jest.fn(),
-  cleanupGitHubCredentials: jest.fn(),
-  buildGitHubCredentialEnv: jest.fn(() => ({ GH_TOKEN: 'ghp-test-token' })),
-}));
-
-const mockedGitHubIdentity = jest.requireMock('../lib/githubIdentity') as {
-  resolveGitHubIdentity: jest.Mock;
-  injectGitHubCredentials: jest.Mock;
-  cleanupGitHubCredentials: jest.Mock;
-  buildGitHubCredentialEnv: jest.Mock;
-};
-
 jest.mock('../lib/agentHqBaseUrl', () => ({
   getAgentHqBaseUrl: jest.fn(() => 'http://localhost:3501'),
 }));
@@ -460,15 +446,6 @@ describe('runDispatcher thinking-level routing', () => {
 
     const dispatchMock = jest.fn().mockResolvedValue({ runId: 'run-375' });
     mockedResolveRuntime.mockReturnValue(mockRuntime(dispatchMock));
-    mockedGitHubIdentity.resolveGitHubIdentity.mockReturnValue({
-      id: 7,
-      identity: {
-        githubUser: 'cinder-agent',
-        gitAuthorName: 'Cinder',
-        gitAuthorEmail: 'cinder@agenthq',
-        token: 'secret-token',
-      },
-    });
 
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
 
@@ -499,21 +476,7 @@ describe('runDispatcher thinking-level routing', () => {
     });
     expect(runtimeParams?.runtimeConfig).toMatchObject({ workingDirectory: '/Users/test/workspaces/task-375' });
     expect(runtimeParams?.message).toContain('## Active Workspace Context');
-    expect(mockedGitHubIdentity.injectGitHubCredentials).toHaveBeenCalledWith(
-      '/Users/test/workspaces/task-375',
-      expect.objectContaining({ githubUser: 'cinder-agent' }),
-    );
-    // The credential env is built from the identity alone — it is process environment for the
-    // whole run, not something scoped to a directory the agent has to read from.
-    expect(mockedGitHubIdentity.buildGitHubCredentialEnv).toHaveBeenCalledWith(
-      expect.objectContaining({
-        identity: expect.objectContaining({ githubUser: 'cinder-agent' }),
-      }),
-    );
-    // ...and it reaches the adapter as secretEnv, never inside runtime_config. Merging it into
-    // runtime_config.env put a token in a field whose own validator rejects credentials, which
-    // made every claude-code and codex dispatch throw before it could spawn.
-    expect(runtimeParams?.secretEnv).toEqual({ GH_TOKEN: 'ghp-test-token' });
+    expect(runtimeParams?.secretEnv).toBeUndefined();
     expect((runtimeParams?.runtimeConfig as { env?: unknown })?.env).toBeUndefined();
 
     const dispatchedMessage = dispatchMock.mock.calls[0]?.[0]?.message as string;

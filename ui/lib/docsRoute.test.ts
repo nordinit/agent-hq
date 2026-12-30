@@ -37,7 +37,7 @@ test('sidebar groups API docs under Settings instead of exposing top-level docs'
 
   assert.doesNotMatch(source, /label: 'API Docs'/);
   assert.match(source, /href: '\/settings', label: 'Settings'/);
-  assert.match(source, /Display, providers, gateway, GitHub, logs, and API docs/);
+  assert.match(source, /Display, providers, integrations, logs and API docs/);
 });
 
 test('untargeted settings navigation defaults to tenants', () => {
@@ -61,7 +61,8 @@ test('explicit settings query and hash tab targets are preserved', () => {
   assert.equal(resolveSettingsRouteTarget('mcp'), '/settings/mcp');
   assert.equal(resolveSettingsRouteTarget(null, '#providers'), '/settings/providers');
   assert.equal(resolveSettingsRouteTarget(null, 'display'), '/settings/display');
-  assert.equal(resolveSettingsRouteTarget('unknown', '#github'), '/settings/github');
+  assert.equal(resolveSettingsRouteTarget('unknown', '#logs'), '/settings/logs');
+  assert.equal(resolveSettingsRouteTarget('github'), '/settings/tenants');
   assert.equal(resolveSettingsRouteTarget('unknown', '#unknown'), '/settings/tenants');
 });
 

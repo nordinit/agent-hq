@@ -299,7 +299,6 @@ export class HermesRuntime implements AgentRuntime {
     // run identity and retarget HERMES_HOME.
     const env = buildAgentRuntimeEnv({
       agentConfig: mergedConfig.env,
-      injectedSecrets: params.secretEnv,
       runIdentity: buildRunIdentityEnv(params, cwd),
       adapterOwned: toStringEnv({
         AGENT_HQ_FAST_MODE:

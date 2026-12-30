@@ -92,7 +92,6 @@ export function registerAgentsTools(ctx: McpDomainContext) {
       hooks_auth_header: z.string().nullable().optional().describe('Optional Remote Gateway Auth Header; accepted as hooks_auth_header for compatibility'),
       os_user: z.string().nullable().optional().describe('Dedicated OS user'),
       enabled: z.union([z.number().int(), z.boolean()]).optional().describe('Enabled flag'),
-      github_identity_id: z.number().int().positive().nullable().optional().describe('Optional GitHub identity'),
       job_instructions: z.string().optional().describe('Job instructions prepended to each dispatched task'),
       skill_names: z.array(z.string()).optional().describe('Assigned skills'),
       timeout_seconds: z.number().int().positive().nullable().optional().describe('Maximum run time in seconds, even while the run is active (default 86400 = 24 hours)'),
@@ -120,7 +119,7 @@ export function registerAgentsTools(ctx: McpDomainContext) {
     'Update an agent. Repository settings are workflow-owned, and repo_path/repo_url/repo_access_mode patches are rejected by the Agent HQ API.',
     {
       agent_id: z.number().int().positive().describe('Agent ID'),
-      patch: z.object({name:z.string().min(1).optional(),role:z.string().optional(),model:z.string().nullable().optional(),project_id:z.number().int().positive().nullable().optional(),enabled:z.boolean().optional(),status:z.string().optional(),job_instructions:z.string().nullable().optional(),runtime_type:z.string().optional(),runtime_config:z.record(z.string(),z.unknown()).nullable().optional(),workspace_path:z.string().optional(),hooks_url:z.string().nullable().optional(),hooks_auth_header:z.string().nullable().optional(),os_user:z.string().nullable().optional(),github_identity_id:z.number().int().nullable().optional(),provider_connection_id:z.number().int().nullable().optional(),preferred_provider:z.string().nullable().optional(),timeout_seconds:z.number().int().positive().nullable().optional(),startup_grace_seconds:z.number().int().positive().nullable().optional(),heartbeat_stale_seconds:z.number().int().positive().nullable().optional(),skill_names:z.array(z.string()).optional()}).strict().describe('Partial update payload'),
+      patch: z.object({name:z.string().min(1).optional(),role:z.string().optional(),model:z.string().nullable().optional(),project_id:z.number().int().positive().nullable().optional(),enabled:z.boolean().optional(),status:z.string().optional(),job_instructions:z.string().nullable().optional(),runtime_type:z.string().optional(),runtime_config:z.record(z.string(),z.unknown()).nullable().optional(),workspace_path:z.string().optional(),hooks_url:z.string().nullable().optional(),hooks_auth_header:z.string().nullable().optional(),os_user:z.string().nullable().optional(),provider_connection_id:z.number().int().nullable().optional(),preferred_provider:z.string().nullable().optional(),timeout_seconds:z.number().int().positive().nullable().optional(),startup_grace_seconds:z.number().int().positive().nullable().optional(),heartbeat_stale_seconds:z.number().int().positive().nullable().optional(),skill_names:z.array(z.string()).optional()}).strict().describe('Partial update payload'),
     },
     ({ agent_id, patch }) => wrap(() => api.updateAgent(agent_id, patch))(),
     { domain: 'agents', rest_paths: ['/api/v1/agents/:id'] },

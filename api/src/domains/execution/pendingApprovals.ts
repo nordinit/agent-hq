@@ -94,7 +94,6 @@ const FIELD_LABELS: Record<string, string> = {
   hooks_url: 'Webhook URL',
   hooks_auth_header: 'Webhook auth header',
   os_user: 'OS user',
-  github_identity_id: 'GitHub identity',
   provider_connection_id: 'Provider connection',
   job_instructions: 'Job instructions',
   skill_names: 'Skills',
@@ -105,7 +104,7 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 const PROFILE_FIELDS: Record<ProfileKind, string[]> = {
-  agent_runtime: ['name', 'role', 'model', 'preferred_provider', 'runtime_type', 'runtime_config', 'workspace_path', 'hooks_url', 'hooks_auth_header', 'os_user', 'github_identity_id', 'provider_connection_id', 'job_instructions', 'skill_names'],
+  agent_runtime: ['name', 'role', 'model', 'preferred_provider', 'runtime_type', 'runtime_config', 'workspace_path', 'hooks_url', 'hooks_auth_header', 'os_user', 'provider_connection_id', 'job_instructions', 'skill_names'],
   workflow_setup: ['repo_path', 'repo_url', 'repo_access_mode', 'environment_setup'],
 };
 
@@ -172,7 +171,7 @@ export function profileChanges(kind: ProfileKind, approved: Row | null, current:
     }));
     compareSets<Row>(changes, bc.credential_references, ac.credential_references, (row) => `${row.kind}:${row.id}`, (row) => ({
       path: `credentials.${row.kind}.${row.id}`,
-      label: row.kind === 'github_identities' ? `GitHub identity #${row.id}` : `Provider connection #${row.id}`,
+      label: `Provider connection #${row.id}`,
       value: row.version,
       note: 'Its saved record changed, for example when it was validated again. Credentials are never shown.',
     }));

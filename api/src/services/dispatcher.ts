@@ -22,12 +22,6 @@ import { prepareRepoWorkspaceDependencies, type RepoWorkspaceDependencySetupResu
 import { normalizeEnvironmentSetup } from '../lib/environmentSetup';
 import { acquireWorkspaceLease } from './workspaceLease';
 import {
-  resolveGitHubIdentity,
-  injectGitHubCredentials,
-  cleanupGitHubCredentials,
-  buildGitHubCredentialEnv,
-} from '../lib/githubIdentity';
-import {
   resolveTransportMode,
 } from './contracts';
 import { claudeCodeSkillPluginDir, getSkillMaterializationAdapter } from '../runtimes/skillMaterialization';
@@ -802,10 +796,7 @@ async function noteWaitingForStatusOwner(db: Db, task: CandidateTask, owner: Tas
 /**
  * Assemble the runtime config a dispatch hands to the adapter.
  *
- * This carries declarative configuration only. Credentials for a run travel as
- * DispatchParams.secretEnv instead: merging them in here put a token inside a
- * field whose own validator rejects credentials, so every claude-code and codex
- * dispatch threw before it could spawn.
+ * This carries declarative configuration only.
  */
 function buildDispatchRuntimeConfig(
   runtimeConfig: unknown,
@@ -1541,10 +1532,6 @@ async function fireAgentRun(
       runtimeConfigOverride.workingDirectory = activeRepoRoot;
     }
     const dispatchRuntimeConfig = buildDispatchRuntimeConfig(job.runtime_config, runtimeConfigOverride);
-    // Handed to the adapter as secretEnv, never merged into runtime_config: the
-    // credential guard on stored config stays strict, and the boundary revision
-    // and operator views never see a token to redact.
-    const dispatchSecretEnv = buildGitHubCredentialEnv(await resolveGitHubIdentity(db, job.agent_id));
     const providerDispatch = await resolveRuntimeProviderDispatchSelection({
           db,
           tenantId,
@@ -1627,7 +1614,6 @@ async function fireAgentRun(
         runtimeConfigWorkingDirectory,
       },
       runtimeConfig: providerDispatch.runtimeConfig,
-      secretEnv: dispatchSecretEnv,
       runtimeBoundary,
       openClawMcpReadiness,
       hooksUrl: job.agent_hooks_url ?? null,
@@ -1653,8 +1639,6 @@ async function fireAgentRun(
     // Clean up run context file on dispatch failure (task #466)
     if (effectiveWorkDir) {
       cleanupRunContext(effectiveWorkDir);
-      // Clean up GitHub credential files on dispatch failure (task #613)
-      cleanupGitHubCredentials(effectiveWorkDir);
     }
 
     const failureCode = launchFailureCode(err);
@@ -2056,21 +2040,11 @@ export async function dispatchTaskToJob(
       workflowId: task.workflow_id ?? null,
     });
 
-    // ── GitHub identity injection (task #613) ────────────────────────────────
-    // Resolve and inject per-agent GitHub credentials so routed agents can
-    // operate under distinct GitHub identities for PR open/approve/merge.
-    // When a task worktree exists, that active repo root must be authoritative
-    // for both dispatch-time cwd and any run-local credential/context files.
     const dispatchPathContext = resolveDispatchPathContext({
       worktreePath: repoWorkspacePath,
       runtimeConfigWorkingDirectory: extractWorkingDirectoryFromRuntimeConfig(job.runtime_config),
       workspacePath: job.workspace_path,
     });
-    const ghIdentityEffectiveWorkDir = dispatchPathContext.activeRepoRoot;
-    const ghIdentity = await resolveGitHubIdentity(db, job.agent_id);
-    if (ghIdentity && ghIdentityEffectiveWorkDir) {
-      injectGitHubCredentials(ghIdentityEffectiveWorkDir, ghIdentity.identity);
-    }
     // Resolve transport mode from agent runtime type and config (task #632)
     const transportMode = resolveTransportMode({
       runtimeType: job.runtime_type,
@@ -2612,10 +2586,7 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
     // Requests read the stored JSON column directly. Preserve direct chat's existing config handling.
     const baseRuntimeConfig = params.requestId || typeof params.runtimeConfig === 'object'
       ? params.runtimeConfig : {};
-    // Same credential enforcement as the routed path: the token reaches the agent as environment
-    // rather than as a file it has to be told to read.
     const dispatchRuntimeConfig = buildDispatchRuntimeConfig(baseRuntimeConfig, runtimeConfigOverride);
-    const dispatchSecretEnv = buildGitHubCredentialEnv(await resolveGitHubIdentity(db, params.agentId));
     const runtimeType = params.runtimeType ?? 'openclaw';
     let openClawMcpReadiness: DispatchParams['openClawMcpReadiness'] = null;
     if (runtimeType === 'openclaw' && durableRunId) {
@@ -2745,7 +2716,6 @@ export async function dispatchInstance(params: DispatchInstanceParams): Promise<
       workspaceRoot: repoWorkspacePath,
       activeRepoRoot: repoWorkspacePath,
       runtimeConfig: providerDispatch.runtimeConfig,
-      secretEnv: dispatchSecretEnv,
       runtimeBoundary,
       openClawMcpReadiness,
       hooksUrl: params.hooksUrl,

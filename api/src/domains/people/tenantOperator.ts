@@ -56,7 +56,7 @@ export const tenantDelegableCapabilities = new Set([
 ]);
 
 // Agent fields a named operator may change. Runtime type, workspace path, session key, OS user,
-// GitHub identity and the gateway's auth header stay with the installation operator. Every
+// and the gateway's auth header stay with the installation operator. Every
 // profile field here still holds the agent at Approvals until the installation operator approves.
 export const tenantEditableAgentFields = new Set([
   'name', 'role', 'enabled', 'status', 'project_id', 'model', 'job_instructions', 'skill_names',

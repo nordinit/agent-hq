@@ -14,7 +14,6 @@ import {
 import { authenticateTestApiRequest, operatorFetch as fetch } from '../lib/testApiAuth';
 import { handleJsonRequestErrors } from '../lib/jsonRequestErrors';
 import providersRouter from './providers';
-import githubIdentitiesRouter from './github-identities';
 
 let tempDir: string;
 let server: Server | null = null;
@@ -34,11 +33,6 @@ async function resetDb(): Promise<void> {
   await db.run(`INSERT INTO app_settings (key, value) VALUES ('default_tenant_id', '1'), ('active_tenant_id', '1')`);
   await db.run(`INSERT INTO agents (id, tenant_id, name, session_key, enabled, system_role) VALUES (?, ?, ?, ?, 1, 'admin'), (?, ?, ?, ?, 1, 'admin')`, 101, 1, 'Tenant One Admin', 'agent:tenant-one-admin:main', 202, 2, 'Tenant Two Admin', 'agent:tenant-two-admin:main');
   await db.run(`INSERT INTO provider_config (tenant_id, slug, display_name, status, config) VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)`, 1, 'openai', 'Tenant One OpenAI', 'connected', '{"api_key":"tenant-one-secret"}', 2, 'openai', 'Tenant Two OpenAI', 'connected', '{"api_key":"tenant-two-secret"}');
-  await db.run(`
-    INSERT INTO github_identities (tenant_id, github_username, token, git_author_name, git_author_email, lane)
-    VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)
-  `, 1, 'shared-bot', 'ghp_tenant_one_secret', 'Tenant One Bot', 'one@example.test', 'shared', 2, 'shared-bot', 'ghp_tenant_two_secret', 'Tenant Two Bot', 'two@example.test', 'shared');
-
   tenantOneAdminKey = (await issueMcpApiKeyForAgent(db, 101)).apiKey;
   tenantTwoAdminKey = (await issueMcpApiKeyForAgent(db, 202)).apiKey;
   await replaceAgentMcpPermissionPolicy(db, 101, ['admin.full_access','host.configure']);
@@ -52,7 +46,6 @@ async function startTestServer(): Promise<void> {
   app.use('/api/v1', authenticateTestApiRequest());
   app.use('/api/v1', authorizeMcpApiRequestIfPresent);
   app.use('/api/v1/providers', providersRouter);
-  app.use('/api/v1/github-identities', githubIdentitiesRouter);
 
   await new Promise<void>((resolve, reject) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -94,7 +87,14 @@ describe('tenant scoping for integration credentials/config routes', () => {
     if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('lists only the MCP key tenant provider and GitHub config even when slugs/usernames overlap', async () => {
+  it('removes the legacy identity store and agent reference on migrated installations', async () => {
+    const db = getDb();
+    expect(await db.value("SELECT to_regclass('core.github_identities')")).toBeNull();
+    expect(await db.value(`SELECT COUNT(*)::int FROM information_schema.columns
+      WHERE table_schema='agents' AND table_name='agents' AND column_name='github_identity_id'`)).toBe(0);
+  });
+
+  it('lists only the MCP key tenant provider config even when slugs overlap', async () => {
     const tenantOneProviders = await fetch(`${baseUrl}/api/v1/providers`, { headers: authHeaders(tenantOneAdminKey) });
     const tenantOneProvidersBody = await tenantOneProviders.json();
     expect(tenantOneProviders.status).toBe(200);
@@ -115,11 +115,6 @@ describe('tenant scoping for integration credentials/config routes', () => {
       connected_count: 1,
     });
 
-    const tenantTwoGithub = await fetch(`${baseUrl}/api/v1/github-identities`, { headers: authHeaders(tenantTwoAdminKey) });
-    expect(tenantTwoGithub.status).toBe(200);
-    await expect(tenantTwoGithub.json()).resolves.toEqual([
-      expect.objectContaining({ tenant_id: 2, github_username: 'shared-bot', token: '***cret' }),
-    ]);
   });
 
   it('denies tenant header and query manipulation on integration config routes without super-admin access', async () => {
@@ -130,11 +125,11 @@ describe('tenant scoping for integration credentials/config routes', () => {
       details: { key_tenant_id: 2, requested_tenant_id: 1, required_capability: 'admin.cross_tenant' },
     });
 
-    const githubHeader = await fetch(`${baseUrl}/api/v1/github-identities`, {
+    const providerHeader = await fetch(`${baseUrl}/api/v1/providers`, {
       headers: { ...authHeaders(tenantTwoAdminKey), 'x-agent-hq-tenant-id': '1' },
     });
-    expect(githubHeader.status).toBe(403);
-    await expect(githubHeader.json()).resolves.toMatchObject({
+    expect(providerHeader.status).toBe(403);
+    await expect(providerHeader.json()).resolves.toMatchObject({
       code: 'mcp_tenant_scope_denied',
       details: { key_tenant_id: 2, requested_tenant_id: 1, required_capability: 'admin.cross_tenant' },
     });

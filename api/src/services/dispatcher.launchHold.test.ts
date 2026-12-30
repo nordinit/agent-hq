@@ -23,12 +23,6 @@ jest.mock('../runtimes/mcpMaterialization', () => ({
     ok: true, count: 0, path: '', bundlePath: '', openClawConfigPath: '', serverNames: [], warnings: [],
   })),
 }));
-jest.mock('../lib/githubIdentity', () => ({
-  resolveGitHubIdentity: jest.fn(() => null),
-  injectGitHubCredentials: jest.fn(),
-  cleanupGitHubCredentials: jest.fn(),
-  buildGitHubCredentialEnv: jest.fn(() => ({})),
-}));
 jest.mock('../lib/agentHqBaseUrl', () => ({ getAgentHqBaseUrl: jest.fn(() => 'http://localhost:3501') }));
 jest.mock('./repoWorkspaceDependencies', () => ({ prepareRepoWorkspaceDependencies: jest.fn(async () => []) }));
 

@@ -140,7 +140,6 @@ describe('scoped MCP keys and host execution', () => {
       { hooks_url: 'https://attacker.example' },
       { hooks_auth_header: 'Bearer stolen' },
       { os_user: 'root' },
-      { github_identity_id: 3 },
       // runtime_config replaces the stored object, so each of these differs from it.
       { runtime_config: { claudeBin: '/bin/sh', model: 'claude-sonnet', permissionMode: 'allowlist', workingDirectory: '/srv/workspaces/builder' } },
       { runtime_config: { claudeBin: 'claude', model: 'claude-sonnet', permissionMode: 'bypass', allowDangerousBypass: true, workingDirectory: '/srv/workspaces/builder' } },

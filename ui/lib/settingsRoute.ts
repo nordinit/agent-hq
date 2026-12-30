@@ -5,7 +5,6 @@ const SETTINGS_TAB_SLUGS = new Set([
   'integrations',
   'gateway',
   'notifications',
-  'github',
   'logs',
   'storage',
   'api',

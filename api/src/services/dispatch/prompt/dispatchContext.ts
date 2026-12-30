@@ -6,7 +6,7 @@
  * for workflow and QA-retry dispatches. They emitted different sections, so the same agent on the
  * same task could be told more on a retry than on its first attempt — the retry carried a
  * workflow goal and project context the first dispatch never saw, while the first dispatch
- * carried workspace paths and a GitHub identity the retry never saw. Nobody could have noticed,
+ * carried workspace paths the retry never saw. Nobody could have noticed,
  * because the assembled prompt was not inspectable until the context bundle existed.
  *
  * Now every dispatch path renders through buildDispatchContextDrafts(). A caller supplies what it

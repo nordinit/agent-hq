@@ -142,6 +142,7 @@ export interface RuntimeRecovery {
 }
 
 export interface Agent {
+  slug?: string | null;
   project_ids?: number[];
   agent_kind?: 'managed' | 'external' | 'integration';
   oauth_selectable?: boolean;
@@ -194,8 +195,6 @@ export interface Agent {
   timeout_seconds: number | null;
   startup_grace_seconds: number | null;
   heartbeat_stale_seconds: number | null;
-  /** FK to github_identities — per-agent or shared GitHub credential (T#613). */
-  github_identity_id: number | null;
 }
 
 export interface DeleteAgentResponse {
@@ -444,7 +443,15 @@ export interface LogEntry {
   created_at: string;
 }
 
+export interface LogPage {
+  entries: LogEntry[];
+  more: boolean;
+  counts: Partial<Record<LogEntry['level'], number>>;
+}
 export interface LogParams {
+  q?: string;
+  before?: string;
+  before_id?: number;
   agent_id?: number;
   level?: string;
   from?: string;

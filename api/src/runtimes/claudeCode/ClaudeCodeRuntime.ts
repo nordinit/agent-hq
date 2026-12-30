@@ -1002,7 +1002,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     return buildAgentRuntimeEnv({
       agentConfig: config.env,
       // The profile's stored setup token first, so a credential resolved for this run outranks it.
-      injectedSecrets: { ...claudeProfileCredentialEnv(claudeConfigHome), ...(params.secretEnv ?? {}) },
+      injectedSecrets: claudeProfileCredentialEnv(claudeConfigHome),
       runIdentity: buildRunIdentityEnv(params, cwd),
       // Always pin the exact home validated for the selected opaque provider
       // reference; never let ambient process state retarget the launch.

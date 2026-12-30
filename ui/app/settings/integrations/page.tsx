@@ -1,6 +1,21 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, ChevronRight, Copy, Plus } from 'lucide-react';
+import { formatDateTime, parseDbDate } from '@/lib/date';
+import {
+  action,
+  control,
+  Notice,
+  primary,
+  Refresh,
+  SearchBox,
+  Sections,
+  SettingsHeader,
+  State,
+  surface,
+} from '@/features/settings/SettingsUI';
 import { apiFetch } from '@/lib/api/http';
 
 type Scope = { project: number; workflow: number | null };
@@ -19,6 +34,7 @@ type Entry = {
   name: string;
   slug: string;
   configured?: boolean;
+  revision?: number;
   role?: string;
   settings: Filters;
   enabled?: boolean;
@@ -56,9 +72,36 @@ const blank: Entry = {
   },
 };
 const url = '/api/v1/integrations';
-const input = 'rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 w-full';
-const button = 'rounded-lg border border-slate-600 px-3 py-2 text-sm hover:bg-slate-800';
-const panel = 'rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4';
+const input = control + ' block w-full mt-1';
+const panel = surface + ' p-4 space-y-4';
+const tabs = ['Overview', 'Access', 'Events', 'Activity'] as const;
+type Tab = (typeof tabs)[number];
+const kind = (entry: Entry) => (entry.role === 'Webhook' ? 'Webhook' : 'Connected client');
+
+function Endpoint({ value }: { value: string }) {
+  const [result, setResult] = useState('');
+  return (
+    <div className="flex items-center gap-2 rounded-lg bg-zinc-950 p-2">
+      <code className="min-w-0 flex-1 break-all text-xs">{value}</code>
+      <button
+        className={action}
+        aria-label="Copy endpoint"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            setResult('Copied');
+          } catch {
+            setResult('Copy manually');
+          }
+        }}
+      >
+        <Copy size={14} />
+        {result}
+      </button>
+    </div>
+  );
+}
+
 const labels = {
   subscribe: 'Outcomes and events to receive',
   publish: 'Permitted events to send',
@@ -89,22 +132,94 @@ const choices = {
   types: ['backend', 'frontend', 'fullstack', 'configuration', 'ops', 'pm', 'qa'],
 };
 export default function Integrations() {
-  const [data, setData] = useState<Directory>(),
-    [item, pick] = useState<Entry>(blank),
-    [notice, say] = useState('');
-  function error(e: unknown) {
-    say(e instanceof Error ? e.message : 'Could not load integrations');
-  }
-  async function load(id?: number) {
-    const d = await apiFetch<Directory>(url);
-    setData(d);
-    pick(d.integrations.find((x) => x.id === id) ?? d.integrations[0] ?? blank);
+  const router = useRouter();
+  const [data, setData] = useState<Directory>();
+  const [editing, setEditing] = useState(false);
+  const [item, pick] = useState<Entry>(blank);
+  const [tab, setTab] = useState<Tab>('Overview');
+  const [notice, say] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState('');
+  const [status, setStatus] = useState('');
+  const [accessQuery, setAccessQuery] = useState('');
+  const initial = data?.integrations.find((x) => x.id === item.id) ?? blank;
+  const dirty = editing && JSON.stringify(item) !== JSON.stringify(initial);
+  function mayLeave() {
+    return !dirty || window.confirm('Discard unsaved integration changes?');
   }
   useEffect(() => {
-    void load().catch(error);
+    if (!dirty) return;
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    const navigate = (e: MouseEvent) => {
+      if (
+        e.target instanceof Element &&
+        e.target.closest('a[href]') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !window.confirm('Discard unsaved integration changes?')
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    const changePage = (e: Event) => {
+      if (!window.confirm('Discard unsaved integration changes?')) e.preventDefault();
+    };
+    window.addEventListener('settings:navigate', changePage);
+    window.addEventListener('beforeunload', beforeUnload);
+    document.addEventListener('click', navigate, true);
+    return () => {
+      window.removeEventListener('settings:navigate', changePage);
+      window.removeEventListener('beforeunload', beforeUnload);
+      document.removeEventListener('click', navigate, true);
+    };
+  }, [dirty]);
+  function open(entry?: Entry, section: Tab = 'Overview') {
+    pick(entry ?? blank);
+    setEditing(!!entry);
+    setTab(section);
+    setAccessQuery('');
+    setError('');
+    say('');
+    const path = '/settings/integrations';
+    router.replace(entry?.id ? path + '?integration=' + entry.id : path, { scroll: false });
+  }
+  function failure(e: unknown) {
+    setError(e instanceof Error ? e.message : 'Unable to load integrations.');
+  }
+  const refresh = useCallback(async (id?: number, retryId?: number) => {
+    setBusy(true);
+    setError('');
+    say('');
+    try {
+      if (retryId) await apiFetch(url + '/deliveries/' + retryId + '/retry', { method: 'POST' });
+      const d = await apiFetch<Directory>(url);
+      setData(d);
+      const selected = d.integrations.find((x) => x.id === id);
+      if (selected) {
+        pick(selected);
+        setEditing(true);
+      }
+      if (retryId) say('Delivery queued for retry.');
+    } catch (e) {
+      failure(e);
+    } finally {
+      setBusy(false);
+    }
   }, []);
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get('integration'));
+    void refresh(id);
+  }, [refresh]);
   const s = item.settings;
   function update(changes: Partial<Filters>) {
+    setError('');
+    say('');
     pick({ ...item, settings: { ...s, ...changes } });
   }
   function checks(k: keyof typeof labels) {
@@ -157,10 +272,7 @@ export default function Integrations() {
           onChange={(e) =>
             update({
               scopes: e.target.checked
-                ? [
-                    ...s.scopes.filter((x) => workflow !== null || x.project !== project),
-                    { project, workflow },
-                  ]
+                ? [...s.scopes.filter((x) => workflow !== null || x.project !== project), { project, workflow }]
                 : s.scopes.filter((x) => !match(x)),
             })
           }
@@ -170,196 +282,383 @@ export default function Integrations() {
     );
   }
   async function save() {
-    const { id } = await apiFetch<{ id: number }>(url, { method: 'POST', body: JSON.stringify(item) });
-    await load(id);
-    say('Saved. Only events within the selected scope are allowed.');
+    setBusy(true);
+    setError('');
+    say('');
+    try {
+      const { id } = await apiFetch<{ id: number }>(url, { method: 'POST', body: JSON.stringify(item) });
+      const d = await apiFetch<Directory>(url);
+      setData(d);
+      const saved = d.integrations.find((x) => x.id === id);
+      if (!saved) throw new Error('Saved integration unavailable. Refresh the directory.');
+      open(saved, item.id ? tab : 'Access');
+      say(
+        item.id
+          ? 'Integration saved.'
+          : 'Webhook created. Select access, then configure event directions and signing.',
+      );
+    } catch (e) {
+      failure(e);
+    } finally {
+      setBusy(false);
+    }
   }
-  return (
-    <section className="max-w-6xl space-y-6 text-sm text-slate-200">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-semibold text-white">Integrations</h2>
-          <p className="text-slate-400">Manage connected clients, workflow events and delivery history.</p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            className={button}
-            onClick={() => {
-              pick(blank);
-              say('');
-            }}
-          >
+  const list =
+    data?.integrations.filter(
+      (i) =>
+        (i.name + ' ' + i.slug).toLowerCase().includes(query.trim().toLowerCase()) &&
+        (!type || type === kind(i)) &&
+        (!status || status === (i.enabled ? 'enabled' : 'disabled')),
+    ) ?? [];
+  const activity = data
+    ? [
+        ...data.history.map((r) => ({ ...r, outgoing: true })),
+        ...data.incoming.map((r) => ({ ...r, outgoing: false })),
+      ].sort((a, b) => parseDbDate(b.created_at).getTime() - parseDbDate(a.created_at).getTime())
+    : [];
+  const events = activity.filter((r) => r.integration_id === item.id);
+  const feedback = (
+    <>
+      {error && <Notice error>{error}</Notice>}
+      {notice && <Notice>{notice}</Notice>}
+    </>
+  );
+  if (!editing || !data)
+    return (
+      <div className="space-y-5">
+        <SettingsHeader
+          title="Integrations"
+          description="Manage connected clients and exchange workflow events with other services."
+        >
+          <Refresh busy={busy} onClick={() => void refresh()} />
+          <button className={primary} disabled={!data || busy} onClick={() => open(blank)}>
+            <Plus size={15} />
             New integration
           </button>
+        </SettingsHeader>
+        {feedback}
+        <div className="flex flex-wrap gap-2">
+          <SearchBox label="Search by name or key" value={query} onChange={setQuery} />
+          <select
+            className={control}
+            aria-label="Integration type"
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+          >
+            <option value="">All types</option>
+            <option>Webhook</option>
+            <option>Connected client</option>
+          </select>
+          <select
+            className={control}
+            aria-label="Integration status"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
+            <option value="">All states</option>
+            <option value="enabled">Enabled</option>
+            <option value="disabled">Disabled</option>
+          </select>
         </div>
-      </header>
-      {notice && (
-        <p role="status" className="rounded bg-slate-800 p-3">
-          {notice}
-        </p>
-      )}
-      {data && (
-        <div className="grid gap-6 md:grid-cols-[240px_minmax(0,1fr)]">
-          <nav className="space-y-2">
-            {data.integrations.map((i) => (
+        <div className={surface + ' divide-y divide-zinc-800'}>
+          {list.map((i) => {
+            const last = activity.find((r) => r.integration_id === i.id);
+            return (
               <button
                 key={i.id}
-                className={
-                  'block w-full rounded-lg px-4 py-3 text-left ' +
-                  (i.id === item.id ? 'bg-cyan-950 text-cyan-200' : 'hover:bg-slate-800')
-                }
-                onClick={() => {
-                  pick(i);
-                  say('');
-                }}
+                disabled={busy}
+                onClick={() => open(i)}
+                className="grid w-full grid-cols-[1fr_auto] items-center gap-3 px-4 py-4 text-left text-sm text-zinc-300 hover:bg-zinc-800/60 xl:grid-cols-[minmax(0,1fr)_9rem_8rem_10rem_auto]"
               >
-                {i.name}
-                <span className="block text-xs text-slate-400">
-                  {i.enabled ? (i.role === 'Webhook' ? 'Webhook' : 'Connected client') : 'Disabled'}
+                <span className="min-w-0">
+                  <strong className="block truncate font-medium text-white">{i.name}</strong>
+                  <code className="break-all text-xs text-zinc-400">{i.slug}</code>
                 </span>
+                <span>{kind(i)}</span>
+                <State
+                  tone={
+                    !i.enabled
+                      ? 'muted'
+                      : !i.configured && (i.settings.receive || i.settings.send)
+                        ? 'warn'
+                        : 'good'
+                  }
+                >
+                  {!i.enabled
+                    ? 'Disabled'
+                    : !i.configured && (i.settings.receive || i.settings.send)
+                      ? 'Key missing'
+                      : 'Enabled'}
+                </State>
+                <span className="text-xs text-zinc-400">
+                  {last ? 'Last event · ' + formatDateTime(last.created_at) : 'No recent events'}
+                </span>
+                <ChevronRight className="hidden text-zinc-500 xl:block" size={16} />
               </button>
-            ))}
-          </nav>
-          <div className="space-y-4">
-            <section className={panel}>
-              <h2 className="text-lg font-medium">{item.name || 'New integration'}</h2>
-              {item.id ? (
-                <p className="text-sm text-slate-400">
-                  {item.slug} ·{' '}
-                  {item.configured ? 'Signing key available' : 'Webhooks not configured'}
-                </p>
-              ) : (
-                <>
-                  <input
-                    className={input}
-                    placeholder="Name"
-                    value={item.name}
-                    onChange={(e) => pick({ ...item, name: e.target.value })}
-                  />
-                  <input
-                    className={input}
-                    placeholder="Unique key, e.g. inventory"
-                    value={item.slug}
-                    onChange={(e) => pick({ ...item, slug: e.target.value })}
-                  />
-                </>
-              )}
-              {item.id && item.role !== 'Webhook' && (
-                <Link className="block text-cyan-300" href={'/settings/integrations/' + item.id}>
-                  Manage client credentials and API / MCP permissions ↗
-                </Link>
-              )}
-              <div className="flex flex-wrap gap-6">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={s.receive}
-                    onChange={(e) => update({ receive: e.target.checked })}
-                  />{' '}
-                  Receive events from Agent HQ
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={s.send}
-                    onChange={(e) => update({ send: e.target.checked })}
-                  />{' '}
-                  Send events to Agent HQ
-                </label>
-              </div>
-              {(s.receive || s.send) && !item.configured && (
-                <p>
-                  Install a signing key on the host under ~/.config/agent-hq/integration-keys/
-                  {item.tenant_id ?? 'TENANT'}-{item.slug || 'KEY'}.key
-                </p>
-              )}
-            </section>
-            {(s.send || s.receive) && (
-              <section className={panel}>
-                <h2 className="font-medium">Project and workflow access</h2>
-                {data.projects
-                  .filter((p, n, a) => a.findIndex((x) => x.id === p.id) === n)
-                  .map((p) => (
-                    <details key={p.id} open={s.scopes.some((x) => x.project === p.id)}>
-                      <summary className="cursor-pointer">{p.name}</summary>
-                      <div className="pl-5">
+            );
+          })}
+          {!list.length && (
+            <p className="p-8 text-center text-sm text-zinc-400">
+              {busy
+                ? 'Loading integrations…'
+                : !data
+                  ? 'Refresh to try again.'
+                  : data.integrations.length
+                    ? 'No matching integrations.'
+                    : 'Create a webhook or connect a client to get started.'}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  const endpoint = '/integration-events/' + item.tenant_id + '/' + item.slug;
+  const term = accessQuery.trim().toLowerCase();
+  const projects = data.projects
+    .filter((p, n, a) => a.findIndex((x) => x.id === p.id) === n)
+    .filter(
+      (p) =>
+        p.name.toLowerCase().includes(term) ||
+        data.projects.some((w) => w.id === p.id && w.workflow_name?.toLowerCase().includes(term)),
+    );
+  return (
+    <div className="space-y-5 text-sm text-zinc-200">
+      <button
+        className="flex items-center gap-1 text-xs text-zinc-400 hover:text-white"
+        disabled={busy}
+        onClick={() => {
+          if (mayLeave()) open();
+        }}
+      >
+        <ArrowLeft size={14} />
+        Integrations
+      </button>
+      <SettingsHeader
+        title={item.name || 'New integration'}
+        description={
+          item.id
+            ? kind(item) + ' · ' + item.slug
+            : 'Create a webhook. You can set permissions before enabling any events.'
+        }
+      >
+        {item.id && <State tone={item.enabled ? 'good' : 'muted'}>{item.enabled ? 'Enabled' : 'Disabled'}</State>}
+        {item.id && (
+          <Refresh
+            busy={busy}
+            onClick={() => {
+              if (mayLeave()) {
+                pick(initial);
+                void refresh(item.id);
+              }
+            }}
+          />
+        )}
+      </SettingsHeader>
+      {feedback}
+      {item.id && <Sections items={tabs} current={tab} onChange={setTab} />}
+      <fieldset disabled={busy} className="min-w-0 space-y-4">
+        {!item.id ? (
+          <div className={panel}>
+            <label className="block">
+              Name
+              <input
+                className={input}
+                maxLength={100}
+                placeholder="Inventory"
+                value={item.name}
+                onChange={(e) => pick({ ...item, name: e.target.value })}
+              />
+            </label>
+            <label className="block">
+              Unique key
+              <input
+                className={input}
+                maxLength={61}
+                placeholder="inventory"
+                value={item.slug}
+                onChange={(e) => pick({ ...item, slug: e.target.value })}
+              />
+            </label>
+            <p className="text-xs text-zinc-400">
+              Start with a lowercase letter. Use 2–61 lowercase letters, digits, hyphens or underscores. This key
+              becomes part of the endpoint.
+            </p>
+          </div>
+        ) : (
+          <>
+            {tab === 'Overview' && (
+              <>
+                <section className={surface + ' divide-y divide-zinc-800'}>
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                    <span>Webhook signing key</span>
+                    <State tone={item.configured ? 'good' : 'muted'}>
+                      {item.configured ? 'Available' : 'Not configured'}
+                    </State>
+                  </div>
+                  <button
+                    onClick={() => setTab('Access')}
+                    className="flex w-full flex-wrap justify-between gap-3 p-4 hover:bg-zinc-800/50"
+                  >
+                    Project and workflow access
+                    <span className="text-amber-300">{s.scopes.length} selections →</span>
+                  </button>
+                  <button
+                    onClick={() => setTab('Events')}
+                    className="flex w-full flex-wrap justify-between gap-3 p-4 hover:bg-zinc-800/50"
+                  >
+                    Event directions
+                    <span className="text-amber-300">
+                      {s.receive ? 'From Agent HQ' : ' '}
+                      {s.send && s.receive ? ' · ' : ''}
+                      {s.send ? 'To Agent HQ' : ''}
+                      {!s.receive && !s.send ? 'Configure' : ''} →
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => setTab('Activity')}
+                    className="flex w-full flex-wrap justify-between gap-3 p-4 hover:bg-zinc-800/50"
+                  >
+                    Last event
+                    <span className="text-amber-300">
+                      {events.length ? formatDateTime(events[0].created_at) : 'No recent events'} →
+                    </span>
+                  </button>
+                </section>
+              </>
+            )}
+            {tab === 'Access' && (
+              <>
+                {item.role !== 'Webhook' && (
+                  <Link className={action} href={'/settings/integrations/' + item.id}>
+                    Manage client credentials and API / MCP permissions ↗
+                  </Link>
+                )}
+                <section className={panel}>
+                  <h3 className="font-semibold">Project and workflow access</h3>
+                  <SearchBox label="Find projects and workflows" value={accessQuery} onChange={setAccessQuery} />
+                  {!projects.length && <Notice>No projects or workflows found.</Notice>}
+                  {projects.map((p) => (
+                    <details
+                      key={p.id}
+                      className="border-t border-zinc-800 pt-3"
+                      open={!!term || s.scopes.some((x) => x.project === p.id)}
+                    >
+                      <summary className="cursor-pointer font-medium">{p.name}</summary>
+                      <div className="mt-2 border-l border-zinc-700 pl-4 text-zinc-300">
                         {scope(p.id, null, 'All workflows, including future workflows')}
                         {data.projects
-                          .filter((x) => x.id === p.id && x.workflow !== null)
-                          .map((x) => scope(p.id, x.workflow, x.workflow_name))}
+                          .filter(
+                            (w) =>
+                              w.id === p.id &&
+                              w.workflow !== null &&
+                              (p.name.toLowerCase().includes(term) ||
+                                w.workflow_name?.toLowerCase().includes(term)),
+                          )
+                          .map((w) => scope(p.id, w.workflow, w.workflow_name))}
                       </div>
                     </details>
                   ))}
-                {checks('types')}
-              </section>
+                </section>
+                <section className={panel}>{checks('types')}</section>
+              </>
             )}
-            {s.receive && (
-              <section className={panel}>
-                <label>
-                  Webhook URL
-                  <input
-                    className={input}
-                    value={s.url}
-                    onChange={(e) => update({ url: e.target.value })}
-                  />
-                </label>
-                {checks('subscribe')}
-                {checks('fields')}
-              </section>
+            {tab === 'Events' && (
+              <>
+                <section className={panel}>
+                  <h3 className="font-semibold">Event directions</h3>
+                  <label className="block">
+                    <input
+                      type="checkbox"
+                      checked={s.receive}
+                      onChange={(e) => update({ receive: e.target.checked })}
+                    />{' '}
+                    Agent HQ → {item.name}
+                  </label>
+                  <label className="block">
+                    <input type="checkbox" checked={s.send} onChange={(e) => update({ send: e.target.checked })} />{' '}
+                    {item.name} → Agent HQ
+                  </label>
+                  {!item.configured && (
+                    <p className="break-all text-xs text-amber-300">
+                      Install the host signing key at ~/.config/agent-hq/integration-keys/{item.tenant_id}-
+                      {item.slug}.key before enabling events.
+                    </p>
+                  )}
+                  {(s.receive || s.send) && !s.scopes.length && (
+                    <button onClick={() => setTab('Access')} className="text-amber-300">
+                      Select a project or workflow in Access →
+                    </button>
+                  )}
+                </section>
+                {s.receive && (
+                  <section className={panel}>
+                    <h3 className="font-semibold">From Agent HQ</h3>
+                    <label className="block">
+                      Webhook URL
+                      <input
+                        type="url"
+                        className={input}
+                        value={s.url}
+                        onChange={(e) => update({ url: e.target.value })}
+                      />
+                    </label>
+                    {checks('subscribe')}
+                    {checks('fields')}
+                  </section>
+                )}
+                {s.send && (
+                  <section className={panel}>
+                    <h3 className="font-semibold">To Agent HQ · POST to this path on your API host</h3>
+                    <Endpoint key={endpoint} value={endpoint} />
+                    {checks('publish')}
+                  </section>
+                )}
+              </>
             )}
-            {s.send && (
-              <section className={panel}>
-                <p>
-                  POST /integration-events/{item.tenant_id}/{item.slug}
-                </p>
-                {checks('publish')}
-              </section>
-            )}
-            <button
-              className="rounded-lg bg-cyan-300 px-4 py-2 font-semibold text-slate-950"
-              onClick={() => void save().catch(error)}
-            >
-              Save integration
-            </button>
-            {item.id && (
-              <section className={panel}>
-                <div className="flex items-center justify-between">
-                  <h2>Event activity</h2>
-                  <button className={button} onClick={() => void load(item.id).catch(error)}>
-                    Refresh
-                  </button>
-                </div>
-                {(['history', 'incoming'] as const).map((k) => (
-                  <div key={k}>
-                    <h3 className="text-slate-400">{k === 'history' ? 'From Agent HQ' : 'To Agent HQ'}</h3>
-                    {data[k]
-                      .filter((x) => x.integration_id === item.id)
-                      .map((r) => (
-                        <div className="border-b border-slate-800 py-2" key={r.id}>
-                          #{r.task_id} · {r.event_name} · {r.state}{' '}
-                          {r.attempts !== undefined && ' · attempts ' + r.attempts}{' '}
-                          <small>{new Date(r.created_at).toLocaleString()}</small> {r.last_error}{' '}
-                          {r.state === 'failed' && k === 'history' && (
-                            <button
-                              className={button}
-                              onClick={() =>
-                                void apiFetch(url + '/deliveries/' + r.id + '/retry', { method: 'POST' })
-                                  .then(() => load(item.id))
-                                  .catch(error)
-                              }
-                            >
-                              Retry
-                            </button>
-                          )}
-                        </div>
-                      ))}
+            {tab === 'Activity' && (
+              <section className={surface + ' divide-y divide-zinc-800'}>
+                {!events.length && <p className="p-6 text-center text-zinc-400">No recent events.</p>}
+                {events.map((r) => (
+                  <div key={String(r.outgoing) + r.id} className="space-y-2 p-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="break-all font-medium">{r.event_name}</span>
+                      <State tone={r.state === 'failed' ? 'bad' : 'muted'}>{r.state}</State>
+                      {r.outgoing && r.state === 'failed' && (
+                        <button
+                          className={action}
+                          disabled={dirty || !item.enabled}
+                          onClick={() => void refresh(item.id, r.id)}
+                        >
+                          Retry
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-zinc-400">
+                      {r.outgoing ? 'From' : 'To'} Agent HQ · Task #{r.task_id} · {formatDateTime(r.created_at)}
+                      {r.attempts !== undefined ? ' · Attempts ' + r.attempts : ''}
+                    </p>
+                    {r.last_error && <p className="break-words text-xs text-rose-300">{r.last_error}</p>}
                   </div>
                 ))}
               </section>
             )}
-          </div>
+          </>
+        )}
+      </fieldset>
+      {(!item.id || dirty) && (
+        <div className="sticky bottom-2 flex flex-wrap items-center justify-end gap-3 rounded-xl border border-zinc-700 bg-zinc-900 p-3 shadow-xl">
+          {dirty && <span className="mr-auto text-xs text-amber-300">Unsaved changes</span>}
+          <button className={action} disabled={busy} onClick={() => (item.id ? pick(initial) : open())}>
+            {item.id ? 'Discard' : 'Cancel'}
+          </button>
+          <button
+            className={primary}
+            disabled={busy || !item.name.trim() || !item.slug.trim()}
+            onClick={() => void save()}
+          >
+            {item.id ? 'Save integration' : 'Create webhook'}
+          </button>
         </div>
       )}
-    </section>
+    </div>
   );
 }

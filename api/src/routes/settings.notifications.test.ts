@@ -129,6 +129,10 @@ describe('settings notification preferences', () => {
       expect(pageTwo.records[0]).toEqual(expect.objectContaining({ id: first.id, title: '🔵 First' }));
       expect(pageTwo.pagination.next_cursor).toBeNull();
       expect(pageTwo.unread_count).toBe(2);
+      await db.run("INSERT INTO notification_deliveries (notification_id,outlet,state,last_error) VALUES (?,'telegram','pending','timeout')", first.id);
+      const filtered = await (await fetch(`${baseUrl}/api/v1/settings/notifications?limit=1&q=FIRST&channel=agent_hq&delivery=error`)).json() as typeof pageTwo;
+      expect(filtered.records).toMatchObject([{id:first.id, delivery:{last_error:'timeout'}}]);
+      expect(filtered.pagination.next_cursor).toBeNull();
     } finally {
       await stopTestServer(server);
     }

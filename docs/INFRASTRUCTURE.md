@@ -193,7 +193,6 @@ All routes are under `api/src/routes/`.
 | `chat.ts` | `/api/v1/chat` | Chat send/abort, transcripts, attachments, WebSocket proxy |
 | `dispatch.ts` | `/api/v1/dispatch` | Manual trigger, reconcile, status, log |
 | `external-task-events.ts` | `/api/v1/external` | Workflow events from trusted external systems |
-| `github-identities.ts` | `/api/v1/github-identities` | GitHub credential CRUD |
 | `instances.ts` | `/api/v1/instances` | Lifecycle: start, check-in, complete, stop |
 | `logs.ts` | `/api/v1/logs` | System log viewer |
 | `mcp-servers.ts` | `/api/v1/mcp-servers` | External MCP server registry and agent assignments |
@@ -227,7 +226,7 @@ and the health check at `/health`.
 ### 7.1 agents
 One row per agent identity and its execution configuration.
 
-Key fields: id, tenant_id, project_id, name, role, session_key, workspace_path, status, runtime_type, runtime_config, Remote Gateway URL (`hooks_url` compatibility column), Remote Gateway Auth Header (`hooks_auth_header` compatibility column), github_identity_id, model, preferred_provider, dispatch_mode, job_instructions, skill_names, enabled, timeout_seconds, os_user. The legacy `schedule` column is internal/deprecated; recurring task series own scheduling.
+Key fields: id, tenant_id, project_id, name, role, session_key, workspace_path, status, runtime_type, runtime_config, Remote Gateway URL (`hooks_url` compatibility column), Remote Gateway Auth Header (`hooks_auth_header` compatibility column), model, preferred_provider, dispatch_mode, job_instructions, skill_names, enabled, timeout_seconds, os_user. The legacy `schedule` column is internal/deprecated; recurring task series own scheduling.
 
 Legacy/internal compatibility: older databases may still retain `agents.job_title` and `agents.workflow_id`, but new agent configuration must not use them. Agents belong to projects; workflow-specific dispatch is configured with `workflow_task_routing_rules` using project/workflow or workflow type + task type + status → agent.
 
@@ -283,7 +282,7 @@ A successful launch leaves the streak intact. Accepted agent outcomes and status
 See [metrics-legacy-consumers.md](metrics-legacy-consumers.md) for the removed v1 telemetry API.
 
 ### 7.6 Supporting tables
-tenants, projects, workflows, workflow types and their statuses/outcomes/task types/relationship types, task_field_schemas, task_notes, task_history, task_relationships, task_dependencies, task_attachments, project_files, workflow_files, recurring_task_series, recurring_task_runs, teams, team_members, provider_config, provider_connections, github_identities, tools, agent_tool_assignments, mcp_servers, agent_mcp_assignments, agent_mcp_capability_policies, mcp_api_keys, mcp_oauth_*, skills, app_settings, notification_records, security_events, dispatch_log.
+tenants, projects, workflows, workflow types and their statuses/outcomes/task types/relationship types, task_field_schemas, task_notes, task_history, task_relationships, task_dependencies, task_attachments, project_files, workflow_files, recurring_task_series, recurring_task_runs, teams, team_members, provider_config, provider_connections, tools, agent_tool_assignments, mcp_servers, agent_mcp_assignments, agent_mcp_capability_policies, mcp_api_keys, mcp_oauth_*, skills, app_settings, notification_records, security_events, dispatch_log.
 
 `agent_mcp_sync_queue`, `agent_mcp_reconciliation`, `agent_mcp_recovery` and `agent_mcp_recovery_tasks` track an agent's MCP configuration reaching its runtime gateway (only OpenClaw agents are enqueued). Migration 50 renamed them from `openclaw_mcp_*`.
 
@@ -292,7 +291,7 @@ Migration 51 groups the tables into schemas. Application SQL keeps naming tables
 
 | Schema | Holds |
 |---|---|
-| `core` | tenants, projects and their files and audit log, app settings, providers, GitHub identities, security events |
+| `core` | tenants, projects and their files and audit log, app settings, providers, security events |
 | `agents` | agents, teams, tools, skills, MCP servers and assignments, `agent_mcp_*` sync and recovery |
 | `workflow` | workflows, workflow types, statuses, transitions, requirements, routing rules and configuration, task field schemas |
 | `tasks` | tasks, history, notes, events, relationships, dependencies, recurring series and runs, external event mappings and receipts |
@@ -404,15 +403,10 @@ reconciler, owns scheduled task creation.
 
 ---
 
-## 11. GitHub identity management
+## 11. Git access
 
-`github_identities` holds fine-grained GitHub tokens per lane (for example dev, qa, release,
-shared). An agent uses its own identity (`agents.github_identity_id`), or else the first enabled
-`shared` identity. `injectGitHubCredentials()` writes the token and git config into the task
-workspace. Which delivery paths reach the agent depends on the runtime; see
-[github-identity-runtime-support.md](github-identity-runtime-support.md).
-
----
+Configure Git author information and repository authentication on the execution host.
+Agent HQ uses the runtime’s Git setup for clones and worktrees.
 
 ## 12. CI and releases
 

@@ -44,7 +44,7 @@ export async function resourceSnapshot(db: Db, tenantId: number, kind: Executabl
     // A hosted MCP server is approved by its URL and headers; a stdio server by its command line, as
     // before, so adding hosted servers left every stdio revision's digest unchanged.
     const hosted = kind === 'mcp_server' && isHostedMcpTransport(row.transport);
-    const fields: Record<ExecutableKind, string[]> = { tool: ['name', 'slug', 'description', 'implementation_type', 'implementation_body', 'input_schema', 'permissions', 'tags'], mcp_server: hosted ? ['name', 'slug', 'transport', 'url', 'headers', 'forward_run_identity'] : ['name', 'slug', 'transport', 'command', 'args', 'env', 'cwd'], agent_runtime: ['name', 'role', 'model', 'preferred_provider', 'runtime_type', 'runtime_config', 'workspace_path', 'hooks_url', 'hooks_auth_header', 'os_user', 'github_identity_id', 'provider_connection_id', 'job_instructions', 'skill_names'], workflow_setup: ['repo_path', 'repo_url', 'repo_access_mode', 'environment_setup'] };
+    const fields: Record<ExecutableKind, string[]> = { tool: ['name', 'slug', 'description', 'implementation_type', 'implementation_body', 'input_schema', 'permissions', 'tags'], mcp_server: hosted ? ['name', 'slug', 'transport', 'url', 'headers', 'forward_run_identity'] : ['name', 'slug', 'transport', 'command', 'args', 'env', 'cwd'], agent_runtime: ['name', 'role', 'model', 'preferred_provider', 'runtime_type', 'runtime_config', 'workspace_path', 'hooks_url', 'hooks_auth_header', 'os_user', 'provider_connection_id', 'job_instructions', 'skill_names'], workflow_setup: ['repo_path', 'repo_url', 'repo_access_mode', 'environment_setup'] };
     const jsonFields = new Set(['args', 'env', 'headers', 'input_schema', 'tags', 'runtime_config', 'skill_names', 'environment_setup']);
     const snapshot = Object.fromEntries(fields[kind].map(k => [k, jsonFields.has(k) ? decode(row[k] ?? null) : row[k] ?? null]));
     if (kind === 'agent_runtime') {
@@ -54,13 +54,12 @@ export async function resourceSnapshot(db: Db, tenantId: number, kind: Executabl
         const skills = skillNames.length ? await db.all(`SELECT id,name,content FROM skills WHERE tenant_id=? AND name=ANY(?::text[]) ORDER BY name`, tenantId, skillNames) : [];
         const files = skillNames.length ? await db.all(`SELECT s.name,f.path,f.content FROM skill_files f JOIN skills s ON s.id=f.skill_id AND s.tenant_id=f.tenant_id WHERE s.tenant_id=? AND s.name=ANY(?::text[]) ORDER BY s.name,f.path`, tenantId, skillNames) : [];
         const credentialReferences = [];
-        for (const [field, table] of [['provider_connection_id', 'provider_connections'], ['github_identity_id', 'github_identities']] as const)
-            if (row[field]) {
-                const reference = await db.get<Record<string, any>>(`SELECT * FROM ${table} WHERE id=? AND tenant_id=?`, row[field], tenantId);
-                if (!reference)
-                    throw new ExecutionDenied('Execution credential reference is outside this tenant or missing.');
-                credentialReferences.push({ kind: table, id: row[field], version: executableDigest(reference) });
-            }
+        if (row.provider_connection_id) {
+            const reference = await db.get<Record<string, any>>('SELECT * FROM provider_connections WHERE id=? AND tenant_id=?', row.provider_connection_id, tenantId);
+            if (!reference)
+                throw new ExecutionDenied('Execution credential reference is outside this tenant or missing.');
+            credentialReferences.push({ kind: 'provider_connections', id: row.provider_connection_id, version: executableDigest(reference) });
+        }
         snapshot.referenced_content = { teams, skills, skill_files: files, credential_references: credentialReferences };
         if (JSON.stringify(snapshot).length > 2 * 1024 * 1024)
             throw new ExecutionDenied('Execution profile exceeds the 2 MiB review budget.');

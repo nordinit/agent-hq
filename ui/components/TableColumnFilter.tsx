@@ -23,6 +23,7 @@ export function uniqueColumnOptions(options: ColumnFilterOption[]): ColumnFilter
 const MENU_GAP = 4;
 const VIEWPORT_MARGIN = 8;
 const MENU_MAX_HEIGHT = 288;
+const MENU_MIN_WIDTH = 190;
 
 /**
  * Places the menu in viewport coordinates next to its trigger. The menu is portaled to <body> so
@@ -34,17 +35,20 @@ function computeMenuStyle(trigger: DOMRect, align: 'left' | 'right' | 'center'):
   const openUp = spaceBelow < Math.min(MENU_MAX_HEIGHT, 200) && spaceAbove > spaceBelow;
   const style: CSSProperties = {
     position: 'fixed',
+    minWidth: MENU_MIN_WIDTH,
     maxHeight: Math.max(120, Math.min(MENU_MAX_HEIGHT, openUp ? spaceAbove : spaceBelow)),
   };
   if (openUp) style.bottom = window.innerHeight - trigger.top + MENU_GAP;
   else style.top = trigger.bottom + MENU_GAP;
   if (align === 'right') {
-    style.right = Math.max(VIEWPORT_MARGIN, window.innerWidth - trigger.right);
+    style.right = Math.max(VIEWPORT_MARGIN, Math.min(window.innerWidth - trigger.right, window.innerWidth - MENU_MIN_WIDTH - VIEWPORT_MARGIN));
+    style.maxWidth = window.innerWidth - style.right - VIEWPORT_MARGIN;
   } else if (align === 'center') {
     style.left = trigger.left + trigger.width / 2;
     style.transform = 'translateX(-50%)';
   } else {
-    style.left = Math.max(VIEWPORT_MARGIN, trigger.left);
+    style.left = Math.max(VIEWPORT_MARGIN, Math.min(trigger.left, window.innerWidth - MENU_MIN_WIDTH - VIEWPORT_MARGIN));
+    style.maxWidth = window.innerWidth - style.left - VIEWPORT_MARGIN;
   }
   return style;
 }
@@ -129,7 +133,7 @@ export function TableColumnFilter({
         <div
           ref={menuRef}
           style={menuStyle}
-          className="z-[65] flex min-w-[190px] flex-col rounded-lg border border-slate-700 bg-slate-950 p-2 text-left normal-case tracking-normal shadow-xl"
+          className="z-[65] flex flex-col rounded-lg border border-slate-700 bg-slate-950 p-2 text-left normal-case tracking-normal shadow-xl"
         >
           <div className="mb-2 flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
             <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Filter</span>

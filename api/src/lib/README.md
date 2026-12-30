@@ -19,7 +19,6 @@ Use this directory for:
 | `gatewayHealth.ts` | Gateway health probe helper. |
 | `gatewayPair.ts` | Gateway pairing helper. |
 | `gatewaySettings.ts` | Shared gateway-settings persistence helper. |
-| `githubIdentity.ts` | GitHub credential injection and identity resolution. |
 | `jsonRequestErrors.ts` | Generic Express JSON error helper. |
 | `mcpApiAuth.ts` | MCP API auth and actor resolution helper. |
 | `openclawAutoPair.ts` | Recognizes OpenClaw gateway pairing-required refusals. |

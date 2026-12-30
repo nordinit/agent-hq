@@ -1,9 +1,7 @@
 import { apiFetch } from './http';
-import type { CompletedRecentResponse, DashboardStats, LogEntry, LogParams } from './types';
+import type { CompletedRecentResponse, DashboardStats, LogEntry, LogPage, LogParams } from './types';
 
-export const observabilityClient = {
-// Logs
-getLogs: (params?: LogParams) => {
+function logQuery(params?: LogParams) {
   const qs = new URLSearchParams();
   if (params?.agent_id) qs.set('agent_id', String(params.agent_id));
   if (params?.level) qs.set('level', params.level);
@@ -11,8 +9,23 @@ getLogs: (params?: LogParams) => {
   if (params?.to) qs.set('to', params.to);
   if (params?.limit) qs.set('limit', String(params.limit));
   if (params?.instance_id) qs.set('instance_id', String(params.instance_id));
-  const query = qs.toString();
+  if (params?.q) qs.set('q', params.q);
+  if (params?.before && params.before_id) {
+    qs.set('before', params.before);
+    qs.set('before_id', String(params.before_id));
+  }
+  return qs;
+}
+
+export const observabilityClient = {
+getLogs: (params?: LogParams) => {
+  const query = logQuery(params).toString();
   return apiFetch<LogEntry[]>(`/api/v1/logs${query ? `?${query}` : ''}`);
+},
+getLogPage: (params: LogParams) => {
+  const qs = logQuery(params);
+  qs.set('page', '1');
+  return apiFetch<LogPage>(`/api/v1/logs?${qs}`);
 },
 // Stats
 getStats: (projectId?: number | null, signal?: AbortSignal) => {

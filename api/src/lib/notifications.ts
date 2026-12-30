@@ -131,31 +131,34 @@ function parseNotificationCursor(cursor?: string | null): { createdAt: string; i
 export async function listNotificationRecordsPage(
   db: Db,
   tenantId: number,
-  options: { limit?: number; cursor?: string | null } = {},
+  options: { limit?: number; cursor?: string | null; search?: string; channel?: string; delivery?: string } = {},
 ): Promise<NotificationPage> {
   const limit = options.limit ?? 50;
   const safeLimit = Math.max(1, Math.min(200, Number.isFinite(limit) ? Math.floor(limit) : 50));
   const parsedCursor = parseNotificationCursor(options.cursor);
   const pageSize = safeLimit + 1;
-  const records = parsedCursor
-    ? await db.all(`
-      SELECT *
-      FROM notification_records
-      WHERE tenant_id = ?
-        AND (
-          created_at < ?
-          OR (created_at = ? AND id < ?)
-        )
-      ORDER BY created_at DESC, id DESC
-      LIMIT ?
-    `, tenantId, parsedCursor.createdAt, parsedCursor.createdAt, parsedCursor.id, pageSize) as NotificationRecord[]
-    : await db.all(`
-      SELECT *
-      FROM notification_records
-      WHERE tenant_id = ?
-      ORDER BY created_at DESC, id DESC
-      LIMIT ?
-    `, tenantId, pageSize) as NotificationRecord[];
+  const where = ['n.tenant_id = ?'];
+  const values: (string | number)[] = [tenantId];
+  if (parsedCursor) {
+    where.push('(n.created_at, n.id) < (?, ?)');
+    values.push(parsedCursor.createdAt, parsedCursor.id);
+  }
+  if (options.search?.trim()) {
+    where.push("strpos(lower(n.title || ' ' || n.body), lower(?)) > 0");
+    values.push(options.search.trim());
+  }
+  if (options.channel) {
+    where.push("COALESCE(n.outlet, 'agent_hq') = ?");
+    values.push(options.channel);
+  }
+  if (options.delivery) {
+    const match = options.delivery === 'error' ? 'd.last_error IS NOT NULL' : 'd.state = ?';
+    where.push(`EXISTS (SELECT 1 FROM notification_deliveries d WHERE d.notification_id=n.id AND ${match})`);
+    if (options.delivery !== 'error') values.push(options.delivery);
+  }
+  const records = await db.all<NotificationRecord>(`
+    SELECT n.* FROM notification_records n WHERE ${where.join(' AND ')}
+    ORDER BY n.created_at DESC, n.id DESC LIMIT ?`, ...values, pageSize);
 
   const ids = records.map(record => record.id);
   if (ids.length) {

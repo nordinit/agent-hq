@@ -81,7 +81,7 @@ export function CanvasDndProvider({
   /** Fired when an agent chip is released on a status node. */
   onAssign: (agentId: number, agentName: string, status: string) => void;
   onDragMove: (delta: { x: number; y: number } | null) => void;
-  onDragStart: (from: string) => void;
+  onDragStart: (from: string | null) => void;
   onDragCancel: () => void;
 }) {
   const [dragging, setDragging] = useState<CanvasDragData | null>(null);
@@ -114,7 +114,7 @@ export function CanvasDndProvider({
       onDragStart={(event) => {
         const data = event.active.data.current as CanvasDragData | undefined;
         setDragging(data ?? null);
-        if (data?.type === 'connect') onDragStart(data.from);
+        onDragStart(data?.type === 'connect' ? data.from : null);
       }}
       onDragMove={(event: DragMoveEvent) => onDragMove(event.delta)}
       onDragEnd={handleEnd}
@@ -144,7 +144,7 @@ export function CanvasDndProvider({
  * those chips into drag handles and, because dnd-kit suppresses the click that follows a drag,
  * silently break their own selection.
  */
-export function ConnectHandle({ statusId, x, y }: { statusId: string; x: number; y: number }) {
+export function ConnectHandle({ statusId, x, y, dimmed }: { statusId: string; x: number; y: number; dimmed?: boolean }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `connect-${statusId}`,
     data: { type: 'connect', from: statusId } satisfies ConnectDragData,
@@ -162,7 +162,7 @@ export function ConnectHandle({ statusId, x, y }: { statusId: string; x: number;
           ? 'border-amber-400 bg-amber-400'
           : 'border-slate-600 bg-slate-800 hover:border-amber-400 hover:bg-amber-500/30'
       }`}
-      style={{ left: x - 8, top: y - 8 }}
+      style={{ left: x - 8, top: y - 8, opacity: dimmed ? 0.25 : 1 }}
       title={`Drag from ${statusId} to another status to add a transition`}
       aria-label={`Add a transition from ${statusId}`}
     >

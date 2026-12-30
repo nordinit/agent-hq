@@ -1018,7 +1018,6 @@ export class CodexRuntime implements AgentRuntime {
     // managed CODEX_HOME or forge Agent HQ run identity.
     return buildAgentRuntimeEnv({
       agentConfig: config.env,
-      injectedSecrets: params.secretEnv,
       runIdentity: buildRunIdentityEnv(params, cwd),
       adapterOwned: { CODEX_HOME: codexHome },
     });

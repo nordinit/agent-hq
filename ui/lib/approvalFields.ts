@@ -34,7 +34,6 @@ const FIELDS: Record<string, (ctx: FieldContext) => FieldGuide> = {
   hooks_url: ctx => ({ what: 'The address Agent HQ sends this agent’s events to.', why: 'Task data is sent to this address.', where: agentPage(ctx) }),
   hooks_auth_header: ctx => ({ what: 'The secret Agent HQ sends with those events.', why: 'Whoever holds it can pose as Agent HQ to that address.', where: agentPage(ctx) }),
   os_user: ctx => ({ what: 'The user account on this machine that the agent’s commands run as.', why: 'It decides which files and logins the agent can reach.', where: agentPage(ctx) }),
-  github_identity_id: ctx => ({ what: 'The GitHub account the agent uses to push code and open pull requests.', why: 'The agent acts on GitHub as that account.', where: agentPage(ctx) }),
   provider_connection_id: ctx => ({ what: 'The model login or API key the agent’s runtime uses.', why: 'The agent’s work runs on, and is billed to, that login.', where: agentPage(ctx) }),
   job_instructions: ctx => ({ what: 'The standing instructions the agent receives with every task.', why: 'They decide what the agent does.', where: agentPage(ctx) }),
   skill_names: ctx => ({ what: 'The skills the agent is given: instructions it can load when a task needs them.', why: 'Each skill adds to what the agent is told to do.', where: agentPage(ctx) }),
@@ -70,11 +69,10 @@ export function fieldGuide(change: ProfileChange, ctx: FieldContext): FieldGuide
     return { what: 'A team the agent belongs to: its goal, charter and shared skills, which every member is given.', why: 'It is part of what the agent is told to do.', where: { label: 'The team’s page', href: `/teams/${encodeURIComponent(key)}` } };
   }
   if (kind === 'credentials') {
-    const github = key.startsWith('github_identities');
     return {
-      what: github ? 'The saved GitHub account record the agent uses.' : 'The saved model login or API key record the agent uses.',
+      what: 'The saved model login or API key record the agent uses.',
       why: 'Its saved record changed, for example when it was checked again. The secret itself is never shown here.',
-      where: github ? { label: 'Settings → GitHub', href: '/settings/github' } : { label: 'Settings → Providers', href: '/settings/providers' },
+      where: { label: 'Settings → Providers', href: '/settings/providers' },
     };
   }
   if (kind === 'files') {

@@ -573,7 +573,7 @@ export function ExternalEventsRoutingSection({
   return (
     <div className="space-y-4">
       <SectionHeader
-        label="Workflow Events"
+        label="Events"
         help="Workflow events from Agent HQ runtime or trusted external systems map lifecycle signals to Agent HQ workflow actions such as posting outcomes, setting statuses, or ignoring events."
         actions={(
           <>

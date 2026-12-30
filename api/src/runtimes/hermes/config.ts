@@ -153,8 +153,7 @@ export function validateHermesRuntimeConfig(
     }
     // Matches the Claude Code and Codex validators. Hermes previously accepted
     // any key here, so the guard everyone assumed was universal held on two of
-    // the three local runtimes. Credentials for a run arrive as
-    // DispatchParams.secretEnv, which never touches stored config.
+    // the three local runtimes.
     //
     // Only the values buildEnv() owns are reserved, not the whole HERMES_
     // namespace: tuning variables like HERMES_LOG_LEVEL are a legitimate thing

@@ -44,8 +44,6 @@ export interface ApprovalScope {
   teams?: Iterable<number>;
   /** Agents that launch with these provider connections. */
   providerConnections?: Iterable<number>;
-  /** Agents that launch with these GitHub identities. */
-  githubIdentities?: Iterable<number>;
 }
 
 export interface ApprovalResult {
@@ -99,10 +97,9 @@ export async function agentsInScope(db: Db, tenantId: number, scope: ApprovalSco
     );
     for (const member of members) found.add(Number(member.agent_id));
   }
-  for (const [column, values] of [['provider_connection_id', scope.providerConnections], ['github_identity_id', scope.githubIdentities]] as const) {
-    const wanted = ids(values);
-    if (wanted.length === 0) continue;
-    const agents = await db.all<{ id: number }>(`SELECT id FROM agents WHERE tenant_id = ? AND ${column} = ANY(?::bigint[])`, tenantId, wanted);
+  const wanted = ids(scope.providerConnections);
+  if (wanted.length > 0) {
+    const agents = await db.all<{ id: number }>('SELECT id FROM agents WHERE tenant_id = ? AND provider_connection_id = ANY(?::bigint[])', tenantId, wanted);
     for (const agent of agents) found.add(Number(agent.id));
   }
   return [...found];

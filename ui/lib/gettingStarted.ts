@@ -185,7 +185,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'Task Routing',
         selectors: [target('routing-tabs')],
         title: 'Trace the assignment on the graph',
-        description: 'Filter by project, workflow type, and workflow. The graph marks disabled assignment rules. If a matching agent lacks launch approval, routing can try the next eligible agent. Automatic Transitions map outcomes to statuses. Gate Requirements can warn or block when evidence is missing. Workflow Events handle outside updates, and Agent Contract supplies instructions for the run.',
+        description: 'Filter by project, workflow type, and workflow. The graph marks disabled assignment rules. If a matching agent lacks launch approval, routing can try the next eligible agent. Automatic Transitions map outcomes to statuses. Gate Requirements can warn or block when evidence is missing. Select a status to highlight its direct connections. Events handle outside updates, and Agent Contract supplies instructions for the run.',
       },
       {
         id: 'model-routing',
@@ -273,7 +273,7 @@ export const GETTING_STARTED_PARTS: GettingStartedPart[] = [
         pageLabel: 'Settings',
         selectors: [target('settings-tabs')],
         title: 'Find the settings behind a failure',
-        description: 'If a run reports a signed-out runtime, check the CLI login on the execution host. For OpenClaw, check the gateway and provider connection. Settings also holds notifications, GitHub credentials, logs, and display preferences.',
+        description: 'If a run reports a signed-out runtime, check the CLI login on the execution host. For OpenClaw, check the gateway and provider connection. Settings also holds notifications, logs, and display preferences.',
       },
       {
         id: 'run-diagnostics',

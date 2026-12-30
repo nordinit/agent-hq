@@ -5,9 +5,8 @@ export function agentTrustBearingFieldInPatch(body: Record<string, unknown>): st
 /**
  * Agent fields that decide what runs on this host, where it runs, and with which credentials:
  * the working directory (also the artifacts API root), the runtime driver, the remote gateway
- * URL and the auth header sent to it, the OS user whose home task checkouts live in, and the
- * GitHub identity injected into runs. project agent management edits what an agent is told to
- * do; these decide what it is allowed to do, so a scoped key may send them only unchanged.
+ * URL and the auth header sent to it, and the OS user whose home task checkouts live in.
+ * A project-scoped key may send these fields only unchanged.
  */
 export const AGENT_HOST_EXECUTION_FIELDS = [
     'workspace_path',
@@ -15,7 +14,6 @@ export const AGENT_HOST_EXECUTION_FIELDS = [
     'hooks_url',
     'hooks_auth_header',
     'os_user',
-    'github_identity_id',
 ] as const;
 /**
  * The runtime_config keys a scoped key may change: model and effort selection, prompt suffix,

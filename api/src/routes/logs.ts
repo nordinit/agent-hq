@@ -29,16 +29,16 @@ router.get('/', async (req: Request, res: Response) => {
       conditions.push('l.agent_id = ?');
       params.push(Number(agent_id));
     }
-    if (level) {
-      conditions.push('l.level = ?');
-      params.push(level);
+    if (typeof req.query.q === 'string' && req.query.q.trim()) {
+      conditions.push('strpos(lower(l.message), lower(?)) > 0');
+      params.push(req.query.q.trim());
     }
     if (from) {
-      conditions.push('l.created_at >= ?');
+      conditions.push('l.created_at::timestamptz >= ?::timestamptz');
       params.push(from);
     }
     if (to) {
-      conditions.push('l.created_at <= ?');
+      conditions.push('l.created_at::timestamptz <= ?::timestamptz');
       params.push(to);
     }
     if (instance_id) {
@@ -46,19 +46,43 @@ router.get('/', async (req: Request, res: Response) => {
       params.push(Number(instance_id));
     }
 
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const limitClause = `LIMIT ${Math.min(parseInt(limit ?? '100'), 500)}`;
-
+    const page = req.query.page === '1';
+    const size = Number(limit ?? 100);
+    const cursor = req.query.before_id;
+    if (![size, ...[agent_id, instance_id, cursor].filter(v => v !== undefined).map(Number)].every(n => Number.isSafeInteger(n) && n > 0)
+      || [from, to].some(t => t && !Number.isFinite(Date.parse(t)))) {
+      return res.status(400).json({ error: 'Invalid log filter or page size' });
+    }
+    const take = Math.min(size, 500);
+    const counts = page && !cursor ? await db.all<{level: string; total: number}>(`
+      SELECT l.level, count(*)::integer AS total FROM logs l
+      WHERE ${conditions.join(' AND ')} GROUP BY l.level`, ...params) : [];
+    if (level) {
+      conditions.push('l.level = ?');
+      params.push(level);
+    }
+    if (cursor) {
+      const before = req.query.before;
+      if (typeof before !== 'string' || !Number.isFinite(Date.parse(before))) {
+        return res.status(400).json({ error: 'Invalid log cursor' });
+      }
+      conditions.push('(l.created_at::timestamptz, l.id) < (?::timestamptz, ?)');
+      params.push(before, Number(cursor));
+    }
     const logs = await db.all(`
       SELECT l.*, a.name as agent_name
       FROM logs l
       LEFT JOIN agents a ON a.id = l.agent_id
-      ${where}
-      ORDER BY l.created_at DESC
-      ${limitClause}
-    `, ...params);
-
-    res.json(logs);
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY l.created_at::timestamptz DESC, l.id DESC
+      LIMIT ?
+    `, ...params, take + Number(page));
+    if (!page) return res.json(logs);
+    res.json({
+      entries: logs.slice(0, take),
+      more: logs.length > take,
+      counts: Object.fromEntries(counts.map(row => [row.level, row.total])),
+    });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }

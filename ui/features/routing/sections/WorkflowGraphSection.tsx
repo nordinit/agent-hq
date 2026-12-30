@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { graphFocus } from '@/lib/workflowGraphFocus';
 import { graphFindings } from '@/lib/workflowGraphFindings';
 import { metricsScopeQuery } from '@/lib/metricsPresentation';
 import { api, type Agent, type HistoricalTrace, type HypotheticalTrace, type WorkflowGraph, type WorkflowGraphEdge, type WorkflowGraphNode } from '@/lib/api';
@@ -165,6 +166,15 @@ export default function WorkflowGraphSection({
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setSelection(null); }, [projectId, workflowId, workflowType, taskTypeLens]);
 
+  useEffect(() => {
+    if (selection?.kind !== 'node') return;
+    const clear = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target instanceof HTMLSelectElement)) setSelection(null);
+    };
+    document.addEventListener('keydown', clear);
+    return () => document.removeEventListener('keydown', clear);
+  }, [selection]);
+
   const layout = useMemo(
     () => computeGraphLayout(graph?.nodes ?? [], graph?.edges ?? []),
     [graph],
@@ -282,6 +292,8 @@ export default function WorkflowGraphSection({
       : new Map(Object.entries(historicalTrace.visits)))
     : new Map(trace?.result ? [[trace.result.edge_id, 1]] : []);
   const traceActive = Boolean(historicalTrace) || Boolean(trace?.result);
+  const focus = selectedNode && !traceActive && !connectFrom && !showOnlyProblems
+    ? graphFocus(selectedNode.id, layout.arcs) : null;
   const tracedNodes = new Set<string>();
   if (historicalTrace) {
     const steps = focusedStep ? [focusedStep] : historicalTrace.steps;
@@ -613,17 +625,29 @@ export default function WorkflowGraphSection({
         </div>
       ))}
 
+      {!showOnlyProblems && !traceActive && graph.nodes.length > 0 && (
+        <div className="flex h-7 min-w-0 items-center gap-2 text-xs text-slate-400" aria-live="polite">
+          {focus ? <>
+            <strong className="truncate text-amber-300">{selectedNode?.label}</strong>
+            <span className="shrink-0">{focus.incoming} incoming · {focus.outgoing} outgoing</span>
+            <button onClick={() => setSelection(null)} className="shrink-0 text-amber-300 hover:underline">Clear focus ×</button>
+          </> : 'Select a status to highlight its direct connections.'}
+        </div>
+      )}
+
       {/* The canvas keeps the full width until there is genuinely room for a side
           panel, otherwise the gutters get squeezed and the graph clips. */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         {/* ── Canvas ─────────────────────────────────────────────── */}
-        <Card className="overflow-x-auto p-6">
+        <Card className="relative overflow-x-auto p-6" onClick={e => {
+          if (selectedNode && (e.target === e.currentTarget || e.target instanceof SVGSVGElement)) setSelection(null);
+        }}>
           {graph.nodes.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate-500">
               This workflow type has no statuses defined yet.
             </p>
           ) : (
-            <div className="relative" style={{ width: canvasWidth, height: layout.height, minWidth: canvasWidth }}>
+            <div className="relative isolate" style={{ width: canvasWidth, height: layout.height, minWidth: canvasWidth }}>
               {/* Arcs sit behind the node boxes. */}
               <svg
                 className="absolute inset-0 overflow-visible"
@@ -647,7 +671,8 @@ export default function WorkflowGraphSection({
                   const hasOverride = scopeAware && edges.some(e => e.is_override);
                   const traceVisits = arc.edgeIds.reduce((sum, id) => sum + (tracedEdges.get(id) ?? 0), 0);
                   const onTrace = traceVisits > 0;
-                  const dimmed = (showOnlyProblems && !problem) || (traceActive && !onTrace);
+                  const direct = focus?.links.has(arc.key);
+                  const dimmed = direct === false || (showOnlyProblems && !problem) || (traceActive && !onTrace);
                   const isSelected = selection?.kind === 'arc' && selection.key === arc.key;
                   const color = onTrace
                     ? 'text-amber-300'
@@ -667,8 +692,8 @@ export default function WorkflowGraphSection({
                     <g
                       key={arc.key}
                       className={`${color} cursor-pointer transition-opacity ${
-                        dimmed ? 'opacity-15'
-                          : isSelected ? 'opacity-100'
+                        dimmed ? 'opacity-[0.15]'
+                          : isSelected || direct ? 'opacity-100'
                             : superseded ? 'opacity-25 hover:opacity-60'
                               : 'opacity-70 hover:opacity-100'
                       }`}
@@ -678,7 +703,7 @@ export default function WorkflowGraphSection({
                         d={arcPath(arc, anchor)}
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth={isSelected ? 2.5 : onTrace ? 2.5 : 1.5}
+                        strokeWidth={isSelected || direct || onTrace ? 2.5 : 1.5}
                         strokeDasharray={allShadowed ? '4 3' : superseded ? '2 4' : undefined}
                         markerEnd="url(#wf-arrow)"
                       />
@@ -721,7 +746,7 @@ export default function WorkflowGraphSection({
                 const node = nodesById.get(layoutNode.id);
                 if (!node) return null;
                 const hasProblem = problemNodes.has(node.id);
-                const dimmed = showOnlyProblems && !hasProblem;
+                const dimmed = focus ? !focus.nodes.has(node.id) : showOnlyProblems && !hasProblem;
                 const isSelected = selection?.kind === 'node' && selection.id === node.id;
                 const badgeClass = COLOR_BADGE_CLASSES[node.color] ?? COLOR_BADGE_CLASSES.slate;
                 const isEventSource = eventSourceHighlight.has(node.id);
@@ -734,8 +759,9 @@ export default function WorkflowGraphSection({
                       <>
                   <button
                     ref={setDropRef}
-                    onClick={() => setSelection({ kind: 'node', id: node.id })}
-                    className={`absolute flex flex-col justify-center rounded-xl border px-3 py-2 text-left transition-all ${
+                    aria-pressed={isSelected}
+                    onClick={() => setSelection(isSelected ? null : { kind: 'node', id: node.id })}
+                    className={`absolute flex flex-col justify-center rounded-xl border px-3 py-2 text-left transition-all duration-150 motion-reduce:transition-none ${
                       isSelected || isEventTarget
                         ? 'border-amber-400 bg-slate-800 shadow-lg shadow-amber-950/30'
                         : isEventSource
@@ -743,7 +769,7 @@ export default function WorkflowGraphSection({
                           : hasProblem
                             ? 'border-red-500/50 bg-slate-900 hover:border-red-400'
                             : 'border-slate-700 bg-slate-900 hover:border-slate-500'
-                    } ${dimmed ? 'opacity-25' : ''} ${
+                    } ${dimmed ? 'opacity-25 hover:opacity-75 focus-visible:opacity-100' : ''} ${
                       selection?.kind === 'event' && !isEventSource && !isEventTarget ? 'opacity-30' : ''
                     } ${traceActive && !onTracePath ? 'opacity-25' : ''} ${
                       traceActive && onTracePath ? 'ring-1 ring-amber-400/60' : ''
@@ -845,6 +871,7 @@ export default function WorkflowGraphSection({
                       drag initiators, since PointerSensor activates on a bubbling pointerdown. */}
                   <ConnectHandle
                     statusId={node.id}
+                    dimmed={dimmed}
                     x={nodeX + NODE_WIDTH}
                     y={layoutNode.y}
                   />
@@ -858,7 +885,7 @@ export default function WorkflowGraphSection({
               {layout.arcs.map(arc => {
                 const edges = arcEdges(arc);
                 if (edges.length === 0) return null;
-                const dimmed = (showOnlyProblems && !arcHasProblem(arc))
+                const dimmed = (focus && !focus.links.has(arc.key)) || (showOnlyProblems && !arcHasProblem(arc))
                   || (traceActive && arc.edgeIds.every(id => !tracedEdges.has(id)));
                 const gated = edges.some(edge => edge.gates.length > 0);
                 // Stagger gutter labels by lane so arcs sharing a midpoint band do not
@@ -887,7 +914,7 @@ export default function WorkflowGraphSection({
                         : arc.adjacent
                           ? 'border-emerald-500/30 bg-slate-950/95 text-emerald-300/90'
                           : 'border-slate-700 bg-slate-950/95 text-slate-400'
-                    } ${dimmed ? 'opacity-15' : 'hover:border-slate-500 hover:text-slate-200'}`}
+                    } ${dimmed ? 'opacity-[0.15]' : 'hover:border-slate-500 hover:text-slate-200'}`}
                     style={{ ...position, top: midY - 9 }}
                   >
                     {gated && <Lock className="h-2.5 w-2.5 shrink-0 text-amber-400" />}
